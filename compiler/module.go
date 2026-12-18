@@ -12,10 +12,12 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/expression/composite"
+	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/parser"
 )
@@ -25,11 +27,10 @@ import (
 // module value (MAKE_MODULE) from the names it exports. `import` always answers a module; the module's exports are
 // its members (`m.foo`, `foo := import("mod").foo`, `foo, bar := import("mod")`, `import("mod").(foo, bar)`).
 //
-// Its exports are known at compile time (sourceModule), so the compiler checks a read of one through a module it
-// sees — the import written in place, or a module variable never stored into (staticModule) — and resolves the
-// module's exported types: a type alias or an enum, written through the module variable in type position
-// (`geo.shape x = 3`, `x is geo.status`) and, for an enum, its forms (`geo.status.pending`, `geo.status(s)`, …) as
-// a builtin module's enum is (enum.go).
+// Its exports are known at compile time (sourceModule), so the compiler checks every read of one — through a module
+// name or the import written in place — and resolves the module's exported types: a type alias or an enum, written
+// through the module name in type position (`geo.shape x = 3`, `x is geo.status`) and, for an enum, its forms
+// (`geo.status.pending`, `geo.status(s)`, …) as a builtin module's enum is (enum.go).
 //
 // Every compile of a program compiles a module from one parse position: the file of a module is shared by the
 // compile of the AST as written and the compile of the optimized one (moduleFile), so a type position resolved by
@@ -52,6 +53,9 @@ type moduleExport struct {
 	alias   []ast.TypeName // an alias's types, expanded (nil for a value or an enum)
 	enum    *core.Enum     // an enum (nil otherwise)
 	enumPos core.Pos       // the enum declaration's identity (ast.TypeName.Enum)
+	// constant: a value that is never a function — its declared type holds no function, or it is declared once with
+	// a value of a known type that is none and never stored into again — so a call of it is a compile error
+	constant bool
 }
 
 // export answers the export named name, nil for none.
@@ -77,7 +81,7 @@ func (m *sourceModule) names(types bool) []string {
 }
 
 // sourceKeyPrefix opens the key a source module is recorded under where a builtin module is recorded by its name
-// (moduleVar.module, moduleForms): no builtin module's name starts with it.
+// (moduleName.key, moduleForms): no builtin module's name starts with it.
 const sourceKeyPrefix = "\x00"
 
 // sourceKey answers the key of the source module at path.
@@ -214,13 +218,12 @@ func (c *Compiler) moduleDisplay(key string) string {
 
 // The refusals of an export statement.
 const (
-	exportFuncMsg      = "export not allowed inside function"
-	moduleReturnMsg    = "a module's top level has no return: the import answers the module, with the names it exports"
-	exportBlockMsg     = "export is written at a module's top level, not inside a block"
-	exportValueMsg     = "export takes a name: a module answers the names it exports, never a value"
-	exportTwiceMsg     = "'%s' is already exported"
-	exportUniversalMsg = "'%s' is a member of every module: an exported name takes a name of its own"
-	exportBuiltinMsg   = "'%s' is a builtin function: export names what this module declares"
+	exportFuncMsg    = "export not allowed inside function"
+	moduleReturnMsg  = "a module's top level has no return: the import answers the module, with the names it exports"
+	exportBlockMsg   = "export is written at a module's top level, not inside a block"
+	exportValueMsg   = "export takes a name: a module answers the names it exports, never a value"
+	exportTwiceMsg   = "'%s' is already exported"
+	exportBuiltinMsg = "'%s' is a builtin function: export names what this module declares"
 )
 
 // compileExportStmt records the names an export statement exports: names declared at the module's top level
@@ -241,15 +244,15 @@ func (c *Compiler) compileExportStmt(node *statement.Export) error {
 		if slices.ContainsFunc(c.exports, func(e *moduleExport) bool { return e.name == name }) {
 			return c.errorf(id, exportTwiceMsg, name)
 		}
-		if core.IsModuleUniversalMember(name) {
-			return c.errorf(id, exportUniversalMsg, name)
-		}
 		sym, _, ok := c.symbolTable.Lookup(name)
 		if !ok {
 			return c.unresolvedError(id, name)
 		}
 		if sym.Scope == ScopeBuiltin {
 			return c.errorf(id, exportBuiltinMsg, name)
+		}
+		if sym.Module != nil {
+			return c.errorf(id, moduleExportMsg, name)
 		}
 		e := &moduleExport{name: name}
 		if sym.Scope == ScopeAlias {
@@ -261,6 +264,7 @@ func (c *Compiler) compileExportStmt(node *statement.Export) error {
 			}
 		} else {
 			e.fn = c.declaredFunction(name)
+			e.constant = !e.fn && c.declaredConstant(name, sym)
 		}
 		c.exports = append(c.exports, e)
 	}
@@ -286,6 +290,48 @@ func (c *Compiler) declaredFunction(name string) bool {
 			if ok && id.Name == name {
 				_, fn := unparen(a.RHS[i]).(*expression.Function)
 				return fn
+			}
+		}
+	}
+	return false
+}
+
+// declaredConstant reports whether the top-level name (its symbol sym) can never hold a function: its declared type
+// holds none (no function kind, no host type, which may be callable), or it is untyped, declared at the file's top
+// level with a value whose type the compiler knows and is no function, and never stored into after that.
+func (c *Compiler) declaredConstant(name string, sym *Symbol) bool {
+	noFunction := func(ts core.TypeSet) bool {
+		if ts.Any {
+			return false
+		}
+		for t := range 256 {
+			if ts.AcceptsType(uint8(t)) && (core.IsFunctionKind(uint8(t)) || uint8(t) >= value.FirstUserDefinedType) {
+				return false
+			}
+		}
+		return true
+	}
+	if sym.Type != nil {
+		return !sym.Rest && noFunction(*sym.Type)
+	}
+	if u := c.usage[name]; u == nil || u.writes > 1 { // every store counts, `++` and compound ones included
+		return false
+	}
+	if c.fileNode == nil {
+		return false
+	}
+	for _, s := range c.fileNode.Stmts {
+		if ex, ok := s.(*statement.Export); ok && ex.Decl != nil {
+			s = ex.Decl
+		}
+		a, ok := s.(*statement.Assign)
+		if !ok || len(a.LHS) != len(a.RHS) || (a.Token != tokens.Define && !a.IsDeclaration()) {
+			continue
+		}
+		for i, l := range a.LHS {
+			if declaredName(l) == name {
+				ts, known := c.staticType(a.RHS[i])
+				return known && noFunction(ts)
 			}
 		}
 	}
@@ -351,17 +397,17 @@ func (c *Compiler) exportValueHint(v ast.Expression) string {
 	return hint.Fit("export it under a name: export " + name + " := …")
 }
 
-// declaredHere reports whether name is declared at the module's top level, where an export statement is written:
-// `export name` exports it.
+// declaredHere reports whether name is declared at the module's top level, where an export statement is written,
+// and no module name: `export name` exports it.
 func (c *Compiler) declaredHere(name string) bool {
 	sym, depth, ok := c.symbolTable.Lookup(name)
-	return ok && depth == 0 && sym.Scope != ScopeBuiltin && !core.IsModuleUniversalMember(name)
+	return ok && depth == 0 && sym.Scope != ScopeBuiltin && sym.Module == nil
 }
 
 // freeName reports whether a top-level declaration `export name := …` added to the file compiles: name is a plain
-// name, no member every module answers, no builtin function's, and written nowhere in the file.
+// name, no builtin function's, and written nowhere in the file.
 func (c *Compiler) freeName(name string) bool {
-	if !isPlainName(name) || core.IsModuleUniversalMember(name) {
+	if !isPlainName(name) {
 		return false
 	}
 	if _, ok := c.symbolTable.ResolveBuiltin(name); ok {
@@ -450,134 +496,387 @@ func (c *Compiler) collectExportNames(f *ast.File) {
 	}
 }
 
-// seenSourceModule answers the source module recv is in the source as written — the import written in place, or a
-// module variable of one not stored into before — for the checks of a read of its exports (a refusal through a
-// variable stands only if the variable is stored into nowhere: moduleRefusal); nil for anything else, and in the
-// compile of an optimized AST (the compile of the AST as written decides every refusal).
-func (c *Compiler) seenSourceModule(recv ast.Expression) *sourceModule {
-	if !c.checksLiterals() {
-		return nil
-	}
-	if imp, ok := unparen(recv).(*expression.Import); ok {
-		if _, builtin := core.LookupModule(imp.ModuleName); builtin || imp.ModuleName == "" {
-			return nil
+// Module names. A module is a namespace, not a value: `m := import("x")` (or `module m = import("x")`) declares the
+// module name m, and m — like `import("x")` written in place — is used only as the root of a read of the module's
+// exports: `m.x`, `m.x(…)`, `m.(a, b)`, a destructuring `a, b := m`, the subset `m@("a", "b")` (a record). Every other
+// use is a compile error, and so is a store into a module name or into a module; every name read is checked, for a
+// builtin and a source module alike. The checks are made by a compile of the AST as written (checksLiterals), so the
+// refusals are the same at every optimization level.
+
+// moduleName is what the compiler knows of a module name: the module it names.
+type moduleName struct {
+	key  string // the module's key: a builtin module's name, a source module's sourceKey
+	spec string // the import's name as the declaration writes it
+}
+
+// moduleOf answers the module e is as the root of a read: `import("x")` written in place (parenthesized or not) or a
+// module name — its key and how a message names it (the module name as written, or the import's name); ok is false
+// for anything else, and for an import that does not compile (its compile reports it).
+func (c *Compiler) moduleOf(e ast.Expression) (key, display string, ok bool) {
+	switch e := unparen(e).(type) {
+	case *expression.Import:
+		if key := c.importKey(e); key != "" {
+			return key, e.ModuleName, true
 		}
-		m, err := c.loadSourceModule(imp)
-		if err != nil {
-			return nil // the compile of the import reports it
+	case *expression.Identifier:
+		if sym, _, found := c.symbolTable.Lookup(e.Name); found && sym.Module != nil {
+			return sym.Module.key, e.Name, true
 		}
-		return m
 	}
-	if mv := c.moduleVarOf(recv); mv != nil && !mv.written {
-		return c.moduleByKey(mv.module)
+	return "", "", false
+}
+
+// isModule reports whether e is a module as the root of a read (moduleOf).
+func (c *Compiler) isModule(e ast.Expression) bool {
+	_, _, ok := c.moduleOf(e)
+	return ok
+}
+
+// moduleExportNames answers the names of the values the module of key exports, sorted: a builtin module's functions
+// and constants, a source module's exported values.
+func (c *Compiler) moduleExportNames(key string) []string {
+	if m := c.moduleByKey(key); m != nil {
+		return m.names(false)
+	}
+	if def, ok := core.LookupModule(key); ok {
+		return def.ExportNames()
 	}
 	return nil
 }
 
-// The refusals of a read of a source module's exports.
+// moduleExportsValue reports whether the module of key exports a value named name.
+func (c *Compiler) moduleExportsValue(key, name string) bool {
+	if m := c.moduleByKey(key); m != nil {
+		e := m.export(name)
+		return e != nil && !e.isType
+	}
+	def, ok := core.LookupModule(key)
+	return ok && def.HasMember(name)
+}
+
+// The refusals of a module used outside a read, and of a store into one.
 const (
+	moduleUseMsg         = "module '%s' used outside a read"
+	moduleAssignMsg      = "cannot assign to module '%s': a module name is bound once, by its import"
+	moduleWriteMsg       = "module '%s' is read-only: nothing is assigned into a module"
+	moduleExportMsg      = "module '%s' cannot be exported: a module is a namespace, not a value"
 	moduleNoMemberMsg    = "module '%s' has no member '%s'"
 	moduleAliasValueMsg  = "'%s' is a type alias of module '%s': it names a type where a declaration writes one (%s) and is no value"
 	moduleNotCallableMsg = "module '%s' is not callable: a module answers the names it exports"
 	moduleRestMsg        = "cannot destructure module '%s' with a rest target: a module cannot be narrowed"
+	moduleSoftMsg        = "module '%s' has no soft reads: what a module exports is known when it compiles"
+	moduleIndexMsg       = "module '%s' has no names computed at run time: an export is read by its name"
+	moduleSubsetMsg      = "the subset of module '%s' takes the names it reads as string literals"
+	moduleEnumPartMsg    = "'%s' is an enum of module '%s': an enum is no value, and %s reads values"
+	moduleAliasPartMsg   = "'%s' is a type alias of module '%s': an alias is no value, and %s reads values"
+	moduleNotFuncMsg     = "'%s' is a constant of module '%s', not a function"
 )
 
-// checkModuleRead refuses `recv.name` (soft: `recv.?name`, never refused) where recv is a source module the
-// compiler sees and name no value it exports: a name it does not export (hinted with its exports close to it), or
-// a type alias it exports (no value). An enum is the enum forms' (enumNamed), checked before.
-func (c *Compiler) checkModuleRead(at ast.Node, recv ast.Expression, name string, soft bool) error {
-	if soft {
-		return nil
-	}
-	m := c.seenSourceModule(recv)
-	if m == nil || core.IsModuleUniversalMember(name) {
-		return nil
-	}
-	e := m.export(name)
-	switch {
-	case e == nil:
-		h := ""
-		if hint.Quotable(name) {
-			h = hint.DidYouMean(name, m.names(false))
+// moduleUseError is the refusal of the module named display (of key) used at node outside a read. The hint, where
+// following it compiles: for a value passed or stored (asValue), the record of what the module exports
+// (`m@("a", "b")`) when it fits a hint.
+func (c *Compiler) moduleUseError(node ast.Node, display, key string, asValue bool) error {
+	h := ""
+	if asValue {
+		if names := c.moduleExportNames(key); len(names) > 0 {
+			quoted := make([]string, len(names))
+			for i, n := range names {
+				quoted[i] = strconv.Quote(n)
+			}
+			h = hint.Fit("pass what it exports as a record: " + unparen(node.(ast.Expression)).String() + "@(" + strings.Join(quoted, ", ") + ")")
 		}
-		return c.moduleRefusal(recv, c.errorHint(at, h, moduleNoMemberMsg, m.name, name))
-	case e.isType && e.enum == nil:
-		return c.moduleRefusal(recv, c.errorf(at, moduleAliasValueMsg, name, m.name, c.moduleTypeSpelling(recv, name)))
+	}
+	return c.errorHint(node, h, moduleUseMsg, display)
+}
+
+// parallelModuleError refuses an import in a parallel assignment (`m, j := import("math"), import("json")`): a
+// module name is declared by an import of its own. The hint declares the first one on its own line when its target
+// is a plain name.
+func (c *Compiler) parallelModuleError(lhs, rhs []ast.Expression, op token.Token) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	for i, r := range rhs {
+		imp, ok := unparen(r).(*expression.Import)
+		if !ok || c.importKey(imp) == "" {
+			continue
+		}
+		h := ""
+		if id, ok := lhs[i].(*expression.Identifier); ok && op == tokens.Define && id.Name != "_" {
+			h = hint.Fit("declare each module name on its own line: " + id.Name + " := " + unparen(r).String())
+		}
+		return c.errorHint(r, h, moduleUseMsg, imp.ModuleName)
 	}
 	return nil
 }
 
-// moduleTypeSpelling answers how a message writes a declaration of the type own of the source module recv reads: through
-// recv when it is a module variable (`g.shape x = …`), else through a module variable to declare — a type is written
+// moduleAliasError refuses `x := m`, a module name declared from another (rhs): a module is bound by its import, so
+// the hint declares x from the import m was declared from.
+func (c *Compiler) moduleAliasError(rhs ast.Expression, target string, op token.Token) error {
+	id := unparen(rhs).(*expression.Identifier)
+	sym, _, _ := c.symbolTable.Lookup(id.Name)
+	h := ""
+	if op == tokens.Define && sym.Module.spec != "" && isPlainName(target) {
+		h = hint.Fit("import it under the new name: " + target + " := import(" + strconv.Quote(sym.Module.spec) + ")")
+	}
+	return c.errorHint(rhs, h, moduleUseMsg, id.Name)
+}
+
+// moduleTargetError refuses a store into a module name or into a module, target the assignment's target (op its
+// operator): `m = …`, `m += 1`, `m ?= …`, a destructuring target naming m, `m.x = 1`, `m[k] = 1`, `m.(a, b) = v`. A
+// write into an export (`m.r.a = 1`) is the export's to refuse; a `:=` declares a new name (a shadow in an inner
+// block; in the same block it is redeclared). Decided by a compile of the AST as written.
+func (c *Compiler) moduleTargetError(target ast.Expression, op token.Token) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	if t, ok := target.(*expression.UnpackTarget); ok {
+		target = t.Name
+	}
+	var recv ast.Expression // the container the target writes into: a part of it, or none for a plain name
+	switch t := unparen(target).(type) {
+	case *expression.Identifier:
+		sym, _, ok := c.symbolTable.Lookup(t.Name)
+		if ok && sym.Module != nil && op != tokens.Define {
+			return c.errorf(target, moduleAssignMsg, t.Name)
+		}
+		return nil
+	case *expression.Selector:
+		recv = t.Expr
+	case *expression.Index:
+		recv = t.Expr
+	case *expression.IndexList:
+		recv = t.Expr
+	case *expression.NameList:
+		recv = t.Expr
+	default:
+		return nil
+	}
+	if _, display, ok := c.moduleOf(recv); ok {
+		return c.errorf(target, moduleWriteMsg, display)
+	}
+	return nil
+}
+
+// checkModuleRead refuses `recv.name` (soft: `recv.?name`) where recv is a module (moduleOf) and name no value it
+// exports: a soft read, a name it does not export (hinted as the runtime's miss of a builtin module is, or with the
+// source module's exports close to it), or a type alias it exports (no value). A module's enum is the enum forms'
+// (enumNamed), checked before. call says the read is called (`m.name(…)`), index that it is one of several
+// (`m.(a, b)`, the subset, a destructuring).
+func (c *Compiler) checkModuleRead(at ast.Node, recv ast.Expression, name string, soft, call bool, list string) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	key, display, ok := c.moduleOf(recv)
+	if !ok {
+		return nil
+	}
+	index := list != ""
+	if soft {
+		h := ""
+		if c.moduleExportsValue(key, name) && !index {
+			h = hint.Fit("drop the '?': " + unparen(recv).String() + "." + name)
+		}
+		return c.errorHint(at, h, moduleSoftMsg, display)
+	}
+	if index { // `g.(status, area)`, `cal@("month")`: an enum or an alias is no value, and the list reads values
+		if _, ok := c.lookupModuleEnum(key, name); ok {
+			return c.errorf(at, moduleEnumPartMsg, name, c.moduleDisplay(key), list)
+		}
+	}
+	if m := c.moduleByKey(key); m != nil {
+		e := m.export(name)
+		switch {
+		case index && e != nil && e.isType && e.enum == nil:
+			return c.errorf(at, moduleAliasPartMsg, name, m.name, list)
+		case e == nil:
+			h := ""
+			if hint.Quotable(name) {
+				h = hint.DidYouMean(name, m.names(false))
+			}
+			return c.errorHint(at, h, moduleNoMemberMsg, m.name, name)
+		case e.isType && e.enum == nil:
+			return c.errorf(at, moduleAliasValueMsg, name, m.name, c.moduleTypeSpelling(recv, name))
+		case call && e.constant:
+			return c.errorf(at, moduleNotFuncMsg, name, m.name)
+		}
+		return nil
+	}
+	def, ok := core.LookupModule(key)
+	if ok && call && def.HasMember(name) && !def.IsFunction(name) {
+		return c.errorf(at, moduleNotFuncMsg, name, def.Name)
+	}
+	if !ok || def.HasMember(name) {
+		return nil
+	}
+	return c.errorHint(at, def.MissHint(name, call, index), moduleNoMemberMsg, def.Name, name)
+}
+
+// moduleTypeSpelling answers how a message writes a declaration of the type own of the source module recv reads:
+// through recv when it is a module name (`g.shape x = …`), else through a module name to declare — a type is written
 // through one only.
 func (c *Compiler) moduleTypeSpelling(recv ast.Expression, own string) string {
-	if c.moduleVarOf(recv) != nil {
-		return unparen(recv).String() + "." + own + " x = …"
+	if id, ok := unparen(recv).(*expression.Identifier); ok {
+		return id.Name + "." + own + " x = …"
 	}
 	spec := "…"
 	if imp, ok := unparen(recv).(*expression.Import); ok {
 		spec = imp.ModuleName
 	}
-	return "through a module variable: m := import(" + strconv.Quote(spec) + "); m." + own + " x = …"
+	return "through a module name: m := import(" + strconv.Quote(spec) + "); m." + own + " x = …"
 }
 
-// moduleRefusal answers err, a refusal of a read of recv's exports: at once for the import written in place; for a
-// read through a module variable it is held until the end of the file (flushModuleRefusals) and dropped when the
-// variable is stored into anywhere — before the read or after it, a loop or a closure may run the read on the
-// value stored.
-func (c *Compiler) moduleRefusal(recv ast.Expression, err error) error {
-	mv := c.moduleVarOf(recv)
-	if mv == nil {
-		return err
-	}
-	if mv.refusal == nil {
-		mv.refusal = err
-		c.moduleRefusals = append(c.moduleRefusals, mv)
-	}
-	return nil
-}
-
-// flushModuleRefusals answers the first refusal held for a module variable never stored into (moduleRefusal).
-func (c *Compiler) flushModuleRefusals() error {
-	refusals := c.moduleRefusals
-	c.moduleRefusals = nil
-	for _, mv := range refusals {
-		if !mv.written {
-			return mv.refusal
-		}
-	}
-	return nil
-}
-
-// checkModuleCall refuses a call of a source module the compiler sees (`m(2)`): a module is no function. When it
-// exports exactly one function, the hint calls it through the module as written (`m.double(…)`).
+// checkModuleCall refuses a call of a module (`m(2)`): a module is no function. When a source module exports
+// exactly one function, the hint calls it through the module as written (`m.double(…)`).
 func (c *Compiler) checkModuleCall(fn ast.Expression) error {
-	m := c.seenSourceModule(fn)
-	if m == nil {
+	if !c.checksLiterals() {
 		return nil
 	}
-	var fns []string
-	for _, e := range m.exports {
-		if e.fn {
-			fns = append(fns, e.name)
-		}
+	key, display, ok := c.moduleOf(fn)
+	if !ok {
+		return nil
 	}
 	h := ""
-	if len(fns) == 1 {
-		h = hint.Fit("call the function it exports: " + unparen(fn).String() + "." + fns[0] + "(…)")
+	if m := c.moduleByKey(key); m != nil {
+		var fns []string
+		for _, e := range m.exports {
+			if e.fn {
+				fns = append(fns, e.name)
+			}
+		}
+		if len(fns) == 1 {
+			h = hint.Fit("call the function it exports: " + unparen(fn).String() + "." + fns[0] + "(…)")
+		}
 	}
-	return c.moduleRefusal(fn, c.errorHint(fn, h, moduleNotCallableMsg, m.name))
+	return c.errorHint(fn, h, moduleNotCallableMsg, display)
 }
 
-// The refusals of a type written through a module variable (`geo.shape x`).
-const (
-	moduleNoTypeMsg       = "module '%s' exports no type '%s'"
-	moduleTypeReassignMsg = "'%s' is assigned again: a module's type is written only through a module variable declared once and never assigned"
-)
+// checkModuleIndex refuses `m[k]` and the key list `m[k1, k2]` of a module: a module has no names computed at run
+// time. When every key is a string literal naming an export, the hint writes the read by name (`m.pi`, `m.(a, b)`).
+func (c *Compiler) checkModuleIndex(at ast.Node, recv ast.Expression, keys []ast.Expression) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	key, display, ok := c.moduleOf(recv)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(keys))
+	for _, k := range keys {
+		s, ok := k.(*scalar.String)
+		if !ok || !isPlainName(s.Value) || !c.moduleExportsValue(key, s.Value) {
+			names = nil
+			break
+		}
+		names = append(names, s.Value)
+	}
+	h := ""
+	switch {
+	case len(names) == 1 && len(keys) == 1:
+		h = hint.Fit("read it by name: " + unparen(recv).String() + "." + names[0])
+	case len(names) > 1:
+		h = hint.Fit("read them by name: " + unparen(recv).String() + ".(" + strings.Join(names, ", ") + ")")
+	}
+	return c.errorHint(at, h, moduleIndexMsg, display)
+}
 
-// moduleTypeDecl is a declaration of a module variable as written, `geo := import("geometry")` (or `module geo =
-// import("geometry")`), seen by the type positions after it: visible from the end of its statement to the end of
-// the block holding it (aliasScope's rule).
+// checkModuleSubset checks the subset `m@("a", "b")` of a module: every key a string literal naming a value the
+// module exports, none soft.
+func (c *Compiler) checkModuleSubset(node *expression.IndexList) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	_, display, ok := c.moduleOf(node.Expr)
+	if !ok {
+		return nil
+	}
+	for _, it := range node.Items {
+		s, ok := it.Key.(*scalar.String)
+		if !ok {
+			return c.errorf(it.Key, moduleSubsetMsg, display)
+		}
+		if err := c.checkModuleRead(it.Key, node.Expr, s.Value, it.Soft, false, "a subset"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkModuleTargets checks a destructuring of a module, rhs, by the targets (lhs as written): each a name the module
+// exports as a value — no rest, no soft target, no enum or type alias.
+func (c *Compiler) checkModuleTargets(lhs []ast.Expression, targets []core.UnpackTarget, rhs ast.Expression) error {
+	if !c.checksLiterals() {
+		return nil
+	}
+	module, written, ok := c.moduleOf(rhs)
+	if !ok {
+		return nil
+	}
+	display := written // a use refusal names the module as written; a name's refusal, the module itself
+	if m := c.moduleByKey(module); m != nil {
+		display = m.name
+	} else if def, ok := core.LookupModule(module); ok {
+		display = def.Name
+	}
+	for i, t := range targets {
+		switch {
+		case t.Name == "":
+			continue
+		case t.Kind == core.UnpackRest:
+			return c.errorf(lhs[i], moduleRestMsg, written)
+		case t.Soft:
+			h := ""
+			if c.moduleExportsValue(module, t.Name) {
+				h = hint.Fit("drop the '?': " + t.Name)
+			}
+			return c.errorHint(lhs[i], h, moduleSoftMsg, written)
+		}
+		if _, ok := c.lookupModuleEnum(module, t.Name); ok { // `month, weekday := import("calendar")`: an enum is no value
+			return c.errorHint(lhs[i], c.moduleEnumHint(module, t.Name, ""), moduleEnumTargetMsg, t.Name, display)
+		}
+		if m := c.moduleByKey(module); m != nil {
+			e := m.export(t.Name)
+			switch {
+			case e != nil && e.isType: // `shape, area := import("geometry")`: an alias is no value
+				// dropping the target keeps a destructuring only when two values remain
+				values := 0
+				for _, o := range targets {
+					if o.Name != "" && (m.export(o.Name) == nil || !m.export(o.Name).isType) {
+						values++
+					}
+				}
+				h := ""
+				if ref, _ := c.moduleEnumRef(module); ref != "" && values >= 2 {
+					h = hint.Fit("drop " + t.Name + " and write the type through the module: " + ref + "." + t.Name + " x = …")
+				}
+				return c.errorHint(lhs[i], h, moduleAliasTargetMsg, t.Name, m.name)
+			case e == nil:
+				h := ""
+				if hint.Quotable(t.Name) {
+					h = hint.DidYouMean(t.Name, m.names(false))
+				}
+				return c.errorHint(lhs[i], h, moduleNoMemberMsg, m.name, t.Name)
+			}
+			continue
+		}
+		if def, ok := core.LookupModule(module); ok && !def.HasMember(t.Name) {
+			h := removedModuleTargetHint(def.Name, t.Name)
+			if h == "" {
+				h = def.MissHint(t.Name, false, false)
+			}
+			return c.errorHint(lhs[i], h, moduleNoMemberMsg, def.Name, t.Name)
+		}
+	}
+	return nil
+}
+
+// The refusal of a type written through a module name (`geo.shape`).
+const moduleNoTypeMsg = "module '%s' exports no type '%s'"
+
+// moduleTypeDecl is a declaration of a name as written, seen by the type positions after it: visible from end to
+// scopeEnd (aliasScope's rule; a parameter or a header variable over its function or statement). imp is the import
+// of a module name (`geo := import("geometry")`, `module geo = import("geometry")`); nil for any other declaration
+// of a name a module name has, which shadows it where it is visible.
 type moduleTypeDecl struct {
 	name     string
 	imp      *expression.Import
@@ -586,34 +885,93 @@ type moduleTypeDecl struct {
 	base     int
 }
 
-// collectModuleDecls records on sc the module variables of node's statements a type position may name.
+// collectModuleDecls records on sc the names node's statements declare: the module names a type position may name,
+// and every other declaration, which may shadow one.
 func collectModuleDecls(sc *aliasScope, stmts []ast.Statement, end core.Pos) {
 	for _, s := range stmts {
 		a, ok := s.(*statement.Assign)
-		if !ok || len(a.LHS) != 1 || len(a.RHS) != 1 || (a.Token != tokens.Define && !a.IsDeclaration()) {
+		if !ok || (a.Token != tokens.Define && !a.IsDeclaration()) {
 			continue
 		}
-		imp, ok := unparen(a.RHS[0]).(*expression.Import)
-		if !ok {
-			continue
-		}
-		name := ""
-		switch t := a.LHS[0].(type) {
-		case *expression.Identifier:
-			name = t.Name
-		case *expression.UnpackTarget:
-			if !t.IsRest() && !t.Soft {
-				name = t.Name.Name
+		if len(a.LHS) == 1 && len(a.RHS) == 1 {
+			if imp, ok := unparen(a.RHS[0]).(*expression.Import); ok {
+				if name := declaredName(a.LHS[0]); name != "" {
+					sc.mods = append(sc.mods, moduleTypeDecl{name, imp, a.End(), end, sc.fileBase(a.Pos())})
+				}
+				continue
 			}
 		}
-		if name != "" && name != "_" {
-			sc.mods = append(sc.mods, moduleTypeDecl{name, imp, a.End(), end, sc.fileBase(a.Pos())})
+		for _, l := range a.LHS {
+			if name := declaredName(l); name != "" {
+				sc.shadows = append(sc.shadows, moduleTypeDecl{name, nil, a.End(), end, sc.fileBase(a.Pos())})
+			}
 		}
 	}
 }
 
-// moduleType resolves the dotted type name n written through a module variable (`geo.shape`) to the types it names
-// — an alias's types, or the enum — at n's position; handled is false for a name no module variable visible there
+// declaredName answers the name a declaration target declares, "" for none (`_`, a part).
+func declaredName(e ast.Expression) string {
+	name := ""
+	switch t := e.(type) {
+	case *expression.Identifier:
+		name = t.Name
+	case *expression.UnpackTarget:
+		name = t.Name.Name
+	}
+	if name == "_" {
+		return ""
+	}
+	return name
+}
+
+// collectHeaderShadows records the names a statement's header declares — an `if` or a `for` init, a for-in's
+// variables — visible over the statement.
+func collectHeaderShadows(sc *aliasScope, s ast.Statement) {
+	add := func(name string) {
+		if name != "" && name != "_" {
+			sc.shadows = append(sc.shadows, moduleTypeDecl{name, nil, s.Pos(), s.End(), sc.fileBase(s.Pos())})
+		}
+	}
+	var init ast.Statement
+	switch t := s.(type) {
+	case *statement.If:
+		init = t.Init
+	case *statement.For:
+		init = t.Init
+	case *statement.ForIn:
+		for _, id := range []ast.Identifier{t.Key, t.Value} {
+			if id, ok := id.(*expression.Identifier); ok {
+				add(id.Name)
+			}
+		}
+	}
+	if a, ok := init.(*statement.Assign); ok && (a.Token == tokens.Define || a.IsDeclaration()) {
+		for _, l := range a.LHS {
+			add(declaredName(l))
+		}
+	}
+}
+
+// collectFuncShadows records a function literal's parameters and named results, visible over the function, its
+// header included.
+func collectFuncShadows(sc *aliasScope, fn *expression.Function) {
+	add := func(id *expression.Identifier) {
+		if id != nil && id.Name != "" && id.Name != "_" {
+			sc.shadows = append(sc.shadows, moduleTypeDecl{id.Name, nil, fn.Pos(), fn.End(), sc.fileBase(fn.Pos())})
+		}
+	}
+	if fn.Type.Params != nil {
+		for _, id := range fn.Type.Params.List {
+			add(id)
+		}
+	}
+	for _, r := range fn.Type.Results {
+		add(r.Name)
+	}
+}
+
+// moduleType resolves the dotted type name n written through a module name (`geo.shape`) to the types it names
+// — an alias's types, or the enum — at n's position; handled is false for a name no module name visible there
 // heads (a module-owned type, `fs.file`; a builtin module's enum, `calendar.month`).
 func (c *Compiler) moduleType(sc *aliasScope, n ast.TypeName) (names []ast.TypeName, handled bool, err error) {
 	head, own, ok := strings.Cut(n.Name, ".")
@@ -623,29 +981,26 @@ func (c *Compiler) moduleType(sc *aliasScope, n ast.TypeName) (names []ast.TypeN
 	if _, known := core.LookupTypeName(n.Name); known {
 		return nil, false, nil
 	}
+	// the innermost declaration of the head visible here: a module name, or another name that shadows it
 	var decl *moduleTypeDecl
-	for i := len(sc.mods) - 1; i >= 0; i-- {
-		d := &sc.mods[i]
-		if d.name != head {
-			continue
-		}
-		if q, ok := sc.project(n.NamePos, d.base); ok && d.end <= q && q < d.scopeEnd && (decl == nil || d.end > decl.end) {
-			decl = d
+	for _, list := range [][]moduleTypeDecl{sc.mods, sc.shadows} {
+		for i := range list {
+			d := &list[i]
+			if d.name != head {
+				continue
+			}
+			if q, ok := sc.project(n.NamePos, d.base); ok && d.end <= q && q < d.scopeEnd && (decl == nil || d.end > decl.end) {
+				decl = d
+			}
 		}
 	}
-	if decl == nil {
+	if decl == nil || decl.imp == nil {
 		return nil, false, nil
 	}
 	if _, builtin := core.LookupModule(decl.imp.ModuleName); builtin {
 		return nil, false, nil // a builtin module's enum is written by its module's name (calendar.month)
 	}
 	node := typeNameNode{n}
-	if sc.usage == nil {
-		sc.usage = collectNameUsage(sc.root)
-	}
-	if u := sc.usage[head]; u != nil && u.writes > 1 {
-		return nil, true, c.errorf(node, moduleTypeReassignMsg, head)
-	}
 	m, err := c.loadSourceModule(decl.imp)
 	if err != nil {
 		return nil, true, err

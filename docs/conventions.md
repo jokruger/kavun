@@ -419,7 +419,7 @@ runtime tables hold, each declared by a function header — to its declaration:
 | default probe (`TestNativeDefaultProbe`) | a call without an optional parameter written with a default (`x = d`, `?x = d`) answers what the call given the default answers, and that call answers a value; the default's text is evaluated as the body of a function of the parameters before it, called with the values passed for them. A `?x` without a default answers what it answers given `undefined`; a `?x = d` given `undefined`, what it answers given `d`. The outcomes compare by type and render, a raise by kind and message. A group parameter (`[, T name]`) has no default and is not probed |
 | result probe (`TestDocExamples`) | a `// =>` line of a doc example that calls the native its block documents answers a value of the declared result type ([Examples are tests](#examples-are-tests)) |
 
-The probe values are one of every builtin type and of every module-owned type, a module, three lambdas
+The probe values are one of every builtin type and of every module-owned type, three lambdas
 (`func(x) { return x }`, `func(x) { return true }`, `func(a, b) { return true }`) and the other kinds of function,
 the edges of the widening table (byte 0 / 65 / 200 / 255, an ASCII, a non-ASCII and an octet-escape rune, ints
 outside the byte and the rune ranges, a surrogate, ±(2^53 + 1)) and a frozen copy of every container. The probes

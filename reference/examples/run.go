@@ -253,9 +253,11 @@ func (r Runner) Run(ex Example) Result {
 
 	src := []string{docTry}
 	srcPos := []gotoken.Position{ex.pos(ex.Block.Line)}
-	typed := map[int]bool{} // the `// =>` statements that call the documented declaration
+	typed := map[int]bool{}        // the `// =>` statements that call the documented declaration
+	modules := map[string]string{} // the module names the block declares so far: name -> module
 	for k, s := range stmts {
 		codes := slices.Clone(s.codes)
+		noteModuleName(strings.Join(codes, "\n"), modules)
 		last := len(codes) - 1
 		key := strconv.Quote(strconv.Itoa(k))
 		switch s.check.Kind {
@@ -266,6 +268,12 @@ func (r Runner) Run(ex Example) Result {
 				continue
 			}
 			switch recv, ok := ex.resultCall(strings.Join(codes, "\n")); {
+			case isExpr && ok && ex.Module != "":
+				// a module is no value to record: the receiver is a module name or the import in place, known here
+				joined := strings.Join(codes, "\n")
+				typed[k] = receiverModule(joined[recv[0]:recv[1]], modules) == ex.Module
+				codes[0] = docGot + "[" + key + "] = __doc_keep(" + key + ", (" + codes[0]
+				codes[last] += "))"
 			case isExpr && ok:
 				typed[k] = true
 				if recv[1] > 0 {
@@ -374,7 +382,7 @@ func (r Runner) Run(ex Example) Result {
 			if !typed[k] {
 				continue
 			}
-			if !ex.isOwnReceiver((*core.Dict)(recvs.Ptr).Elements[key]) {
+			if ex.Module == "" && !ex.isOwnReceiver((*core.Dict)(recvs.Ptr).Elements[key]) {
 				continue // a call of a same-named member of another type, or of another module's function
 			}
 			val := (*core.Dict)(vals.Ptr).Elements[key]
@@ -506,17 +514,76 @@ func (ex Example) resultCall(code string) (recv [2]int, ok bool) {
 }
 
 // isOwnReceiver reports whether a recorded receiver makes the call one of the documented declaration: for a member, a
-// value of the member's type; for a module function, the module; a builtin has none.
+// value of the member's type; a builtin has none. A module function's receiver is decided from the source
+// (receiverModule): a module is no value.
 func (ex Example) isOwnReceiver(recv core.Value) bool {
-	switch {
-	case ex.Type != "":
+	if ex.Type != "" {
 		s, err := core.NewTypeSet(false, ex.Type)
 		return err == nil && slices.ContainsFunc(s.Members, func(m core.TypeMember) bool { return m.Has(recv.Type) })
-	case ex.Module != "":
-		def := core.ModuleByType(recv.Type)
-		return def != nil && def.Name == ex.Module
 	}
 	return true
+}
+
+// noteModuleName records in modules the module name a statement declares, `m := import("x")` or `module m =
+// import("x")`; a statement declaring the name otherwise drops it.
+func noteModuleName(code string, modules map[string]string) {
+	fset := ast.NewFileSet()
+	file := fset.AddFile("(stmt)", -1, len(code))
+	parsed, err := parser.NewParser(file, []byte(code), nil).ParseFile()
+	if err != nil || len(parsed.Stmts) != 1 {
+		return
+	}
+	a, ok := parsed.Stmts[0].(*statement.Assign)
+	if !ok || len(a.LHS) != 1 || len(a.RHS) != 1 {
+		return
+	}
+	name := ""
+	switch t := a.LHS[0].(type) {
+	case *expression.Identifier:
+		name = t.Name
+	case *expression.UnpackTarget:
+		name = t.Name.Name
+	}
+	if name == "" {
+		return
+	}
+	delete(modules, name)
+	if imp, ok := unparenExpr(a.RHS[0]).(*expression.Import); ok {
+		modules[name] = imp.ModuleName
+	}
+}
+
+// receiverModule answers the module a call's receiver, written code, reads through: the import in place, or a module
+// name the block declared (modules); "" for anything else.
+func receiverModule(code string, modules map[string]string) string {
+	fset := ast.NewFileSet()
+	file := fset.AddFile("(recv)", -1, len(code))
+	parsed, err := parser.NewParser(file, []byte(code), nil).ParseFile()
+	if err != nil || len(parsed.Stmts) != 1 {
+		return ""
+	}
+	s, ok := parsed.Stmts[0].(*statement.Expression)
+	if !ok {
+		return ""
+	}
+	switch e := unparenExpr(s.Expr).(type) {
+	case *expression.Import:
+		return e.ModuleName
+	case *expression.Identifier:
+		return modules[e.Name]
+	}
+	return ""
+}
+
+// unparenExpr answers e without the parentheses written around it.
+func unparenExpr(e ast.Expression) ast.Expression {
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			return e
+		}
+		e = p.Expr
+	}
 }
 
 // ResultHolds reports whether v is of the result c declares — its value is of a listed type, as is (a result is

@@ -59,10 +59,9 @@ type Symbol struct {
 	// the enum's namespace — status.pending, status(x), for-in, x in status, len / keys / values — and no value.
 	Enum *core.Enum
 
-	// ModVar marks a variable declared from an import of a builtin module (`m := import("calendar")`): its module's
-	// enums are reached through it at compile time (m.month.january, m.month(s), …) until a store into it. Shared by
-	// pointer with every free copy of the symbol (enum.go, moduleVar). nil for any other variable.
-	ModVar *moduleVar
+	// Module marks a module name (`m := import("calendar")`, module.go): the module it names, used only in reads of
+	// its exports, never stored into. nil for any other variable.
+	Module *moduleName
 }
 
 // SymbolTable represents a symbol table.
@@ -371,7 +370,7 @@ func snapshotGlobals(t *SymbolTable) *SymbolTable {
 	for name, sym := range root.store {
 		if sym.Scope == ScopeGlobal {
 			s := snap.Define(name)
-			s.Type, s.Rest, s.ModVar = sym.Type, sym.Rest, sym.ModVar
+			s.Type, s.Rest, s.Module = sym.Type, sym.Rest, sym.Module
 		}
 	}
 	return snap
@@ -435,7 +434,7 @@ func (t *SymbolTable) defineFree(original *Symbol) *Symbol {
 		Result: original.Result,
 		Rest:   original.Rest,
 		Unset:  original.Unset,
-		ModVar: original.ModVar,
+		Module: original.Module,
 	}
 	t.store[original.Name] = symbol
 	return symbol

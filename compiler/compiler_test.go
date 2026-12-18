@@ -501,11 +501,11 @@ func TestStaticPrimitivePool(t *testing.T) {
 // The bytecode lists every builtin module its code can import, once each, ascending by type id: the main function,
 // nested functions, unreached code and source modules alike (the VM checks the list against its grant at Reset).
 func TestCompilerImports(t *testing.T) {
-	src := `h := import("helpers"); f := func(x) { if x { return import("os") } }; m := import("math"); m2 := import("math")`
+	src := `h := import("helpers"); f := func(x) { if x { return import("os").args() } }; m := import("math"); m2 := import("math")`
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(src))
 	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, map[string][]byte{
-		"helpers": []byte(`export j := import("json")`),
+		"helpers": []byte(`export j := import("json").encode`),
 	}, nil)
 	c.AllowAllModules()
 	require.NoError(t, c.Compile(file, []byte(src), nil))
@@ -2218,7 +2218,10 @@ func TestCompilerUnpack(t *testing.T) {
 		require.Error(t, err, src)
 		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
 	}
-	_, _, err = traceCompile(`cbrt, ?nope, ..._ := import("math")`, nil) // a soft name a module lacks is fine
+	_, _, err = traceCompile(`cbrt, ?nope, ..._ := import("math")`, nil) // no soft read of a module: its names are known
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "module 'math' has no soft reads"), err.Error())
+	_, _, err = traceCompile(`cbrt, pi, ..._ := import("math")`, nil) // `..._` takes nothing it binds
 	require.NoError(t, err)
 }
 

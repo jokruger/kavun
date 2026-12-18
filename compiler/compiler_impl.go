@@ -45,7 +45,7 @@ type loop struct {
 }
 
 // compileExpression compiles node; name is the static name path node is bound to ("" = none, see CompileNode).
-func (c *Compiler) compileExpression(node ast.Expression, name string) (err error) {
+func (c *Compiler) compileExpression(node ast.Expression, name string, read, asValue bool) (err error) {
 	if declarationLeft(node) {
 		return c.errorf(node, "internal error: a declaration was not lowered")
 	}
@@ -166,6 +166,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 
 	case *composite.Array:
 		for _, elem := range node.Elements {
+			c.moduleAsValue = true
 			if err = c.CompileNode(elem); err != nil {
 				return err
 			}
@@ -185,6 +186,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 			}
 			// value: a literal key extends the name path the record is bound to
 			c.pendingName = joinNamePath(name, e.Key)
+			c.moduleAsValue = true
 			if err = c.CompileNode(e.Value); err != nil {
 				return err
 			}
@@ -197,6 +199,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 
 	case *expression.Parenthesis:
 		c.pendingName = name // parentheses group, they are not a step of the path
+		c.moduleRead, c.moduleAsValue = read, asValue
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
@@ -209,28 +212,15 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 	case *expression.Selector: // selector on RHS side
 		c.markOperandCalls(node.Expr)
 		if sym := c.enumNamed(node.Expr); sym != nil {
-			if inner, ok := node.Expr.(*expression.Selector); ok {
-				c.noteModuleRead(inner.Expr, "."+node.Sel.(*scalar.String).Value)
-			}
 			return c.compileEnumElement(node, sym) // status.pending
 		}
 		if sym := c.enumNamed(node); sym != nil {
 			return c.enumValueError(node, sym) // `x := calendar.month`: a module's enum is no value either
 		}
-		if err := c.softModuleEnum(node); err != nil {
-			return err // `cal.?month`: no value either
+		if err := c.checkModuleRead(node.Sel, node.Expr, node.Sel.(*scalar.String).Value, node.Soft, false, ""); err != nil {
+			return err // m.fooo: a name the module does not export; m.?x: no soft read of a module
 		}
-		if inner, ok := node.Expr.(*expression.Selector); ok && !node.Soft {
-			if err := c.moduleEnumThroughValue(inner, "."+node.Sel.(*scalar.String).Value); err != nil {
-				return err // cal.month.may, cal assigned again: the hint writes the element
-			}
-		}
-		if err := c.moduleEnumThroughValue(node, ""); err != nil {
-			return err
-		}
-		if err := c.checkModuleRead(node.Sel, node.Expr, node.Sel.(*scalar.String).Value, node.Soft); err != nil {
-			return err // m.fooo: a name the source module does not export
-		}
+		c.moduleRead = true // m.x: a read of a module's export
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
@@ -242,6 +232,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 
 	case *expression.Index:
 		c.markOperandCalls(node.Expr)
+		if err = c.checkModuleIndex(node.Index, node.Expr, []ast.Expression{node.Index}); err != nil {
+			return err // m[k]: a module has no run-time names
+		}
 		if s, ok := node.Index.(*scalar.String); ok {
 			if err = c.checkModuleKeys(node.Expr, []ast.Node{node.Index}, []string{s.Value}, []bool{node.Soft}); err != nil {
 				return err
@@ -276,7 +269,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		return c.compileFunctionExpr(node, name)
 
 	case *expression.Import:
-		return c.compileImportExpr(node)
+		return c.compileImportExpr(node, read, asValue)
 
 	case *expression.Call:
 		if sym := c.enumNamed(node.Func); sym != nil {
@@ -287,6 +280,12 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		}
 		if err := c.checkModuleCall(node.Func); err != nil {
 			return err // m(2): a module is no function
+		}
+		builtinCallee := false // type_name(m): no value passing to advise
+		if id, ok := node.Func.(*expression.Identifier); ok {
+			if sym, _, found := c.symbolTable.Lookup(id.Name); found && sym.Scope == ScopeBuiltin {
+				builtinCallee = true
+			}
 		}
 		if id, ok := node.Func.(*expression.Identifier); ok {
 			if _, _, found := c.symbolTable.Lookup(id.Name); !found {
@@ -310,6 +309,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 				}
 				continue
 			}
+			c.moduleAsValue = !builtinCallee
 			if err = c.CompileNode(arg); err != nil {
 				return err
 			}
@@ -325,18 +325,15 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 	case *expression.MethodCall:
 		c.markOperandCalls(node.Object)
 		if call, sym := c.enumMethodCall(node); sym != nil {
-			c.noteModuleRead(node.Object, "(s)")
 			return c.compileEnumConvert(call, sym) // cal.month(s): a module's enum's conversion
 		}
-		if err := c.moduleEnumThroughValue(enumMethodSelector(node), "(s)"); err != nil {
-			return err
-		}
-		if err := c.checkModuleRead(&expression.Identifier{Name: node.MethodName, NamePos: node.MethodPos}, node.Object, node.MethodName, node.Soft); err != nil {
-			return err // m.fooo(…): a name the source module does not export
+		if err := c.checkModuleRead(&expression.Identifier{Name: node.MethodName, NamePos: node.MethodPos}, node.Object, node.MethodName, node.Soft, true, ""); err != nil {
+			return err // m.fooo(…): a name the module does not export; m.?f(…): no soft read of a module
 		}
 		if node.Soft {
 			return c.compileSoftMethodCall(node)
 		}
+		c.moduleRead = true // m.f(…): a call of a module's export
 		if err = c.CompileNode(node.Object); err != nil {
 			return err
 		}
@@ -368,7 +365,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string) (err erro
 		return c.compileConditionalExpr(node)
 
 	case *expression.Identifier:
-		return c.compileIdentifier(node)
+		return c.compileIdentifier(node, read, asValue)
 
 	default:
 		return c.errorf(node, "unknown expression type: %T", node)
@@ -384,6 +381,8 @@ func (c *Compiler) compileStatement(node ast.Statement) (err error) {
 	switch node := node.(type) {
 
 	case *statement.Expression:
+		// `import("x")` alone runs the module for what its body does: nothing holds the module
+		_, c.moduleRead = unparen(node.Expr).(*expression.Import)
 		if err = c.CompileNode(node.Expr); err != nil {
 			return err
 		}
@@ -639,6 +638,7 @@ func (c *Compiler) compileConditionalExpr(node *expression.Conditional) (err err
 	if err != nil {
 		return err
 	}
+	c.moduleAsValue = true // a branch answers a value: a module there is passed on
 	if err = c.CompileNode(node.Then); err != nil {
 		return err
 	}
@@ -654,6 +654,7 @@ func (c *Compiler) compileConditionalExpr(node *expression.Conditional) (err err
 	if err = c.changeJumpAddr(jumpPos1, curPos); err != nil {
 		return err
 	}
+	c.moduleAsValue = true // a branch answers a value: a module there is passed on
 	if err = c.CompileNode(node.Else); err != nil {
 		return err
 	}
@@ -667,7 +668,7 @@ func (c *Compiler) compileConditionalExpr(node *expression.Conditional) (err err
 	return nil
 }
 
-func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
+func (c *Compiler) compileIdentifier(node *expression.Identifier, read, asValue bool) (err error) {
 	symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 	if !ok {
 		if sym := c.enumSymbol(node.Name); sym != nil {
@@ -680,6 +681,9 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 	}
 	if c.laterParams != nil && slices.Contains(c.laterParams, symbol) {
 		return c.laterParamError(node, symbol)
+	}
+	if symbol.Module != nil && !read && c.checksLiterals() {
+		return c.moduleUseError(node, node.Name, symbol.Module.key, asValue) // f(m), [m], m == n, len(m), …
 	}
 
 	switch symbol.Scope {
@@ -1389,9 +1393,14 @@ func (c *Compiler) moduleAllowed(def *core.ModuleDef) bool {
 	}
 }
 
-func (c *Compiler) compileImportExpr(node *expression.Import) (err error) {
+func (c *Compiler) compileImportExpr(node *expression.Import, read, asValue bool) (err error) {
 	if node.ModuleName == "" {
 		return c.errorf(node, "empty module name")
+	}
+	if !read && c.checksLiterals() {
+		if key := c.importKey(node); key != "" {
+			return c.moduleUseError(node, node.ModuleName, key, asValue) // f(import("math")): a module is no value
+		}
 	}
 
 	if def, ok := core.LookupModule(node.ModuleName); ok { // builtin module
@@ -1871,6 +1880,7 @@ func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	checks := make([]bool, m) // the values whose store into their result is still to be checked
 	for i, x := range node.Results {
 		if k == 0 || spread {
+			c.moduleAsValue = true
 			err = c.CompileNode(x)
 		} else {
 			checks[i], err = c.compileResultValue(i, x, node)
@@ -1938,6 +1948,9 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 	case *expression.Call:
 		// Evaluate the callee then arguments so they capture current values (Go-style: arguments are evaluated
 		// immediately; the call itself is delayed until function exit).
+		if err := c.checkModuleCall(call.Func); err != nil { // defer m(1): as m(1)
+			return err
+		}
 		if err = c.CompileNode(call.Func); err != nil {
 			return err
 		}
@@ -1977,6 +1990,13 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			_, err = c.emitAt(node, node.Pos(), NewDefer(len(call.Args)))
 			return err
 		}
+		if _, sym := c.enumMethodCall(call); sym != nil {
+			return c.enumValueError(enumMethodSelector(call), sym) // defer cal.month(s): as defer status(s)
+		}
+		if err := c.checkModuleRead(&expression.Identifier{Name: call.MethodName, NamePos: call.MethodPos}, call.Object, call.MethodName, false, true, ""); err != nil {
+			return err // defer m.fooo(): a name the module does not export
+		}
+		c.moduleRead = true // defer m.f(): a deferred call of a module's export
 		if err = c.CompileNode(call.Object); err != nil {
 			return err
 		}
@@ -2011,6 +2031,9 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		if err := c.enumElementWrite(l); err != nil {
 			return err // status.a = 1, cal.month.may = 1
 		}
+		if err := c.moduleTargetError(l, op); err != nil {
+			return err // m = …, m.x = 1: a module name is bound once, and a module is read-only
+		}
 	}
 	numLHS, numRHS := len(lhs), len(rhs)
 	// a typed declaration of one name (`int x = e`, `int ?x`): the name, declared with its type
@@ -2040,6 +2063,9 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	case numLHS > 1 && numRHS > 1:
 		if numLHS != numRHS {
 			return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
+		}
+		if err := c.parallelModuleError(lhs, rhs, op); err != nil {
+			return err
 		}
 		return c.compileParallelAssignStmt(node, lhs, rhs, op)
 	case numLHS > 1: // numRHS == 1
@@ -2083,6 +2109,16 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	if err != nil {
 		return err
 	}
+	// `m := import("x")` declares the module name m; `x := m` is refused, a module name is bound by its import
+	moduleImport, _ := unparen(rhs[0]).(*expression.Import)
+	if op != tokens.Define || hasSelector || declTS != nil {
+		moduleImport = nil
+	}
+	if id, ok := unparen(rhs[0]).(*expression.Identifier); ok && !hasSelector && c.checksLiterals() {
+		if sym, _, found := c.symbolTable.Lookup(id.Name); found && sym.Module != nil {
+			return c.moduleAliasError(rhs[0], ident, op)
+		}
+	}
 	if isFunc && declTS != nil {
 		symbol.Type = declTS // defined before its value, which may reach it (a recursive function)
 	}
@@ -2123,6 +2159,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		if op == tokens.Assign || op == tokens.Define {
 			c.pendingName = c.exportRoot(targetNamePath(lhs[0]), op)
 		}
+		c.moduleRead, c.moduleAsValue = moduleImport != nil, moduleImport == nil
 		if err := c.CompileNode(expr); err != nil {
 			return err
 		}
@@ -2147,8 +2184,10 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	if declTS != nil {
 		symbol.Type = declTS
 	}
-	if op == tokens.Define {
-		c.markModuleVariable(symbol, rhs[0]) // `cal := import("calendar")`, `module cal = import("calendar")`
+	if moduleImport != nil {
+		if key := c.importKey(moduleImport); key != "" { // `cal := import("calendar")`, `module cal = import("calendar")`
+			symbol.Module = &moduleName{key: key, spec: moduleImport.ModuleName}
+		}
 	}
 
 	switch op {
@@ -2242,6 +2281,20 @@ func (c *Compiler) compileIndexList(node *expression.IndexList) error {
 			names[i] = s.Value
 		}
 	}
+	if node.Subset {
+		if err := c.checkModuleSubset(node); err != nil {
+			return err // m@(k): literal names the module exports
+		}
+		c.moduleRead = true // m@("a", "b"): a record of a module's exports
+	} else {
+		items := make([]ast.Expression, n)
+		for i, it := range node.Items {
+			items[i] = it.Key
+		}
+		if err := c.checkModuleIndex(node, node.Expr, items); err != nil {
+			return err // m["a", "b"]: no run-time names
+		}
+	}
 	if err := c.checkModuleKeys(node.Expr, keys, names, soft); err != nil {
 		return err
 	}
@@ -2293,10 +2346,11 @@ func (c *Compiler) compileNameList(node *expression.NameList) error {
 		return err
 	}
 	for i, n := range node.Names {
-		if err := c.checkModuleRead(keys[i], node.Expr, n.Name, n.Soft); err != nil {
-			return err // import("mod").(foo, bar): a name the source module does not export
+		if err := c.checkModuleRead(keys[i], node.Expr, n.Name, n.Soft, false, "a name list"); err != nil {
+			return err // import("mod").(foo, bar): a name the module does not export; m.(?x): no soft read
 		}
 	}
+	c.moduleRead = true // m.(a, b): a read of a module's exports
 	if err := c.CompileNode(node.Expr); err != nil {
 		return err
 	}
@@ -2525,6 +2579,9 @@ func softTarget(e ast.Expression) ast.Node {
 // compileSoftMemberRead compiles the read half of x.?name(args): the receiver, then the soft read of x.?name — a
 // member read as a bound member, a field as its value, a miss as undefined.
 func (c *Compiler) compileSoftMemberRead(node *expression.MethodCall) error {
+	if err := c.checkModuleRead(&expression.Identifier{Name: node.MethodName, NamePos: node.MethodPos}, node.Object, node.MethodName, true, true, ""); err != nil {
+		return err // m.?f(…): no soft read of a module
+	}
 	if err := c.CompileNode(node.Object); err != nil {
 		return err
 	}
@@ -2726,11 +2783,6 @@ func (c *Compiler) defineAssignSymbolIfNeeded(ident string, op token.Token, isFu
 // emitStoreForSymbol emits the store/define instruction for symbol, matching its scope (global/local/free) and,
 // for locals, whether this is the local's first definition or a later assignment.
 func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.Token) error {
-	if op != tokens.Define {
-		if err := c.moduleVarStored(node, symbol); err != nil {
-			return err // a module variable an enum was read through: stored into after the read
-		}
-	}
 	var err error
 	switch symbol.Scope {
 	case ScopeGlobal:
@@ -2844,69 +2896,13 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 		}
 	}
 
+	// a module on the right: its exports by name, every target checked once the import compiled (its grant)
+	c.moduleRead = c.isModule(rhs[0])
 	if err := c.CompileNode(rhs[0]); err != nil {
 		return err
 	}
-
-	// import("<builtin module>") on the right (compiling it checked the grant): its names are known now, so a miss
-	// of a strict name or a named rest is a compile error; the VM keeps the same checks, as raises, for every other
-	// module value
-	if module := c.importedModule(rhs[0]); module != "" && c.checksLiterals() {
-		for i, t := range targets {
-			if t.Name == "" || t.Kind == core.UnpackRest {
-				continue
-			}
-			if _, ok := c.lookupModuleEnum(module, t.Name); ok { // `month, weekday := import("calendar")`: an enum is no value
-				return c.errorHint(lhs[i], c.moduleEnumHint(module, t.Name, ""), moduleEnumTargetMsg, t.Name, c.moduleDisplay(module))
-			}
-			if m := c.moduleByKey(module); m != nil {
-				if e := m.export(t.Name); e != nil && e.isType { // `shape := import("geometry")`: an alias is no value
-					// a source module's type is written through a module variable of it only; dropping the target
-					// keeps a destructuring only when two values remain (one target binds the whole module)
-					values := 0
-					for _, o := range targets {
-						if o.Name != "" && o.Kind != core.UnpackRest && (m.export(o.Name) == nil || !m.export(o.Name).isType) {
-							values++
-						}
-					}
-					h := ""
-					if ref, _ := c.moduleEnumRef(module); ref != "" && values >= 2 {
-						h = hint.Fit("drop " + t.Name + " and write the type through the module: " + ref + "." + t.Name + " x = …")
-					}
-					return c.errorHint(lhs[i], h, moduleAliasTargetMsg, t.Name, m.name)
-				}
-			}
-		}
-	}
-	if m := c.seenSourceModule(rhs[0]); m != nil {
-		for i, t := range targets {
-			switch {
-			case t.Kind == core.UnpackRest && t.Name != "":
-				if err := c.moduleRefusal(rhs[0], c.errorf(lhs[i], moduleRestMsg, m.name)); err != nil {
-					return err
-				}
-			case t.Kind == core.UnpackOne && t.Name != "" && !t.Soft && m.export(t.Name) == nil:
-				h := ""
-				if hint.Quotable(t.Name) {
-					h = hint.DidYouMean(t.Name, m.names(false))
-				}
-				if err := c.moduleRefusal(rhs[0], c.errorHint(lhs[i], h, moduleNoMemberMsg, m.name, t.Name)); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if imp, ok := rhs[0].(*expression.Import); ok {
-		if def, ok := core.LookupModule(imp.ModuleName); ok {
-			for i, t := range targets {
-				switch {
-				case t.Kind == core.UnpackRest && t.Name != "":
-					return c.errorf(lhs[i], "cannot destructure module '%s' with a rest target: a module cannot be narrowed", def.Name)
-				case t.Kind == core.UnpackOne && t.Name != "" && !t.Soft && !def.HasMember(t.Name):
-					return c.errorHint(lhs[i], removedModuleTargetHint(def.Name, t.Name), "module '%s' has no member '%s'", def.Name, t.Name)
-				}
-			}
-		}
+	if err := c.checkModuleTargets(lhs, targets, rhs[0]); err != nil {
+		return err
 	}
 
 	for _, i := range named {

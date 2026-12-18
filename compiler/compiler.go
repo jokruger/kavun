@@ -69,13 +69,14 @@ type Compiler struct {
 	trace           io.Writer
 	indent          int
 	imports         [256]bool             // the builtin modules (type ids) the unit imports; kept by the root compiler only
-	moduleRefusals  []*moduleVar          // the module variables a refusal is held for (moduleRefusal)
 	usage           map[string]*nameUsage // how each name of the file being compiled is used (collectNameUsage): which names a hint may bind
 	moduleForms     map[ast.Node]string   // the module each module-enum form of the AST as written reads through (staticModule); nil: decide here
 	fileTable       *SymbolTable          // the symbol table of the file's top level (an export is written there)
 	fileNode        *ast.File             // the file being compiled
 	exportNames     map[string]bool       // the names the file's export statements export (exportRoot)
 	exports         []*moduleExport       // what a source module's export statements export, in order
+	moduleRead      bool                  // the next compiled node is the root of a read of a module's exports (see CompileNode)
+	moduleAsValue   bool                  // the next compiled node is a value passed or stored (a module there: moduleUseError's hint)
 }
 
 // NewCompiler creates a Compiler. allowedModules is the builtin modules an import may name; nil allows only the
@@ -184,6 +185,10 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 	// it through; every other node drops it — a call argument, an array element, a nested function's body never see it.
 	name := c.pendingName
 	c.pendingName = ""
+	// The same for the module-use context: whether a module here is the root of a read (moduleRead), or a value
+	// passed or stored (moduleAsValue, for the hint of its refusal).
+	read, asValue := c.moduleRead, c.moduleAsValue
+	c.moduleRead, c.moduleAsValue = false, false
 
 	switch node := node.(type) {
 	case *ast.File:
@@ -198,12 +203,9 @@ func (c *Compiler) CompileNode(node ast.Node) (err error) {
 				return err
 			}
 		}
-		if err = c.flushModuleRefusals(); err != nil {
-			return err
-		}
 
 	case ast.Expression:
-		if err = c.compileExpression(node, name); err != nil {
+		if err = c.compileExpression(node, name, read, asValue); err != nil {
 			return err
 		}
 

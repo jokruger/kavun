@@ -58,6 +58,8 @@ const (
 	anyValueMsg        = "'any' is a type name: it declares a slot (any x = …) and converts nothing"
 	enumBareMsg        = "an enum lists its elements in braces: type %s = enum { … }"
 	enumKindMsg        = "'enum' is no type a script writes: an enum is declared type name = enum { … }, and its name is the type"
+	moduleKindMsg      = "'module' is the type of no value: a module is a namespace, declared m := import(\"…\")"
+	moduleDeclFormMsg  = "module %s = import(\"…\") declares one module name, from the import alone"
 )
 
 // typeSlot is where a type expression is written.
@@ -182,6 +184,9 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 			default:
 				return te, anyHint(name), fmt.Sprintf(undefinedSlotMsg, s)
 			}
+		case value.ModuleName:
+			// a module is a namespace, never a value: the one declaration naming the type is `module m = import("x")`
+			return typeNameNode{n}, "", moduleKindMsg
 		case value.EnumName:
 			// the kind of every enum, which a native's declaration writes (a dict key is `string | enum`); a
 			// script names an enum it declares
@@ -273,6 +278,20 @@ func unknownTypeHint(name string, aliases ...string) string {
 // ':=' it stands for: an `any` target as the untyped target it is spelled as without its type, a typed one kept
 // (its type set is the variable's: declType).
 func (c *Compiler) lowerDeclStmt(n *statement.Assign) error {
+	if t, ok := n.LHS[0].(*expression.UnpackTarget); ok && len(n.LHS) == 1 && len(n.RHS) == 1 && t.Type != nil &&
+		!t.Soft && !t.IsRest() && len(t.Type.Names) == 1 && t.Type.Names[0].Name == value.ModuleName {
+		if _, isImport := unparen(n.RHS[0]).(*expression.Import); isImport {
+			// `module m = import("x")`: the module name m, as `m := import("x")` declares it
+			n.LHS[0], n.Token, n.Declared = t.Name, tokens.Define, true
+			return nil
+		}
+	}
+	for _, x := range n.LHS { // `module m, module n = …`, `module m = import("x") + 1`: the form declares one name
+		if t, ok := x.(*expression.UnpackTarget); ok && t.Type != nil && !t.Soft && !t.IsRest() && len(t.Type.Names) == 1 &&
+			t.Type.Names[0].Name == value.ModuleName && len(n.RHS) > 0 {
+			return c.errorf(x, moduleDeclFormMsg, t.Name.Name)
+		}
+	}
 	for _, x := range n.LHS {
 		t, ok := x.(*expression.UnpackTarget)
 		if !ok || t.Type == nil {

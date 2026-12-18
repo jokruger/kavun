@@ -736,8 +736,8 @@ func requireRaise(t *testing.T, src, kind, msg string) {
 // TestRetiredModuleFunctions pins the module-surface deletions: the text module is gone entirely —
 // its five regex functions live on as the regex type's members and everything string-shaped became member
 // functions — times (now clock) keeps only what has no member or operator spelling, and min/max selection is
-// the free variadic builtins' and the members' job. A module is a type, so reading a retired name
-// raises invalid_selector naming the module and the member.
+// the free variadic builtins' and the members' job. Every name read through a module is checked when the script
+// compiles, so reading a retired name is a compile error naming the module and the member.
 func TestRetiredModuleFunctions(t *testing.T) {
 	retired := map[string][]string{
 		// times became clock (now, since, until, sleep). Earlier: the construction, parsing and calendar functions
@@ -774,12 +774,10 @@ func TestRetiredModuleFunctions(t *testing.T) {
 	}
 	for module, names := range retired {
 		for _, name := range names {
-			// a module is a type: reading a member it does not have raises, it does not answer undefined
-			c, err := compileGranted(fmt.Sprintf(`m := import(%q); m.%s`, module, name))
-			require.NoError(t, err)
-			err = c.Run(newGrantedVM())
+			// a module's names are known when the script compiles: a name it does not export is a compile error
+			_, err := compileGranted(fmt.Sprintf(`m := import(%q); m.%s`, module, name))
 			require.Error(t, err, "%s.%s", module, name)
-			require.True(t, strings.Contains(err.Error(), fmt.Sprintf("invalid_selector: module '%s' has no member '%s'", module, name)), err.Error())
+			require.True(t, strings.Contains(err.Error(), fmt.Sprintf("Compile Error: module '%s' has no member '%s'", module, name)), err.Error())
 		}
 	}
 }

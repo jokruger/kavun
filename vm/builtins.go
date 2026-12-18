@@ -311,7 +311,7 @@ func builtinIsTrue(vm core.VM, args []core.Value) (core.Value, error) {
 // len(status)        // => 2
 // ```
 //
-//kavun:builtin len slot=0 pure func(string | runes | bytes | array | dict | record | range | module x) int
+//kavun:builtin len slot=0 pure func(string | runes | bytes | array | dict | record | range x) int
 func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 	// the free form and the member are one operation with one domain: the types
 	// that have a length. len(5) answering 1 was total and nonsensical — record
@@ -327,14 +327,14 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 		s, _ := x.AsString()
 		return core.IntValue(core.NewStringValue(s).Len()), nil
 	}
-	if core.IsModule(x.Type) || x.IsUserDefined() { // a module: its member count; a host type: its Len hook
+	if x.IsUserDefined() && core.ModuleByType(x.Type) == nil { // a host type: its Len hook
 		return core.IntValue(x.Len()), nil
 	}
 	return core.Undefined, errs.NewParameterTypeError("len", "x", lenTypes, core.DeclaredTypeName(x))
 }
 
 // lenTypes is the declared type of len's x.
-const lenTypes = "string | runes | bytes | array | dict | record | range | module"
+const lenTypes = "string | runes | bytes | array | dict | record | range"
 
 // Answer the smallest element of one sequence, or the smallest of two or more arguments.
 //
@@ -1184,9 +1184,9 @@ func convertBuiltin(vm core.VM, id member.ID, args []core.Value, zero core.Value
 // hasConversionMember reports whether v's type answers the conversion member id. The name is the contract: type
 // registration refuses a conversion-named entry that is not pure with the template `([default])`, so the entry's
 // existence is enough. A module's function members are never conversions, whatever their name (registration does
-// not hold a module's own type to the rule): of a module, only the universal array() is.
+// not hold a module's own type to the rule).
 func hasConversionMember(v core.Value, id member.ID) bool {
-	if id != members.Array && core.ModuleByType(v.Type) != nil {
+	if core.ModuleByType(v.Type) != nil {
 		return false
 	}
 	ms := core.ValueTypes[v.Type].Methods

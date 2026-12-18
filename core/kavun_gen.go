@@ -936,16 +936,6 @@ var intMethods = []Method{
 	members.DurationString: NewPureMethod("()", intDurationString).WithResult("string"),
 }
 
-// moduleTypeMethods is the module type's member table,
-// generated from the directives in module_type_members.go.
-var moduleTypeMethods = []Method{
-	members.IsTrue: NewPureMethod("()", moduleIsTrue).WithResult("bool"),
-	members.Format: NewPureMethod("([string spec])", moduleFormat).WithResult("string"),
-	members.Copy:   NewPureMethod("()", moduleCopy).WithResult("module"),
-	members.Freeze: NewPureMethod("()", moduleFreeze).WithResult("module"),
-	members.Array:  NewPureMethod("([array ?default])", moduleArray).WithResult("array ?value"),
-}
-
 // intRangeMethods is the range type's member table,
 // generated from the directives in int_range_members.go.
 var intRangeMethods = []Method{

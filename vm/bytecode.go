@@ -37,8 +37,8 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 15
-	coreVersionMinor = 1
+	coreVersionMajor = 16
+	coreVersionMinor = 0
 )
 
 // CoreVersion answers the engine's bytecode version: Decode runs bytecode whose core version it Reads.

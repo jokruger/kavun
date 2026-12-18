@@ -6,9 +6,9 @@ directives the types' `Methods` tables are generated from, so it cannot disagree
 It answers existence only — each type's page carries the contracts.
 
 `✓` = the type answers the member; `—` = no member-call form on that type (a free builtin or an operator of
-the same meaning may still exist). `record` has no member surface by design (free builtins only), so it is not
-a column; the `module` column holds the members every module answers, its functions being on the module's own
-page.
+the same meaning may still exist). `record` has no member surface by design (free builtins only), and a module
+is a namespace with no members of its own (its functions are on the module's own page), so neither is a
+column.
 
 Every `✓` member is also readable as a value: `x.name` without a call answers a bound member of `x`
 ([member functions are values](https://kavun.example/docs/types.md#member-functions-are-values)).

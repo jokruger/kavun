@@ -978,8 +978,8 @@ github.com/jokruger/kavun)/kavun_reference.json" kavun_reference.json` — Kavun
 root of the Kavun module the build uses), linking into Kavun's published docs. A table can also be written by hand with
 `core.NewMethod` / `core.NewPureMethod`, exactly as the generated code does.
 
-**The universal members and the conversions.** Every module-owned type, every module, and every builtin type
-except `record` (which has no members) declares the five universal members — `is_true()`, `format([spec])`,
+**The universal members and the conversions.** Every module-owned type and every builtin type except `record`
+(which has no members) declares the five universal members — `is_true()`, `format([spec])`,
 `copy()`, `freeze()` and `array([default])` (a new one-element array holding the receiver, for a type without
 elements); `undefined` declares no `copy()`/`freeze()`. They let generic code call them without a type check; declare
 them on an embedder type as well. **A conversion's name is its contract**: a `Methods` entry named after a

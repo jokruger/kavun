@@ -32,7 +32,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [dict](reference/types/dict.md) | mutable set of keys with attached values; the key is the element |
 | [record](reference/types/record.md) | field bag with `r.field` access; **no member surface by design** — free builtins only |
 | [function](reference/types/function.md) | callables — script functions, builtins, host closures, bound members; `type_name()` answers `"function"` for all four |
-| [module](reference/types/module.md) | a builtin module as `import` answers it: read-only members, dot access only |
+| [module](reference/types/module.md) | a namespace, not a value: `m := import("x")` declares a module name, read only by name (`m.x`, `m.x(…)`, `m.(a, b)`, `a, b := m`, `m@("a", "b")` a record); every other use is a compile error |
 | [fs.file](reference/types/fs_file.md), [exec.command](reference/types/exec_command.md), [exec.process](reference/types/exec_process.md) | handles on the world owned by the `fs` and `exec` modules: identity equality, every member impure |
 | [rand.generator](reference/types/rand_generator.md) | a random source owned by the `rand` module: seeded (reproducible) or entropy; draws are its own state |
 | [fin.year_fraction](reference/types/fin_year_fraction.md) | a length of time in years as an exact ratio, owned by the `fin` module: what a day-count convention counts |
@@ -117,8 +117,8 @@ only when it is missing (see [language.md § Soft reads](language.md#soft-reads-
 
 Every value with a single read `x[k]` also takes a **key list** `x[k1, k2, …]`, which answers an `array` of the
 single reads, one per key, in key order — whatever the receiver's type: an array's elements, the runes of a string or
-`runes`, the bytes of `bytes`, the ints of a range, a dict's or a record's values, a module's members (a module's
-index takes a member name: `m["pi"]` is `m.pi`). One key and a trailing comma is a key list of one: `x[k,]` is
+`runes`, the bytes of `bytes`, the ints of a range, a dict's or a record's values (a module takes no key: its
+exports are read by name, `m.(pi, e)`). One key and a trailing comma is a key list of one: `x[k,]` is
 `[x[k]]`, while `x[k]` is the bare part. The name form `x.(a, b)` is the selector read the same way, an array also
 for one name. Every per-key rule — the key's reading, the bounds, the miss — is the single read's; a `?` marks
 one key soft, or every key of a list.
@@ -142,8 +142,8 @@ The **subset access** `x@(k1, k2, …)` takes the same key list and answers the 
 in its own type — `"hello"@(4, 0)` is `"oh"`, `d@("a", "b")` a dict, `r@("a")` a record — a soft miss left out. A
 positional result holds its parts in key order, a repeated key repeated; a dict or a record result is ordered by key,
 a repeated key held once. A type that holds no subset of its own answers the nearest one: a `range` an `array` of its
-ints, a module a `record` of the named members; a record's fields and a module's members are named by string keys
-(`r@("a", "b")`). `x@(…)` is the one spelling: `@` takes nothing but its parenthesised list. The result is always new — mutable, except a `string`, which is
+ints, a module a `record` of the named exports; a record's fields and a module's exports are named by string keys
+(`r@("a", "b")`, a module's by literal names only). `x@(…)` is the one spelling: `@` takes nothing but its parenthesised list. The result is always new — mutable, except a `string`, which is
 immutable like every string. The member twins are
 `get` (`x[k]`, with a default at a miss) and `pick` (`x@(ks)`, with a default filling a miss), on every type with
 positions or keys except `record` and `module`. See
@@ -610,7 +610,8 @@ member spelling.
 The cells where an operator exists **without** the member are on `record` and `module`, all deliberate: a record
 can have no members at all (`r.name` is always the field `"name"`), so `record + record` is a merge with no `merge`
 member, `k in r` works with no `contains` (it borrows `dict`'s key rules), and `r[k]` / `r@(ks)` have no
-`get` / `pick`; a module's names are its functions and constants, so `m[k]` / `m@(ks)` have none either. Everywhere else the pair either
+`get` / `pick`; a module has no members of its own and takes no key, and its subset `m@("a", "b")` has no member
+twin either. Everywhere else the pair either
 both exist and agree, or both are absent: `range` has
 `contains` and `in` and no `+`/`*`; `record` has no `remove` (field removal is the free `remove(r, k)`).
 
@@ -750,7 +751,7 @@ unknown or `any` type is compared at run time.
 | `dict`, `record` | `dict`, `record` |
 | an enum | the same enum (each declaration its own type) |
 | `undefined`, `array`, `range`, `date`, `time`, `uuid`, `regex`, `error` | its own type only |
-| `function`, `module`, a module-owned or host type | not checked: decided at run time |
+| `function`, a module-owned or host type | not checked: decided at run time (a module is never compared) |
 
 A typed slot without `?` never holds `undefined`, so `int n = 1; n == undefined` is a compile error; `int ?n` may
 hold it.

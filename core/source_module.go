@@ -6,7 +6,6 @@ import (
 	"slices"
 	"unsafe"
 
-	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
@@ -36,7 +35,7 @@ func (m *SourceModule) ExportNames() []string {
 }
 
 // TypeSourceModule is the descriptor of every source module value: a module's (moduleDescr), whose members are the
-// module's exports — read from its roster — beside the universal members every module answers.
+// module's exports, read from its roster.
 var TypeSourceModule = func() ValueTypeDescr {
 	d := moduleDescr()
 	d.AccessNamedProperty = sourceModuleAccessNamedProperty // PURE by contract
@@ -48,6 +47,24 @@ var TypeSourceModule = func() ValueTypeDescr {
 // value of it is of the Kavun type `module`.
 func IsModule(t uint8) bool {
 	return moduleDefs[t] != nil || t == value.SourceModule
+}
+
+// HostModuleError is the refusal of a module value a host hands to a script (a binding, an argument of VM.Call, a
+// value ValueOf converts): a module is a namespace, not a value (docs/language.md § Modules), on both sides of the
+// host boundary. context names the entry (`Compiled.Set`).
+func HostModuleError(context, name string) error {
+	return errs.NewHostError("(" + context + ") module " + name + " is no value: a script imports a module itself; pass what it exports as a record")
+}
+
+// ModuleValueName answers how a refusal names the module v holds.
+func ModuleValueName(v Value) string {
+	if v.Type == value.SourceModule {
+		return sourceModuleOf(v).name
+	}
+	if d := moduleDefs[v.Type]; d != nil {
+		return d.Name
+	}
+	return "?"
 }
 
 // isModuleType is IsModule.
@@ -92,11 +109,4 @@ func newModuleNoMemberErrorOf(kind string, v Value, name string, index bool) *er
 		return hint.DidYouMean(name, exports)
 	}
 	return e
-}
-
-// IsModuleUniversalMember reports whether name is a member every module answers itself (moduleTypeMethods: format,
-// copy, …): no module declares a function, and no source module exports a name, of it — the member would hide it.
-func IsModuleUniversalMember(name string) bool {
-	id := member.Lookup(name)
-	return id != member.Unknown && int(id) < len(moduleTypeMethods) && moduleTypeMethods[id].Fn != nil
 }

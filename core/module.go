@@ -20,7 +20,7 @@ type ModuleDef struct {
 	Pure bool         // the default grant is every module with Pure (compiler and VM)
 	New  func() Value // the value import answers; builtin modules answer one singleton
 
-	roster Value   // frozen record name → value, functions and constants: len, in, for-in
+	roster Value   // frozen record name → value, functions and constants: the names it exports
 	types  []uint8 // the types the module owns (registered with it, ModuleBuilder.Type)
 }
 
@@ -41,9 +41,8 @@ func ModuleByType(t uint8) *ModuleDef {
 	return moduleDefs[t]
 }
 
-// HasMember reports whether m.name answers a value on the module — one of its functions or constants, or a
-// universal member read as a bound member — exactly the hits of the module's property access. The compiler uses it
-// to check the names a destructuring of import("<module>") reads.
+// HasMember reports whether m.name answers a value on the module — one of its functions or constants — exactly the
+// hits of the module's property access. The compiler uses it to check every name a script reads through the module.
 func (d *ModuleDef) HasMember(name string) bool {
 	id := member.Lookup(name)
 	if id == member.Unknown {
@@ -54,14 +53,31 @@ func (d *ModuleDef) HasMember(name string) bool {
 		(int(id) < len(t.Methods) && t.Methods[id].Fn != nil)
 }
 
+// IsFunction reports whether m.name is one of the module's functions (a constant is not): the compiler refuses a
+// call of a constant.
+func (d *ModuleDef) IsFunction(name string) bool {
+	id := member.Lookup(name)
+	if id == member.Unknown {
+		return false
+	}
+	t := &ValueTypes[d.Type]
+	return int(id) < len(t.Methods) && t.Methods[id].Fn != nil
+}
+
 // ExportNames answers the names the module exports — its functions and constants, from its registered roster —
-// sorted. The universal members every module answers are not among them. For hints: the candidates of an unknown
-// module member's did-you-mean.
+// sorted. For hints: the candidates of an unknown module member's did-you-mean.
 func (d *ModuleDef) ExportNames() []string {
 	if d.roster.Type != value.Record {
 		return nil
 	}
 	return slices.Sorted(maps.Keys((*Record)(d.roster.Ptr).Elements))
+}
+
+// MissHint answers the hint of a read of name, a name the module does not export — called (call: m.name(…)), read
+// (m.name), or one of several (index: m.(a, b), the subset, a destructuring): the module's rows of the hint tables,
+// the spelling fix, did-you-mean over its exports; the compiler gives it to the compile error of such a read.
+func (d *ModuleDef) MissHint(name string, call, index bool) string {
+	return moduleMemberHint(d.Type, d.Name, name, call, index)()
 }
 
 // ModuleNames answers every registered module name, sorted.
@@ -337,8 +353,8 @@ func UnregisterModule(typeID uint8) error {
 	return nil
 }
 
-// name answers id's member name, recording the builder's first refusal: an unbound id, a name this module already
-// declares, or one of the universal members every module answers itself (moduleTypeMethods).
+// name answers id's member name, recording the builder's first refusal: an unbound id, or a name this module already
+// declares.
 func (b *ModuleBuilder) name(id member.ID) (string, bool) {
 	if b.err != nil {
 		return "", false
@@ -347,8 +363,6 @@ func (b *ModuleBuilder) name(id member.ID) (string, bool) {
 	switch {
 	case id == member.Unknown || name == "":
 		b.fail(fmt.Errorf("member id %d is not bound", id))
-	case int(id) < len(moduleTypeMethods) && moduleTypeMethods[id].Fn != nil:
-		b.fail(fmt.Errorf("%q is a universal member and cannot be declared", name))
 	case b.has(name):
 		b.fail(fmt.Errorf("%q is declared twice", name))
 	default:

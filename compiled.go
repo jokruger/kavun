@@ -80,6 +80,9 @@ func (c *Compiled) Set(name string, val core.Value) error {
 	if !ok {
 		return fmt.Errorf("binding for variable '%s' not found", name)
 	}
+	if core.IsModule(val.Type) {
+		return core.HostModuleError("Compiled.Set", core.ModuleValueName(val))
+	}
 	if tc := c.bindingCheck(i); tc != nil {
 		s, err := tc.Check(val)
 		if err != nil {

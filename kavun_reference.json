@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "15.1",
+  "core_version": "16.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -23967,246 +23967,27 @@
     },
     {
       "name": "module",
-      "summary": "A builtin module, as `import` answers it.",
+      "summary": "A module: what `import` binds a name to.",
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`import(\"math\")` answers a value of type `module`: the module's functions and constants are its **members**, it\nis read-only, and it has no content of its own to convert. Every builtin module — the standard library ones and\nany an embedder registers — is its own type with this one Kavun type name, so scripts see one shape:\n"
+          "markdown": "## Overview\n\nA module is a **namespace**, not a value. `m := import(\"math\")` declares the module name `m` (as does `module m =\nimport(\"math\")`), and the name is used only to read what the module exports: its functions and constants for a\nbuiltin module, the names a source module marks with `export`. Every builtin module — the standard library ones\nand any an embedder registers — and every source module is of this one type, `module`:\n"
         },
         {
           "kind": "example",
-          "code": "math := import(\"math\")\ntype_name(math)        // => \"module\"\nmath.cbrt(27)          // => 3.0 — a member call\nmath.pi                // => 3.141592653589793 — a constant member\n[8, 27].map(math.cbrt) // => [2.0, 3.0] — a function member read as a value\nformat(math)           // `import(\"math\")` — it renders as the expression that answers it",
+          "code": "math := import(\"math\")\nmath.cbrt(27)          // => 3.0 — a function called through the module\nmath.pi                // => 3.141592653589793 — a constant\n[8, 27].map(math.cbrt) // => [2.0, 3.0] — a function read as a value\ncbrt, pi := math       // destructuring by name\ncbrt(8)                // => 2.0\nmath@(\"pi\", \"e\")       // => {\"e\": 2.718281828459045, \"pi\": 3.141592653589793} — a record of the named exports",
           "line": 22
         },
         {
           "kind": "text",
-          "markdown": "\nA source module (`import(\"./helpers\")`, or one added with `Script.AddCustomModule`) is a `module` value too: its\nmembers are the names it `export`s, each frozen, beside the members every module answers. See\n[language.md § Modules](kavun:doc/language#modules).\n\nWhich builtin modules a script may import is the host's decision. By default only the **pure** ones (they only\ncompute) are importable; a world-touching module (`clock`, `exec`, `fs`, `io`, `os`) needs a grant, checked at\ncompile time and again by the VM before the bytecode runs (`module_not_allowed`). See [embedding.md § The module\ngrant](kavun:doc/embedding#the-module-grant).\n\n## Operators\n\n| operator | reading | example |\n| --- | --- | --- |\n| `==` / `!=` | the same module (for a builtin module: the same import) | `import(\"math\") == import(\"math\")` → `true` |\n| `in` | a member name | `\"pi\" in math` → `true`; `1 in math` → `false` |\n| `!` | truthiness — a module is always truthy | `!math` → `false` |\n| `m[k]` | the member named `k`, as `m.k` reads it; `k` a string | `math[\"pi\"]` → `3.141592653589793` |\n| `m[?k]` | the soft read: a name the module lacks answers `undefined` | `math[?\"zz\"]` → `undefined` |\n| `m[k1, k2]`, `m[k,]`, `m.(a, b)` | an array of the members (a key list, the name form — also for one key or name) | `math[\"cbrt\", \"pi\"]` → `[math.cbrt, math.pi]` |\n| `m@(k1, k2)` | a new **record** of the named members (the subset access; a module holds no subset of its own) | `math@(\"cbrt\", \"pi\")` → `{cbrt: math.cbrt, pi: math.pi}` |\n| `m[k] = v`, `m[k1, k2] = v`, `m.k = v` | **not defined** — a module is read-only: each raises `not_assignable` | `math[\"pi\"] = 1` |\n| everything else | raises `invalid_binary_operator` / `invalid_unary_operator` | `math + 1`, `math < math`, `-math` |\n\nA module is not sliceable and not callable. Its index takes a member name: `math[\"pi\"]` is `math.pi` (below).\n\n## Functions and constants\n\nA module answers its own functions and constants (listed on its module page), plus the universal members every\nmodule answers, listed below. It has **no** `string()`: a module has no text content, so `string(math)` raises\n`conversion` and `math.string()` raises like any missing member.\n\n| member | answers |\n| --- | --- |\n| its functions | `m.f(args)` calls; `m.f` is the [function](kavun:type/function) value — the same value every time (`math.cbrt == math.cbrt`) |\n| its constants | the constant's value |\n\nA name the module does not have raises, naming the module — as a read and as a call:\n"
-        },
-        {
-          "kind": "example",
-          "code": "math := import(\"math\")\nmath.pii       // Error: invalid_selector: module 'math' has no member 'pii'\nmath.pii()     // Error: invalid_method: module 'math' has no member 'pii'\nmath.pi = 1    // Error: not_assignable: module 'math' is read-only: cannot assign member 'pi'",
-          "line": 69
-        },
-        {
-          "kind": "text",
-          "markdown": "\nThe soft selector `m.?name` reads a member that may be absent: a missing name answers `undefined` instead of\nraising, so a script can probe for an optional member:\n"
-        },
-        {
-          "kind": "example",
-          "code": "math := import(\"math\")\nmath.?pi          // => 3.141592653589793\nmath.?pii         // => undefined\nmath.?pii()       // Error: not_callable",
-          "line": 79
-        },
-        {
-          "kind": "text",
-          "markdown": "\nThe index reads a member by a name computed at run time: `m[\"name\"]` is `m.name`, with the same miss\n(`invalid_selector`, or `undefined` for `m[?\"name\"]`); a key that is not a string raises `invalid_index_type`. A key\nlist `m[\"a\", \"b\"]` and the name form `m.(a, b)` read several members into an array, which unpacks — the way to\nimport names under names of one's own ([language § Key lists](kavun:doc/language#key-lists-xk1-k2)):\n"
-        },
-        {
-          "kind": "example",
-          "code": "math := import(\"math\")\nmath[\"pi\"] == math.pi       // => true\nmath[?\"pii\"]                // => undefined\nmath[\"pii\"]                 // Error: invalid_selector: module 'math' has no member 'pii'\nmath[1]                     // Error: invalid_index_type\nroot, tau := math[\"cbrt\", \"pi\"]\nroot(27)                    // => 3.0\nroot2, ?nope := import(\"math\").(cbrt, ?nope)\nnope                        // => undefined",
-          "line": 91
-        },
-        {
-          "kind": "text",
-          "markdown": "\n## Size and iteration\n\n`len(m)` counts its functions and constants; `for k, v in m` visits them sorted by name, with functions as\n[function](kavun:type/function) values:\n"
-        },
-        {
-          "kind": "example",
-          "code": "h := import(\"hex\")\nlen(h)                                  // => 2\nnames := []\nfor k, _ in h { names.push_in_place(k) }\nnames                                   // => [\"decode\", \"encode\"]",
-          "line": 108
-        },
-        {
-          "kind": "text",
-          "markdown": "\n## Destructuring\n\nA module destructures by name: each target reads the member named like it, as `m.name` does, and `?name` binds\n`undefined` for a member the module lacks. A module cannot be narrowed, so a named `...rest` raises. When the\nvalue is written `import(\"<builtin module>\")`, the compiler checks the names (see [language.md § Destructuring assignment](kavun:doc/language#destructuring-assignment)):\n"
-        },
-        {
-          "kind": "example",
-          "code": "cbrt, pi, ?nope := import(\"math\")\ncbrt(27)                        // => 3.0\nnope                            // => undefined\nm := import(\"math\")\npi2, ...rest := m               // Error: invalid_unpack_type",
-          "line": 122
+          "markdown": "\nEvery use of a module is decided at compile time: a name the module does not export is a compile error, and so is\nany use of the module name that is not a read of its exports — passing it (`f(math)`), storing it (`x := math`,\n`[math]`), comparing it, testing it, iterating it (`for k in math`, `len(math)`), reading a name computed at run\ntime (`math[k]`), a soft read (`math.?pi`), or a rest target. `math@(\"cbrt\", \"pi\")` is the way to pass what a module\nexports as a value: a record of the names it lists. See [language.md § Modules](kavun:doc/language#modules).\n\nWhich builtin modules a script may import is the host's decision. By default only the **pure** ones (they only\ncompute) are importable; a world-touching module (`clock`, `exec`, `fs`, `io`, `os`) needs a grant, checked at\ncompile time and again by the VM before the bytecode runs (`module_not_allowed`). See [embedding.md § The module\ngrant](kavun:doc/embedding#the-module-grant).\n\n## Reads\n\n| form | reads |\n| --- | --- |\n| `m.name` | the export: a function value or a constant |\n| `m.name(args)` | the export, called |\n| `m.(a, b)` | an array of the exports, in the order written |\n| `a, b := m` | the exports named like the targets |\n| `m@(\"a\", \"b\")` | a new **record** of the named exports (literal names only) |\n\nA module has no members of its own: no conversion, no `format`, no `copy`. A module is never assigned, and nothing\nis assigned into it."
         }
       ],
       "pos": {
         "file": "core/module_type.go",
-        "line": 129
+        "line": 55
       },
-      "members": [
-        {
-          "name": "array",
-          "pure": true,
-          "signature": {
-            "template": "([array ?default])",
-            "arity": 0,
-            "variadic": true,
-            "readings": [
-              {
-                "params": [
-                  {
-                    "name": "default",
-                    "type": "array",
-                    "optional": 1,
-                    "soft": true
-                  }
-                ]
-              }
-            ]
-          },
-          "result": "array ?value",
-          "results": [
-            {
-              "name": "value",
-              "type": "array",
-              "soft": true
-            }
-          ],
-          "summary": "Answer a new one-element `array` holding the receiver.",
-          "doc": [
-            {
-              "kind": "text",
-              "markdown": "Total, so the default — an `array`, or `undefined` — is never used.\n"
-            },
-            {
-              "kind": "example",
-              "code": "import(\"math\").array()     // => [import(\"math\")]",
-              "line": 69
-            }
-          ],
-          "pos": {
-            "file": "core/module_type_members.go",
-            "line": 72
-          }
-        },
-        {
-          "name": "copy",
-          "pure": true,
-          "signature": {
-            "template": "()",
-            "arity": 0,
-            "variadic": false,
-            "readings": [
-              {
-                "params": []
-              }
-            ]
-          },
-          "result": "module",
-          "results": [
-            {
-              "type": "module"
-            }
-          ],
-          "summary": "Answer the receiver — a module is immutable, so a copy of any depth is the module itself.",
-          "doc": [
-            {
-              "kind": "example",
-              "code": "math := import(\"math\")\nmath.copy() == math        // => true\nmath.freeze() == math      // => true",
-              "line": 47
-            }
-          ],
-          "pos": {
-            "file": "core/module_type_members.go",
-            "line": 52
-          }
-        },
-        {
-          "name": "format",
-          "pure": true,
-          "signature": {
-            "template": "([string spec])",
-            "arity": 0,
-            "variadic": true,
-            "readings": [
-              {
-                "params": [
-                  {
-                    "name": "spec",
-                    "type": "string",
-                    "optional": 1
-                  }
-                ]
-              }
-            ]
-          },
-          "result": "string",
-          "results": [
-            {
-              "type": "string"
-            }
-          ],
-          "summary": "Render the module per the [format mini-language](kavun:doc/format_mini_language).",
-          "doc": [
-            {
-              "kind": "text",
-              "markdown": "The render is the expression that answers the module; `T` renders the type name.\n"
-            },
-            {
-              "kind": "example",
-              "code": "math := import(\"math\")\nmath.format()              // => \"import(\\\"math\\\")\"\nmath.format(\"T\")           // => \"module\"\nmath.format(\">20\")         // => \"      import(\\\"math\\\")\"",
-              "line": 33
-            }
-          ],
-          "pos": {
-            "file": "core/module_type_members.go",
-            "line": 39
-          }
-        },
-        {
-          "name": "freeze",
-          "pure": true,
-          "signature": {
-            "template": "()",
-            "arity": 0,
-            "variadic": false,
-            "readings": [
-              {
-                "params": []
-              }
-            ]
-          },
-          "result": "module",
-          "results": [
-            {
-              "type": "module"
-            }
-          ],
-          "summary": "Answer the receiver — a module is immutable already; see [`copy`](kavun:type/module/copy).",
-          "doc": [],
-          "pos": {
-            "file": "core/module_type_members.go",
-            "line": 59
-          }
-        },
-        {
-          "name": "is_true",
-          "pure": true,
-          "signature": {
-            "template": "()",
-            "arity": 0,
-            "variadic": false,
-            "readings": [
-              {
-                "params": []
-              }
-            ]
-          },
-          "result": "bool",
-          "results": [
-            {
-              "type": "bool"
-            }
-          ],
-          "summary": "Report truthiness: a module is always truthy.",
-          "doc": [
-            {
-              "kind": "example",
-              "code": "import(\"math\").is_true()   // => true",
-              "line": 16
-            }
-          ],
-          "pos": {
-            "file": "core/module_type_members.go",
-            "line": 19
-          }
-        }
-      ]
+      "members": []
     },
     {
       "name": "rand.generator",
@@ -40705,7 +40486,7 @@
         "name": "len",
         "pure": true,
         "signature": {
-          "template": "(string | runes | bytes | array | dict | record | range | module x)",
+          "template": "(string | runes | bytes | array | dict | record | range x)",
           "arity": 1,
           "variadic": false,
           "readings": [
@@ -40713,7 +40494,7 @@
               "params": [
                 {
                   "name": "x",
-                  "type": "string | runes | bytes | array | dict | record | range | module"
+                  "type": "string | runes | bytes | array | dict | record | range"
                 }
               ]
             }

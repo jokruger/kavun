@@ -5,21 +5,20 @@ has its own generated page under `reference/modules/`.
 
 Notes:
 
-- Each module is a value of type [`module`](reference/types/module.md): `import("math")` answers it, its functions and
-  constants are read-only members, and a missing name raises. Take several by name with `hypot, pi :=
-  import("math")` (a name the module lacks is a compile error there), one with `hypot := import("math").hypot`.
-  The soft selector reads a member that may be absent: `import("math").?pii` answers `undefined` instead of
-  raising. The index takes a member name computed at run time, `math["pi"]` is `math.pi`, and a key list or the
-  name form reads several into an array, which unpacks under names of the script's own (see
-  [language.md § Key lists](language.md#key-lists-xk1-k2)).
+- Each module is of type [`module`](reference/types/module.md), a namespace: `math := import("math")` declares the
+  module name, and its functions and constants are read through it by name; every name read is checked when the
+  script compiles, so a name the module lacks is a compile error. Take several by name with `hypot, pi :=
+  import("math")`, one with `hypot := import("math").hypot`, several into an array with the name form
+  `math.(hypot, pi)`, or a record of them with `math@("hypot", "pi")` — the way to pass what a module exports on as
+  a value. A module itself is never a value: passing it, storing it, comparing it, iterating it, a name computed at
+  run time (`math[k]`) and a soft read (`math.?pi`) are compile errors (see
+  [language.md § Modules](language.md#modules)).
 
   ```go
   math := import("math")
-  math.?pi      // 3.141592653589793
-  math.?pii     // undefined
-  math["pi"]    // 3.141592653589793
-  root, tau := import("math")["cbrt", "pi"]
-  root, tau = import("math").(cbrt, pi)
+  math.pi                              // 3.141592653589793
+  root, tau := import("math").(cbrt, pi)
+  consts := math@("pi", "e")           // {e: 2.718281828459045, pi: 3.141592653589793}
   ```
 - **Grant.** `base64`, `calendar`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `regex` and `uuid` are *pure* (they only
   compute) and importable by default. `clock`, `exec`, `fs`, `io` and `os` touch the world and must be granted by the

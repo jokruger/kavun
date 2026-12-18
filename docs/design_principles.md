@@ -954,7 +954,7 @@ the text (`string`, `runes`, `bytes`) together and with `rune` / `byte`, `dict` 
 itself only, an enum's element with the same enum's (identity, not name). A slot declared without `?` never holds
 `undefined`, so comparing it with `undefined` is refused too. Where either type is unknown or `any` — an untyped
 `x := …`, an element, a call of a script function, a member called on an operand of unknown type — run time decides, as before; a function keeps its
-own rule (P-23), and a module and a host type are not checked. The check reads the source as written: the same at
+own rule (P-23), a host type is not checked, and a module is never an operand at all (a namespace, not a value). The check reads the source as written: the same at
 every optimization level, wherever the comparison is written.
 
 The type test `x is T` reads the same knowledge. It asks for the value's exact type, so it is always false when no

@@ -70,7 +70,7 @@ type. See the "Method-dependent" category below.
 The VM's `Unpack` opcode (destructuring assignment, `a, b := ...`; `core.Unpack`) is not a `ValueTypeDescr` hook,
 but is pure by composition for every value except a module: it only ever calls the already-pure `Len`,
 `AccessIndex` and `Slice` hooks (by position) or `AccessIndex` (by name, for a dict/record), builds a new value for
-the rest part, and never mutates the value it destructures; a module's members are read through
+the rest part, and never mutates the value it destructures; a module's exports are read through
 `AccessNamedProperty`, which takes the VM. The optimizer does not fold a destructuring as a whole: its constant and
 copy propagation and dead-assignment elimination act on single-target assignments only (see the
 `len(as.LHS) != 1` guards in `compiler/optimizer.go`), and treat every target of a list — plain, soft or rest — as
@@ -191,8 +191,8 @@ whole safe to fold if a function-valued argument's own behavior is unknown. The 
 A builtin module carries one `Pure` flag (`core.NewModule(id, name, pure)`): whether the module as a whole only
 computes. It decides the **default grant** — a pure module is importable without the host's permission — and
 nothing else. Folding is still per function: `PureFn` registers a function the optimizer may fold, `Fn` one it
-never folds, exactly as `NewPureMethod`/`NewMethod` do for a type's members. A module value itself is never
-folded (an `import` is not a foldable expression).
+never folds, exactly as `NewPureMethod`/`NewMethod` do for a type's members. A module itself is never folded
+(an `import` is not a foldable expression).
 
 ## Escape hatch: `_in_place` methods
 

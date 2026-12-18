@@ -9,7 +9,7 @@ func init() {
 	fns := map[uint64]*core.BuiltinFunction{
 		0: core.NewBuiltinFunction(
 			"len",
-			"(string | runes | bytes | array | dict | record | range | module x)",
+			"(string | runes | bytes | array | dict | record | range x)",
 			builtinLen,
 			true,
 		).WithResult("int"),

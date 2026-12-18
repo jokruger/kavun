@@ -150,7 +150,7 @@ about a value that are no type: `is_callable`, `is_iterable`, `is_immutable`, `i
 - [`is_true(any x) bool`](#is_true)
 - [`is_view(any x) bool`](#is_view)
 - [`keys(dict | record x) array`](#keys)
-- [`len(string | runes | bytes | array | dict | record | range | module x) int`](#len)
+- [`len(string | runes | bytes | array | dict | record | range x) int`](#len)
 - [`max(string | runes | bytes | array | range xs) any` / `max(any a, any b, any ...rest) any`](#max)
 - [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
 - [`raise(any err[, bool fatal]) undefined`](#raise)
@@ -404,7 +404,7 @@ keys([1, 2])                      // Error: invalid_argument_type
 ```
 
 <a id="len"></a>
-### `len(string | runes | bytes | array | dict | record | range | module x) int`
+### `len(string | runes | bytes | array | dict | record | range x) int`
 
 Answer the length of a collection, text or range.
 

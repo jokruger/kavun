@@ -275,7 +275,7 @@ func TestRunNoRun(t *testing.T) {
 // TestRunnerHooks: the Script hook replaces the default grant, the VM hook supplies the VM (its grant and streams),
 // and the timeout bounds a run.
 func TestRunnerHooks(t *testing.T) {
-	world := example(`import("os")   // Error: nothing — the grant refuses before`)
+	world := example(`import("os").args()   // Error: nothing — the grant refuses before`)
 
 	// the Script hook grants nothing: the compiler refuses the world module
 	r := examples.Runner{Script: func(s *kavun.Script) { s.SetAllowedModules() }}.Run(world)

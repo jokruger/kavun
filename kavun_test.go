@@ -684,7 +684,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		// a member-reading selector: a name the type does not answer is a miss
 		{`[1].zz`, "invalid_selector"}, {`"a".zz`, "invalid_selector"}, {`(5).zz`, "invalid_selector"},
 		{`format([1].len)`, "<bound-member:array.len/0>"},
-		{`import("math").zz`, "invalid_selector"}, {`import("math").pi > 3`, true},
+		{`import("math").pi > 3`, true}, // a name a module does not export is a compile error (TestModules)
 		// undefined has no parts
 		{`undefined[0]`, "key_not_found"}, {`undefined["a"]`, "key_not_found"}, {`undefined.a`, "invalid_selector"},
 		{`func(x) { return x[0] }(undefined)`, "key_not_found"},
@@ -712,7 +712,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 	expectError(t, `[1, 2]["9"]`, nil, "invalid_index_type: (index access) expected int, got string")
 	expectError(t, `dict({a: 1})["zz"]`, nil, `key_not_found: (key access) "zz" not found in dict`)
 	expectError(t, `{a: 1}.zz`, nil, `key_not_found: (field access) "zz" not found in record`)
-	expectError(t, `import("math").zz`, nil, "invalid_selector: module 'math' has no member 'zz'")
+	expectError(t, `import("math").zz`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'zz'")
 	expectError(t, `(5).zz`, nil, `invalid_selector: type int has no property "zz"`)
 
 	// the strict read holds at every optimization level
@@ -743,7 +743,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		{`dict({a: 1}).?zz`, core.Undefined}, {`dict({a: 1}).?a`, core.Undefined},
 		{`format(dict({a: 1}).?keys)`, "<bound-member:dict.keys/0>"},
 		{`[1].?zz`, core.Undefined}, {`format([1].?len)`, "<bound-member:array.len/0>"}, {`(5).?zz`, core.Undefined},
-		{`import("math").?zz`, core.Undefined}, {`import("math").?pi > 3`, true},
+		// a module's names are known when the script compiles: no soft read of one (TestModules)
 		// undefined has no parts: a soft read of any of them is undefined
 		{`undefined[?0]`, core.Undefined}, {`undefined[?"a"]`, core.Undefined}, {`undefined.?a`, core.Undefined},
 		// soft excuses a miss only
@@ -754,12 +754,12 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		{`{a: {b: 1}}.?a.b`, 1}, {`{a: 1}.?zz.b`, "invalid_selector"}, {`{a: 1}.?zz.?b.?c`, core.Undefined},
 		{`{a: 1}.?zz[?0]`, core.Undefined}, {`{a: 1}.?zz[0]`, "key_not_found"}, {`{a: {}}.a.?b`, core.Undefined},
 		{`{a: 1}.zz.?b`, "key_not_found"}, {`[[1]][?0][?5]`, core.Undefined}, {`[[1]][?5][0]`, "key_not_found"},
-		// a call on the soft result calls what was read: a member, a field's function, a module's function
-		{`[1, 2].?len()`, 2}, {`{f: func(x) { return x + 1 }}.?f(1)`, 2}, {`import("math").?cbrt(8)`, 2.0},
+		// a call on the soft result calls what was read: a member, a field's function
+		{`[1, 2].?len()`, 2}, {`{f: func(x) { return x + 1 }}.?f(1)`, 2},
 		{`[1, 2].?map(func(x) { return x * 2 })`, ARR{2, 4}},
 		// ... and a miss calls undefined, which raises as calling undefined raises
 		{`{a: 1}.?zz()`, "not_callable"}, {`[1].?zz()`, "not_callable"}, {`(5).?zz()`, "not_callable"},
-		{`import("math").?zz(1)`, "not_callable"}, {`{a: 1}.?a()`, "not_callable"},
+		{`{a: 1}.?a()`, "not_callable"},
 		{`[1].zz()`, "invalid_method"}, // the unmarked member call keeps its own error
 		// placeholders keep the slot soft
 		{`[[1], []].map(_[?0])`, ARR{1, core.Undefined}}, {`[{a: 1}, {}].map(_.?a)`, ARR{1, core.Undefined}},
@@ -843,9 +843,7 @@ m := import("math")
 		{`d[true]`, `!invalid_index_type`}, {`d["x", {}]`, `!invalid_index_type`}, {`d[[["x"]]]`, `!invalid_index_type`},
 		{`r[1]`, `!invalid_index_type`}, {`r['x', b"y"]`, `[1, 2]`},
 		{`r["y", "x"]`, `[2, 1]`}, {`r[["x"]]`, `[1]`}, {`r["x", ?"zz"]`, `[1, undefined]`}, {`r["zz", "x"]`, `!key_not_found`},
-		// module: a string key reads the member, as the selector does
-		{`m["pi"] == m.pi`, `true`}, {`m["cbrt", "pi"][0](27)`, `3`}, {`m[?"zz"]`, `undefined`}, {`m["zz"]`, `!invalid_selector`},
-		{`m[1]`, `!invalid_index_type`}, {`m["pi", ?"zz"][1]`, `undefined`}, {`m[["pi"]].len()`, `1`}, {`m[?1]`, `!invalid_index_type`},
+		// a module has no key list: its names are read by name (TestModules)
 		// undefined: every key is a miss
 		{`undefined[1, 2]`, `!key_not_found`}, {`undefined[?1, ?2]`, `[undefined, undefined]`}, {`undefined[?[1, 2]]`, `[undefined, undefined]`},
 		{`undefined[[]]`, `[]`}, {`undefined[?0..3]`, `[undefined, undefined, undefined]`},
@@ -859,12 +857,11 @@ m := import("math")
 		{`s[1,]`, `['é']`}, {`s[?9,]`, `[undefined]`}, {`u[0,]`, `['a']`}, {`b[0,]`, `[byte(97)]`}, {`g[0,]`, `[10]`},
 		{`d["x",]`, `[1]`}, {`d["1",]`, `[7]`}, {`d[1,]`, `!invalid_index_type`}, {`d[?"zz",]`, `[undefined]`}, {`d["zz",]`, `!key_not_found`},
 		{`r["x",]`, `[1]`}, {`r[?"zz",]`, `[undefined]`}, {`r["zz",]`, `!key_not_found`},
-		{`m["pi",][0] == m.pi`, `true`}, {`m[?"zz",]`, `[undefined]`}, {`m["zz",]`, `!invalid_selector`},
 		{`undefined[?0,]`, `[undefined]`}, {`undefined[0,]`, `!key_not_found`}, {`(5)[0,]`, `!not_accessible`},
 		{`func() { f := _[_,]; return f(a, 1) }()`, `[20]`}, {`[0, 3].map(a[_,])`, `[[10], [40]]`}, {`f"{a[1,]}"`, `[20]`},
 		// the name form: the selector, pointwise
 		{`r.(y, x)`, `[2, 1]`}, {`r.(x, ?zz)`, `[1, undefined]`}, {`r.(x)`, `[1]`}, {`r.(x,)`, `[1]`}, {`r.(x, zz)`, `!key_not_found`},
-		{`r.(x, y,)`, `[1, 2]`}, {`m.(cbrt, pi)[0](8)`, `2`}, {`m.(?zz)`, `[undefined]`}, {`m.(zz)`, `!invalid_selector`},
+		{`r.(x, y,)`, `[1, 2]`}, {`m.(cbrt, pi)[0](8)`, `2`},
 		{`a.(len, first)`, `[<bound-member:array.len/0>, <bound-member:array.first/0+>]`}, {`a.(len, ?zz)[0]()`, `4`},
 		{`d.(keys)`, `[<bound-member:dict.keys/0>]`}, {`d.(x)`, `!invalid_selector`}, {`s.(upper)[0]()`, `HÉLLO`},
 		{`undefined.(?x, ?y)`, `[undefined, undefined]`}, {`undefined.(x)`, `!invalid_selector`},
@@ -900,7 +897,6 @@ m := import("math")
 	}
 
 	// read and rename: a key list unpacks like any array
-	expectRun(t, `c, p := import("math")["cbrt", "pi"]; out = [c(27), p > 3]`, nil, ARR{3.0, true})
 	expectRun(t, `c, p := import("math").(cbrt, pi); out = [c(27), p > 3]`, nil, ARR{3.0, true})
 	expectRun(t, `d := dict({x: 1}); a, ?b := d["x", ?"y"]; out = [a, b]`, nil, ARR{1, core.Undefined})
 	expectRun(t, `a, ...rest := [1, 2, 3][2, 1, 0]; out = [a, rest]`, nil, ARR{3, ARR{2, 1}})
@@ -940,7 +936,7 @@ m := import("math")
 	expectError(t, `a := [1]; a[[0]] += [3]`, nil, "invalid_index_type: (index assign) expected int, got array")
 	expectError(t, `a := [1]; a[0..1] += [3]`, nil, "invalid_index_type: (index assign) expected int, got range")
 	expectRun(t, `n := 0; f := func() { n += 1; return 5 }; a := [1]; try := func(g) { defer func() { recover() }(); g() }; try(func() { a[[0]] ?= f() }); out = n`, nil, 1)
-	expectError(t, `m := import("math"); m["pi"] = 3`, nil, "not_assignable")
+	expectError(t, `m := import("math"); m["pi"] = 3`, Opts().Optimize(compiler.O0()), "module 'm' is read-only")
 
 	// a statement starting with '...' is its own, never the tail of the line before
 	expectRun(t, "v := [1, 2, 3]\n...rest := v\nout = rest", nil, ARR{1, 2, 3})
@@ -1014,15 +1010,15 @@ m := import("math")
 		{`r@("y", "x")`, `record {"x": 1, "y": 2}`}, {`r@("x")`, `record {"x": 1}`}, {`r@("x", ?"zz")`, `record {"x": 1}`},
 		{`r@("zz")`, `!key_not_found`}, {`r@(1)`, `!invalid_index_type`}, {`r@({})`, `!invalid_index_type`},
 		// module: a record of the named members
-		{`m@("pi").pi == m.pi`, `bool true`}, {`m@("cbrt", "pi").cbrt(27)`, `float 3`}, {`m@(?"zz")`, `record {}`},
-		{`m@("zz")`, `!invalid_selector`}, {`m@(1)`, `!invalid_index_type`},
+		{`m@("pi").pi == m.pi`, `bool true`}, {`m@("cbrt", "pi").cbrt(27)`, `float 3`},
+		// a module's subset takes literal names it exports, none soft: anything else is a compile error (TestModules)
 		// undefined: a strict key raises; every key soft answers undefined
 		{`undefined@(0)`, `!key_not_found`}, {`undefined@(?0, 1)`, `!key_not_found`}, {`undefined@(?0, ?1)`, `undefined undefined`},
 		{`undefined@(?[1, 2])`, `undefined undefined`}, {`undefined@([])`, `undefined undefined`},
 		// no parts: raises as x[k] does; with no key to read, the subset itself is refused
 		{`(5)@(0)`, `!not_accessible`}, {`(5)@(?0)`, `!not_accessible`}, {`(5)@([])`, `!not_accessible`}, {`true@(0)`, `!not_accessible`},
 		// names are string keys: a record's fields, a module's members; a member name is no part of any other value
-		{`r@("x", "y",)`, `record {"x": 1, "y": 2}`}, {`m@("cbrt", "pi").cbrt(8)`, `float 2`}, {`m@(?"zz", "pi").pi == m.pi`, `bool true`},
+		{`r@("x", "y",)`, `record {"x": 1, "y": 2}`}, {`m@("cbrt", "pi").cbrt(8)`, `float 2`},
 		{`undefined@(?"x")`, `undefined undefined`}, {`undefined@("x")`, `!key_not_found`},
 		{`a@("len")`, `!invalid_index_type`}, {`d@("keys")`, `!key_not_found`}, {`s@("upper")`, `!invalid_index_type`},
 		{`g@("len")`, `!invalid_index_type`}, {`b@("len")`, `!invalid_index_type`}, {`(5)@("x")`, `!not_accessible`},
@@ -1187,7 +1183,7 @@ d := dict({x: 1, y: 2})
 		{`a.get()`, `!wrong_num_arguments`}, {`a.get(0, 1, 2)`, `!wrong_num_arguments`}, {`s.pick([0], '?', 1)`, `!wrong_num_arguments`},
 		{`b.pick()`, `!wrong_num_arguments`},
 		// not on record, module or undefined
-		{`{x: 1}.get("x")`, `!invalid_method`}, {`import("math").pick(["pi"])`, `!invalid_method`}, {`undefined.get(0)`, `!invalid_method`},
+		{`{x: 1}.get("x")`, `!invalid_method`}, {`undefined.get(0)`, `!invalid_method`},
 		// huge defaults are guarded before the allocation
 		{`"a".pick(0..1000000000000, 'x')`, `!invalid_value`}, {`"a".pick(0..100000, "x" * 100000)`, `!invalid_value`},
 	}
@@ -1311,7 +1307,7 @@ func TestMultiWrite(t *testing.T) {
 		{`0,`, `[0]`}, {`k1,`, `[1]`}, {`9,`, `[9]`}, {`"a",`, `["a"]`}, {`[0, 1],`, `[0, 1]`}, {`0, 1,`, `[0, 1]`},
 	}
 	values := []string{`[9, 8]`, `[9, 8, 7]`, `[9]`, `[]`, `"xy"`, `"é!"`, `bytes("xy")`, `runes("xy")`, `7..9`,
-		`[256, 1]`, `[1.5, 2]`, `5`, `undefined`, `{a: 7, b: 8}`, `dict({a: 7})`, `import("math")`}
+		`[256, 1]`, `[1.5, 2]`, `5`, `undefined`, `{a: 7, b: 8}`, `dict({a: 7})`}
 
 	var sb strings.Builder
 	sb.WriteString(`
@@ -1381,7 +1377,6 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		{`x := [1, 2]`, `v := [5, 6]; x[0,] = v`, `!unpack_count [1, 2]`},
 		{`x := [1, 2]`, `x[9,] = [5]`, `!index_out_of_bounds [1, 2]`},
 		{`x := "abc"`, `x[0,] = "z"`, `!not_assignable abc`},
-		{`x := import("math")`, `x["pi",] = [1]`, `!not_assignable import("math")`},
 		{`x := undefined`, `x[0,] = [1]`, `!not_assignable undefined`},
 		{`x := [1]`, `x[[]] = []`, `ok [1]`},
 		// an empty key list writes nothing; a receiver that takes no write raises as a single write does
@@ -1397,7 +1392,6 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		{`x := freeze({a: 1})`, `x[[]] = []`, `!not_assignable {"a": 1}`},
 		{`x := 0..3`, `x[[]] = []`, `!not_assignable range(0, 3)`},
 		{`x := 0..3`, `k := 0..0; x[k] = []`, `!not_assignable range(0, 3)`},
-		{`x := import("math")`, `x[[]] = []`, `!not_assignable import("math")`},
 		{`x := undefined`, `x[[]] = []`, `!not_assignable undefined`},
 		{`x := 5`, `x[[]] = []`, `!not_assignable 5`},
 		{`x := [1]`, `x[[]] = [1]`, `!unpack_count [1]`}, // the count is checked before the receiver
@@ -1432,12 +1426,10 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 		{`x := freeze({a: 1})`, `x.(a, b) = [7, 8]`, `!not_assignable {"a": 1}`},
 		{`x := "abc"`, `x[0, 1] = "xy"`, `!not_assignable abc`},
 		{`x := 0..3`, `x[0, 1] = [7, 8]`, `!not_assignable range(0, 3)`},
-		{`x := import("math")`, `x["pi", "e"] = [1, 2]`, `!not_assignable import("math")`},
 		{`x := undefined`, `x[0, 1] = [7, 8]`, `!not_assignable undefined`},
 		// the name form writes each name as x.a = v does: only a record takes it
 		{`x := dict({})`, `x.(a, b) = [7, 8]`, `!invalid_selector dict({})`},
 		{`x := [1, 2]`, `x.(a, b) = [7, 8]`, `!not_assignable [1, 2]`},
-		{`x := import("math")`, `x.(pi, e) = [1, 2]`, `!not_assignable import("math")`},
 		{`x := undefined`, `x.(a, b) = [7, 8]`, `!not_assignable undefined`},
 		// a single slot whose key is a list at run time is a multi-write; a compound or conditional write takes one key
 		{`x := [1, 2]`, `k := [1, 0]; x[k] = [7, 8]`, `ok [8, 7]`},
@@ -1539,23 +1531,23 @@ func TestLiteralChecks(t *testing.T) {
 			`x := {}; x.(a) = [1, 2]`:               "(multi-write) expected 1 value, got array of length 2",
 			`x := [1]; x[0,] = [1, 2]`:              "(multi-write) expected 1 value, got array of length 2",
 			`x := dict({}); x["a", "b", "c"] = [1]`: "(multi-write) expected 3 values, got array of length 1",
-			// a name a builtin module does not have
-			`import("math")["pi", "zz"]`:           "module 'math' has no member 'zz'",
-			`import("math")["zz"]`:                 "module 'math' has no member 'zz'",
-			`x := import("math")["zz"](1)`:         "module 'math' has no member 'zz'",
-			`if false { import("math")["zz"] }`:    "module 'math' has no member 'zz'", // dead code too
+			// a name a builtin module does not have; a module's names are never computed at run time
 			`import("math").(pi, zz)`:              "module 'math' has no member 'zz'",
 			`import("math")@("zz")`:                "module 'math' has no member 'zz'",
-			`import("math")@(?"cbrt", "zz", "pi")`: "module 'math' has no member 'zz'",
-			`import("math")["zz",]`:                "module 'math' has no member 'zz'",
-			`c, p := import("math")["cbrt", "zz"]`: "module 'math' has no member 'zz'",
+			`import("math")@("cbrt", "zz", "pi")`:  "module 'math' has no member 'zz'",
+			`if false { import("math").zz }`:       "module 'math' has no member 'zz'", // dead code too
+			`import("math")["pi", "zz"]`:           "module 'math' has no names computed at run time",
+			`import("math")["zz"]`:                 "module 'math' has no names computed at run time",
+			`x := import("math")["zz"](1)`:         "module 'math' has no names computed at run time",
+			`import("math")["zz",]`:                "module 'math' has no names computed at run time",
+			`c, p := import("math")["cbrt", "zz"]`: "module 'math' has no names computed at run time",
 		} {
 			_, err := run(src, level)
 			require.Error(t, err, src)
 			require.True(t, strings.Contains(err.Error(), "Compile Error: "+msg), "%s: %s", src, err.Error())
 		}
 		// nothing literals do not prove: a non-literal key or size, a key that may be a list, a soft name, a value that
-		// is not an array literal, a subset (its count is the run time's), a module that is not builtin — all run, or
+		// is not an array literal, a subset (its count is the run time's) — all run, or
 		// raise at run time
 		for src, want := range map[string]string{
 			`v := [1, 2, 3]; a, b := v; out = 1`:                             "!unpack_count",
@@ -1572,18 +1564,6 @@ func TestLiteralChecks(t *testing.T) {
 			`x := [0, 0]; x[0..2] = [1, 2]; out = x`:                         "[1, 2]",
 			`x := [0, 0]; x[0, 1] = "ab"; out = x`:                           "['a', 'b']",
 			`x := [0, 0]; x[0, 1] = [1, 2] + [3]; out = x`:                   "!unpack_count",
-			`out = import("math")[?"zz", "pi"][0]`:                           "undefined",
-			`out = import("math").(?zz)[0]`:                                  "undefined",
-			`n := "zz"; out = import("math")[?n, "pi"].len()`:                "2",
-			`out = import("math")@(?"zz")`:                                   "{}",
-			`m := import("math"); out = m["pi", "zz"]`:                       "!invalid_selector",
-			`out = import("math")[?"zz"]`:                                    "undefined",
-			`n := "zz"; out = import("math")[n]`:                             "!invalid_selector",
-			`m := import("math"); out = m["zz"]`:                             "!invalid_selector",
-			`out = import("math").zz`:                                        "!invalid_selector",
-			`out = import("script_mod")["zz"]`:                               "!invalid_selector",
-			`out = import("script_mod")["a", "zz"]`:                          "!invalid_selector",
-			`out = format(import("math")["pi"] > 3)`:                         "true",
 		} {
 			full := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = \"!\" + e.kind() } }(); result = f() }\n" +
 				"out = format(try(func() { " + src + "; return out }))"
@@ -4813,7 +4793,6 @@ func TestRegexLiteral(t *testing.T) {
 // refuses does not, except the texts refused only for range or calendar (listed), which match.
 func TestRegexModule(t *testing.T) {
 	t.Run("module", func(t *testing.T) {
-		expectRun(t, `out = type_name(import("regex"))`, nil, "module")
 		require.True(t, slices.Contains(core.PureModuleNames(), "regex"))
 		c, err := kavun.NewScript([]byte(`re := import("regex"); out = re.int.has_match("a1")`), "out").Compile() // no grant
 		require.NoError(t, err)
@@ -4825,7 +4804,7 @@ func TestRegexModule(t *testing.T) {
 			ARR{"regex", "regex", "regex", "regex", "regex"})
 		expectRun(t, `re := import("regex"); out = string(re.int)`, nil, `[+-]?[0-9]+`)
 		// bound as regex, the name is the module: the conversion is shadowed, the member form is not
-		expectError(t, `regex := import("regex"); p := regex("a")`, nil, "not_callable")
+		expectError(t, `regex := import("regex"); p := regex("a")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'regex' is not callable")
 		expectRun(t, `regex := import("regex"); out = "a+".regex().has_match(regex.escape("a+"))`, nil, true)
 	})
 
@@ -4954,7 +4933,6 @@ func TestUUIDModule(t *testing.T) {
 	const bits = `bits := func(u) { b := u.bytes(); return [int(b[6]) >> 4, int(b[8]) >> 6, int(b[10]) & 1] }; `
 
 	t.Run("module", func(t *testing.T) {
-		expectRun(t, `out = type_name(import("uuid"))`, nil, "module")
 		expectRun(t, `u := import("uuid"); out = [u.namespace_dns.string(), u.namespace_url.string(), u.namespace_oid.string(), u.namespace_x500.string(), u.max_uuid.string()]`, nil,
 			ARR{"6ba7b810-9dad-11d1-80b4-00c04fd430c8", "6ba7b811-9dad-11d1-80b4-00c04fd430c8", "6ba7b812-9dad-11d1-80b4-00c04fd430c8",
 				"6ba7b814-9dad-11d1-80b4-00c04fd430c8", "ffffffff-ffff-ffff-ffff-ffffffffffff"})
@@ -5248,7 +5226,6 @@ func TestFin(t *testing.T) {
 		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears, 2, "half_even")`, "invalid_argument_type: (fin.payment) argument mode expects type rounding, got string"},
 		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears, 20, h)`, "scale must be between 0 and 19"},
 		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears)`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode), got (decimal, int, int, int, fin.timing)"},
-		{`fin.per_year(import("calendar").frequency.monthly)`, "invalid_method: module 'fin' has no member 'per_year'"},
 		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
 		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
@@ -5257,6 +5234,7 @@ func TestFin(t *testing.T) {
 	} {
 		expectError(t, `fin := import("fin"); h := rounding.half_even;`+c.src, nil, c.want)
 	}
+	expectError(t, `fin := import("fin"); fin.per_year(import("calendar").frequency.monthly)`, Opts().Optimize(compiler.O0()), "Compile Error: module 'fin' has no member 'per_year'")
 
 	// the fin enums: fin.timing, fin.banding and fin.day_count, declared by the module's package and registered as
 	// Kavun's own (internal/builtinenum), read through the module; every parameter that took one of their names as
@@ -5399,7 +5377,7 @@ func TestFin(t *testing.T) {
 
 		// fin.conventions is retired: the hint writes its answer from the enum — which works, answering what
 		// conventions() did (fin128's canonical names, sorted)
-		expectErrorHint(t, pre+`x := fin.conventions()`, nil, "invalid_method: module 'fin' has no member 'conventions'",
+		expectErrorHint(t, pre+`x := fin.conventions()`, Opts().Optimize(compiler.O0()), "Compile Error: module 'fin' has no member 'conventions'",
 			`use values(import("fin").day_count).map(import("fin").day_count_name).sort()`)
 		want := ARR{}
 		for _, n := range daycount.Names() {
@@ -5829,7 +5807,7 @@ func TestFinDayCount(t *testing.T) {
 	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
 
 	t.Run("the type", func(t *testing.T) {
-		run(`out = [aa.string(), type_name(aa), aa is fin.year_fraction, fin is fin.year_fraction]`, ARR{"184/365+182/366", "fin.year_fraction", true, false})
+		run(`out = [aa.string(), type_name(aa), aa is fin.year_fraction]`, ARR{"184/365+182/366", "fin.year_fraction", true})
 		run(`out = aa.terms()`, ARR{184, 365, 182, 366})
 		run(`out = fin.year_fraction(aa.terms()...) == aa`, true) // the round trip holds for every value
 		run(`out = aa.round(10, h).string()`, "1.0013773486")
@@ -7393,29 +7371,24 @@ func TestUnpack(t *testing.T) {
 	expectRun(t, `_, pi := import("math"); out = pi`, nil, math.Pi)
 	expectRun(t, `pi := 0; cbrt := 0; cbrt, pi = import("math"); out = [cbrt(27.0), pi]`, nil, ARR{3.0, math.Pi})
 	expectRun(t, `out = func() { cbrt, pi := import("math"); return [cbrt(8.0), pi] }()`, nil, ARR{2.0, math.Pi})
-	expectRun(t, `format, pi := import("math"); out = [format(), pi]`, nil, ARR{`import("math")`, math.Pi}) // a universal member, as m.format
-	expectRun(t, `f := import("math").cbrt; out = f(8.0)`, nil, 2.0)                                        // the one-name form
+	expectError(t, `format, pi := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'format'") // a module has no members of its own
+	expectRun(t, `f := import("math").cbrt; out = f(8.0)`, nil, 2.0)                                                                      // the one-name form
 	expectRun(t, `cbrt, pi := import("math"); out = [cbrt(8.0), pi]`, Opts().Optimize(compiler.O3()), ARR{2.0, math.Pi})
 	expectError(t, `cbrt, nope := import("math")`, Opts().Optimize(compiler.O3()), "module 'math' has no member 'nope'")
-	expectRun(t, `cbrt, ?nope := import("math"); out = [cbrt(8.0), nope]`, nil, ARR{2.0, core.Undefined}) // a soft name may be missing
-	expectRun(t, `m := import("math"); cbrt, ?nope := m; out = nope`, nil, core.Undefined)
 	expectRun(t, `pi, ..._ := import("math"); out = pi`, nil, math.Pi)
-	// a miss raises - on import("<builtin module>") a compile error, the names being known then
-	expectError(t, `cbrt, nope := import("math")`, nil, "Compile Error: module 'math' has no member 'nope'\n\tat test:1:7")
-	expectError(t, `_, len := import("math")`, nil, "Compile Error: module 'math' has no member 'len'")
-	expectError(t, `pi, ...r := import("math")`, nil, "Compile Error: cannot destructure module 'math' with a rest target: a module cannot be narrowed\n\tat test:1:5")
-	// ... on any other module value a raise of m.name's kind, catchable
-	expectError(t, `m := import("math"); cbrt, nope := m`, nil, "invalid_selector: module 'math' has no member 'nope'")
-	expectError(t, `m := import("math"); pi, ...r := m`, nil, "invalid_unpack_type: cannot destructure module 'math' with a rest target: a module cannot be narrowed")
-	expectRun(t, `m := import("math"); out = func() any r { defer func() { r = recover().kind() }(); a, nope := m }()`, nil, "invalid_selector")
-	expectRun(t, `m := import("math"); out = func() any r { defer func() { r = recover().kind() }(); r = m.nope }()`, nil, "invalid_selector")
-	// a source module destructures by name as a builtin one does (the compile errors on import("<source module>")
-	// are TestModules'); a module value the compiler cannot follow raises
-	srcMod := Opts().Module("mod", `export a := 1; export b := 2`)
-	expectRun(t, `a, b := import("mod"); out = [a, b]`, srcMod, ARR{1, 2})
-	expectRun(t, `a, ?c := import("mod"); out = [a, c]`, srcMod, ARR{1, core.Undefined})
-	expectError(t, `f := func(m) { a, c := m }; f(import("mod"))`, srcMod, "invalid_selector: module 'mod' has no member 'c'")
-	expectError(t, `f := func(m) { a, ...r := m }; f(import("mod"))`, srcMod, "invalid_unpack_type: cannot destructure module 'mod' with a rest target: a module cannot be narrowed")
+	// a module's names are known when the script compiles: a miss, a soft target and a named rest are compile errors
+	expectError(t, `cbrt, nope := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'nope'\n\tat test:1:7")
+	expectError(t, `_, len := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'len'")
+	expectError(t, `pi, ...r := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: cannot destructure module 'math' with a rest target: a module cannot be narrowed\n\tat test:1:5")
+	expectError(t, `cbrt, ?nope := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no soft reads")
+	expectError(t, `m := import("math"); cbrt, nope := m`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'nope'")
+	expectError(t, `m := import("math"); pi, ...r := m`, Opts().Optimize(compiler.O0()), "Compile Error: cannot destructure module 'm' with a rest target")
+	// a source module destructures by name as a builtin one does (TestModules); a module is never passed to be
+	// destructured elsewhere
+	srcMod := func() *testOpts { return Opts().Module("mod", `export a := 1; export b := 2`) }
+	expectRun(t, `a, b := import("mod"); out = [a, b]`, srcMod(), ARR{1, 2})
+	expectError(t, `a, ?c := import("mod")`, srcMod().Optimize(compiler.O0()), "Compile Error: module 'mod' has no soft reads")
+	expectError(t, `f := func(m) { a, c := m }; f(import("mod"))`, srcMod().Optimize(compiler.O0()), "Compile Error: module 'mod' used outside a read")
 
 	// a value with neither positions nor names raises
 	expectError(t, `a, b := 5`, nil, "invalid_unpack_type: cannot destructure value of type int, expected a value with positions (array, string, bytes, runes, range) or names (dict, record, module)")
@@ -7429,7 +7402,6 @@ func TestUnpack(t *testing.T) {
 	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, b = array([9, 8, 7]) }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "unpack_count"})
 	expectRun(t, try+`a := 1; b := 2; e := try(func() { a, b = {a: 9} }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "key_not_found"})
 	expectRun(t, try+`a := 1; b := 2; c := 3; e := try(func() { a, ?b, c = array([9]) }); out = [a, b, e.kind()]`, nil, ARR{1, 2, "unpack_count"})
-	expectRun(t, try+`pi := 1; r := 2; m := import("math"); e := try(func() { pi, ...r = m }); out = [pi, r, e.kind()]`, nil, ARR{1, 2, "invalid_unpack_type"})
 
 	// evaluation order: the value, then the checks, then the bindings
 	order := `log := []; v := func() { log.push_in_place("v"); return [1, 2, 3] }`
@@ -10492,7 +10464,8 @@ func TestTypeTest(t *testing.T) {
 	t.Run("functions, modules, host types", func(t *testing.T) {
 		both(t, `f := func(x) { return func() { return x } }; out = [f is function, f(1) is function, len is function, "a".upper is function]`,
 			nil, ARR{true, true, true, true})
-		both(t, `m := import("math"); out = [m is module, m.cbrt is function, m is record]`, nil, ARR{true, true, false})
+		both(t, `m := import("math"); out = [m.cbrt is function, m@("cbrt") is record]`, nil, ARR{true, true})
+		expectError(t, `m := import("math"); out = m is module`, Opts().Optimize(compiler.O0()), "'module' is the type of no value") // a module is no value
 		both(t, `out = [x is box, x is int, x is int | box]`, Opts().Symbol("x", NewBoxValue(core.IntValue(1))).Skip2ndPass(),
 			ARR{true, false, true})
 		both(t, `out = [x is function, x is array]`, Opts().Symbol("x", kavun.MustValueOf([]string{"a"})).Skip2ndPass(),
@@ -10660,35 +10633,35 @@ func TestTypeTest(t *testing.T) {
 			v, ok := values[typ]
 			require.True(t, ok, typ)
 			miss := "module 'fin' has no member '" + name + "'"
-			// the call and the read are the module's miss at run time, the module imported in place too; the hint
-			// names the module's type
-			expectErrorHint(t, `xs := [1]; out = import("fin").`+name+`(xs[0])`, nil,
-				"invalid_method: "+miss, "use the type test on the argument x: x is "+typ)
+			// the call and the read are compile errors, the module imported in place too; the hint names the
+			// module's type
+			expectErrorHint(t, `xs := [1]; out = import("fin").`+name+`(xs[0])`, Opts().Optimize(compiler.O0()),
+				"Compile Error: "+miss, "use the type test on the argument x: x is "+typ)
 			both(t, `xs := [1]; out = xs[0] is `+typ, nil, false)
-			expectErrorHint(t, `out = [1].keep_if(import("fin").`+name+`)`, nil,
-				"invalid_selector: "+miss, "use the type test: x => x is "+typ)
+			expectErrorHint(t, `out = [1].keep_if(import("fin").`+name+`)`, Opts().Optimize(compiler.O0()),
+				"Compile Error: "+miss, "use the type test: x => x is "+typ)
 			both(t, `fin := import("fin"); out = [1, `+v+`].keep_if(x => x is `+typ+`).len()`, nil, 1)
 			// a literal key or a destructuring target is checked at compile time, as for any name: the same hint
-			expectCompileRefused(t, `out := import("fin")["`+name+`"]`, miss, "use the type test: x => x is "+typ, "")
+			expectCompileRefused(t, `out := import("fin")["`+name+`"]`, "module 'fin' has no names computed at run time: an export is read by its name", "", "")
 			expectCompileRefused(t, `irr, `+name+` := import("fin")`, miss, "define it: "+name+" := x => x is "+typ, "")
 			both(t, `irr := import("fin").irr; `+name+` := x => x is `+typ+`; fin := import("fin"); out = [`+name+`(`+v+`), `+name+`(1), irr.is_same(fin.irr)]`,
 				nil, ARR{true, false, true})
 			// the module held by a name, whatever it is
 			for _, bound := range []string{"fin", "f"} {
 				vb := bound + strings.TrimPrefix(v, "fin") // the value built through the name
-				expectErrorHint(t, bound+` := import("fin"); v := `+vb+`; out = `+bound+`.`+name+`(v)`, nil,
-					"invalid_method: "+miss, "use the type test on the argument x: x is "+typ)
+				expectErrorHint(t, bound+` := import("fin"); v := `+vb+`; out = `+bound+`.`+name+`(v)`, Opts().Optimize(compiler.O0()),
+					"Compile Error: "+miss, "use the type test on the argument x: x is "+typ)
 				both(t, bound+` := import("fin"); v := `+vb+`; out = v is `+typ, nil, true)
-				expectErrorHint(t, bound+` := import("fin"); out = [1].keep_if(`+bound+`.`+name+`)`, nil,
-					"invalid_selector: "+miss, "use the type test: x => x is "+typ)
+				expectErrorHint(t, bound+` := import("fin"); out = [1].keep_if(`+bound+`.`+name+`)`, Opts().Optimize(compiler.O0()),
+					"Compile Error: "+miss, "use the type test: x => x is "+typ)
 			}
 		}
 		// camelCase too
-		expectErrorHint(t, `f := import("fin"); out = f.isDatedRates(1)`, nil,
-			"invalid_method: module 'fin' has no member 'isDatedRates'", "use the type test on the argument x: x is fin.dated_rates")
+		expectErrorHint(t, `f := import("fin"); out = f.isDatedRates(1)`, Opts().Optimize(compiler.O0()),
+			"Compile Error: module 'fin' has no member 'isDatedRates'", "use the type test on the argument x: x is fin.dated_rates")
 		both(t, `n := [1][0]; out = n is fin.dated_rates`, nil, false)
-		// a soft read answers undefined, as for any name the module does not have
-		both(t, `out = import("fin").?is_dated_rates`, nil, nil)
+		// a module has no soft read: its names are known when the script compiles
+		expectError(t, `out = import("fin").?is_dated_rates`, Opts().Optimize(compiler.O0()), "Compile Error: module 'fin' has no soft reads")
 	})
 }
 
@@ -12960,11 +12933,12 @@ func TestTypedVariables(t *testing.T) {
 	expectRun(t, `int a, string b = 1, 'x'; out = [a, b]`, nil, ARR{1, "x"})
 	expectStoreRefused(t, `int a = 1; string s = "x"; a, s = s, "y"`, "(a) expects type int, got string", "")
 
-	// a new untyped variable shadowing a typed one is untyped; `any` and `module` declare like any type
+	// a new untyped variable shadowing a typed one is untyped; `any` declares like any type; `module` declares a
+	// module name only, from its import
 	expectRun(t, `int x = 1; func() { x := "s"; out = x }()`, nil, "s")
 	expectRun(t, `int x = 1; if true { x := "s"; x = [1] }; out = x`, nil, 1)
-	expectRun(t, `module m = import("math"); out = type_name(m)`, nil, "module")
-	expectError(t, `v := 1; module m = v`, nil, "invalid_type: (m) expects type module, got int")
+	expectRun(t, `module m = import("math"); out = m.cbrt(8)`, nil, 2.0)
+	expectError(t, `v := 1; module m = v`, Opts().Optimize(compiler.O0()), `Compile Error: module m = import("…") declares one module name, from the import alone`)
 	expectRun(t, `function f = len; out = f("ab")`, nil, 2)
 	expectRun(t, `array | dict c = dict({}); out = type_name(c)`, nil, "dict")
 	expectStoreRefused(t, `array | dict c = {}`, "(c) expects type array | dict, got record", "1:14") // a record literal
@@ -14422,23 +14396,19 @@ func TestCalendar(t *testing.T) {
 
 	t.Run("namespace_through_the_module", func(t *testing.T) {
 		for _, opts := range levels {
-			for _, head := range []string{`calendar := import("calendar"); c := calendar; `, `cal := import("calendar"); c := cal; `} {
-				name := "calendar"
-				if strings.HasPrefix(head, "cal :=") {
-					name = "cal"
-				}
+			for _, name := range []string{"calendar", "cal"} {
 				src := strings.ReplaceAll(`out = [string(N.month.may), string(N.month("june")), len(N.weekday), "x" in N.month_step, "clamp" in N.month_step, values(N.month_step)[1] == N.month_step.keep_month_end]`, "N", name)
-				expectRun(t, head+src, opts, ARR{"may", "june", 7, false, true, true})
+				expectRun(t, name+` := import("calendar"); `+src, opts, ARR{"may", "june", 7, false, true, true})
 			}
 			expectRun(t, `out = [string(import("calendar").weekday.friday), string(import("calendar").month("may")), len(import("calendar").frequency)]`, opts, ARR{"friday", "may", 6})
 			expectRun(t, `cal := import("calendar"); out = []; for name, w in cal.weekday { if w >= cal.weekday.saturday { out.push_in_place(name) } }`, opts, ARR{"saturday", "sunday"})
-			// a closure sees the module variable it captures
+			// a closure reads the module name it captures
 			expectRun(t, `cal := import("calendar"); f := func() { return cal.month.may }; g := func() { return func() { return cal.month("june") } }; out = [string(f()), string(g()())]`, opts, ARR{"may", "june"})
-			// a module variable of a function body
+			// a module name of a function body
 			expectRun(t, `f := func(d) { c := import("calendar"); return d.weekday() == c.weekday.saturday }; out = f(d"2026-12-19")`, opts, true)
-			// parenthesized, typed: a module variable too
+			// parenthesized, typed: a module name too
 			expectRun(t, `cal := (import("calendar")); module m = import("calendar"); out = [string(cal.month.may), string(m.weekday("friday"))]`, opts, ARR{"may", "friday"})
-			// a declaration of the name elsewhere is another variable: only a store into this one counts
+			// a declaration of the name elsewhere is another variable
 			expectRun(t, `cal := import("calendar")
 f := func() { cal := 3; return cal }
 g := func(cal) { return cal }
@@ -14447,14 +14417,12 @@ for i, int cal in [1] { }
 h := func() { calendar := 3; return calendar }
 calendar := import("calendar")
 out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`, opts, ARR{"may", 3, 2, 3, "monday"})
-			// the decision is the AST's as written, so a rewrite does not change it: a copy of the module, or a module
-			// chosen by a conditional, is a module value the compiler does not see — the read raises at every level
-			expectError(t, `cal := import("calendar"); m := cal; x := m.month.may`, opts, "invalid_selector: module 'calendar' has no member 'month'")
-			expectError(t, `cal := import("calendar"); m := cal; x := m.month`, opts, "invalid_selector: module 'calendar' has no member 'month'")
-			expectError(t, `cal := import("calendar"); m := cal; x := m.month("may")`, opts, "invalid_method: module 'calendar' has no member 'month'")
-			expectError(t, `x := 1; cal := if x > 0 then import("calendar") else import("calendar"); y := cal.month.may`, opts, "invalid_selector: module 'calendar' has no member 'month'")
-			expectError(t, `cal := if true then import("calendar") else import("calendar"); y := cal.weekday.monday`, opts, "invalid_selector: module 'calendar' has no member 'weekday'")
 		}
+		// a module name is bound by its import only: a copy, a conditional, a store are compile errors, the same at
+		// every level
+		refused(t, `cal := import("calendar"); m := cal; x := m.month.may`, "module 'cal' used outside a read", `import it under the new name: m := import("calendar")`, "")
+		refused(t, `x := 1; cal := if x > 0 then import("calendar") else import("calendar"); y := cal.month.may`, "module 'calendar' used outside a read", "", "")
+		expectRun(t, `m := import("calendar"); x := m.month.may; out = string(x)`, nil, "may") // the hint, followed
 		// an enum is no value: alone, through any module form
 		refused(t, cal+`x := calendar.month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
 		refused(t, `x := [import("calendar").weekday]`, `'calendar.weekday' is an enum type: it names a type and its elements (import("calendar").weekday.monday) and is no value`, "", "")
@@ -14462,51 +14430,32 @@ out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`,
 		refused(t, cal+`x := calendar.month.mayy`, "enum 'calendar.month' has no element 'mayy'", "did you mean may?", "")
 		refused(t, cal+`x := calendar.month.may in calendar.month`, "'in' tests a name against enum 'calendar.month': an element is no name", "test its name: string(calendar.month.may) in calendar.month", "")
 		expectRun(t, cal+`out = string(calendar.month.may) in calendar.month`, nil, true)
-		// a soft read of an enum is a read of a value: refused as the plain one
-		refused(t, cal+`x := calendar.?month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
-		refused(t, cal+`x := calendar.?month.?may`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
+		// a module has no soft read, of an enum or anything else
+		refused(t, cal+`x := calendar.?month`, "module 'calendar' has no soft reads: what a module exports is known when it compiles", "", "")
+		refused(t, cal+`x := calendar.?month.?may`, "module 'calendar' has no soft reads: what a module exports is known when it compiles", "", "")
 		// an element is a constant: no write into it
 		refused(t, cal+`calendar.month.may = 1`, "cannot assign to calendar.month.may: an element of enum 'calendar.month' is a constant", "", "")
 		refused(t, `type st = enum { a }; st.a = 1`, "cannot assign to st.a: an element of enum 'st' is a constant", "", "")
 		refused(t, `rounding.up += 1`, "cannot assign to rounding.up: an element of enum 'rounding' is a constant", "", "")
-		// a module variable stored into is not seen: the read before the store, or the store after the read, is refused
-		// at compile time; the hint writes the form that works here, and following it compiles
-		const again = "'cal' is assigned again: the enum calendar.month is reached only through a module variable never assigned after its import"
-		const againRead = "'cal' is assigned again, but the enum calendar.month is read through it: an enum is reached only through a module variable never assigned after its import"
-		for _, c := range []struct{ src, msg, hint, follow string }{
-			{`cal := import("calendar"); cal = import("calendar"); x := cal.month.may`, again,
-				`write calendar.month.may, with calendar := import("calendar")`,
-				`cal := import("calendar"); cal = import("calendar"); calendar := import("calendar"); x := calendar.month.may`},
-			{`cal := import("calendar"); x := cal.month.may; cal = 1`, againRead,
-				`write calendar.month.may, with calendar := import("calendar")`,
-				`cal := import("calendar"); calendar := import("calendar"); x := calendar.month.may; cal = 1`},
-			{`cal := import("calendar"); x := cal.month("may"); f := func() { cal ?= 1 }`, againRead,
-				`write calendar.month(s), with calendar := import("calendar")`,
-				`cal := import("calendar"); calendar := import("calendar"); x := calendar.month("may"); f := func() { cal ?= 1 }`},
-			{`calendar := 2; cal := import("calendar"); cal += 1; x := cal.month.may`, again,
-				`write import("calendar").month.may`,
-				`calendar := 2; cal := import("calendar"); x := import("calendar").month.may`},
-			{`calendar := import("calendar"); cal := import("calendar"); x := cal.month.may; y := 0; cal, y = 1, 2`, againRead,
-				`write calendar.month.may`,
-				`calendar := import("calendar"); cal := import("calendar"); x := calendar.month.may; y := 0; cal, y = 1, 2`},
+		// a store into a module name is refused wherever it is written: before the read, after it, in a closure
+		for _, src := range []string{
+			`cal := import("calendar"); cal = import("calendar"); x := cal.month.may`,
+			`cal := import("calendar"); x := cal.month.may; cal = 1`,
+			`cal := import("calendar"); x := cal.month("may"); f := func() { cal ?= 1 }`,
+			`cal := import("calendar"); cal += 1; x := cal.month.may`,
+			`cal := import("calendar"); y := 0; cal, y = 1, 2`,
 		} {
-			refused(t, c.src, c.msg, c.hint, "")
-			expectRun(t, c.follow+"; out = true", nil, true)
+			refused(t, src, "cannot assign to module 'cal': a module name is bound once, by its import", "", "")
 		}
-		// a module value the compiler cannot see (a parameter): the module has no member of the name, and the hint —
-		// the import in place — works
-		const viaImport = `read it through the import: import("calendar").month`
-		expectErrorHint(t, `f := func(m) { return m.month.may }; x := f(import("calendar"))`, nil, "invalid_selector: module 'calendar' has no member 'month'", viaImport)
-		expectRun(t, `f := func(m) { return import("calendar").month.may }; out = string(f(import("calendar")))`, nil, "may")
-		expectErrorHint(t, `f := func(m) { return m.month("may") }; x := f(import("calendar"))`, nil, "invalid_method: module 'calendar' has no member 'month'", viaImport)
-		expectRun(t, `f := func(m) { return import("calendar").month("may") }; out = string(f(import("calendar")))`, nil, "may")
+		// a module is never passed: a parameter is no module
+		refused(t, `f := func(m) { return m.month.may }; x := f(import("calendar"))`, "module 'calendar' used outside a read", "", "")
 		// read by key or in a name list, an enum is no part: no advice to write it
-		expectErrorHint(t, cal+`x := calendar["month"]`, nil, "invalid_selector: module 'calendar' has no member 'month'", "")
-		expectErrorHint(t, cal+`x := calendar.(month_of, month)`, nil, "invalid_selector: module 'calendar' has no member 'month'", "mark the part that may be absent with ?: x.(a, ?b)")
+		refused(t, cal+`x := calendar["month"]`, "module 'calendar' has no names computed at run time: an export is read by its name", "", "")
+		refused(t, cal+`x := calendar.(month_of, month)`, "'month' is an enum of module 'calendar': an enum is no value, and a name list reads values", "", "")
 		// a destructuring target naming an enum: refused, an enum is no value; the hint names the enum through the module
 		refused(t, `month, weekday := import("calendar")`, "'month' is an enum of module 'calendar': an enum is no value, and destructuring takes values",
 			`write calendar.month, with calendar := import("calendar")`, "")
-		refused(t, `cal := import("calendar"); month_of, ?weekday := cal`, "'weekday' is an enum of module 'calendar': an enum is no value, and destructuring takes values",
+		refused(t, `cal := import("calendar"); month_of, weekday := cal`, "'weekday' is an enum of module 'calendar': an enum is no value, and destructuring takes values",
 			`write cal.weekday`, "")
 		expectRun(t, `month_of, per_year := import("calendar"); out = [string(month_of(2)), per_year(import("calendar").frequency.weekly)]`, nil, ARR{"february", 52})
 		// a type statement takes no module's name: calendar.month would read two ways
@@ -14581,7 +14530,7 @@ out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`,
 
 	t.Run("fin_frequency", func(t *testing.T) {
 		// the count of a frequency moved to calendar: fin's per_year is gone, its hint writes the move, which works
-		expectErrorHint(t, `x := import("fin").per_year("quarterly")`, nil, "invalid_method: module 'fin' has no member 'per_year'",
+		expectErrorHint(t, `x := import("fin").per_year("quarterly")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'fin' has no member 'per_year'",
 			`use import("calendar").per_year(import("calendar").frequency(name))`)
 		expectRun(t, `out = import("calendar").per_year(import("calendar").frequency("quarterly"))`, nil, 4)
 		// a frequency read from configuration feeds fin's int count
@@ -15641,10 +15590,10 @@ func TestCustomBuiltin(t *testing.T) {
 }
 
 func TestUserModules(t *testing.T) {
-	// a module exporting nothing is a module with no members
-	expectRun(t, `out = len(import("mod1"))`,
-		Opts().Module("mod1", `fn := func() { return 5.0 }; a := 2`), 0)
-	expectRun(t, `out = type_name(import("mod0"))`, Opts().Module("mod0", ``), "module")
+	// a module exporting nothing is a module with no members; an import alone runs the module's body
+	expectError(t, `out = import("mod1").fn`,
+		Opts().Module("mod1", `fn := func() { return 5.0 }; a := 2`).Optimize(compiler.O0()), "Compile Error: module 'mod1' has no member 'fn'")
+	expectRun(t, `import("mod0"); out = 1`, Opts().Module("mod0", ``), 1)
 
 	// exported values
 	expectRun(t, `out = import("mod1").a`, Opts().Module("mod1", `export a := 5`), 5)
@@ -15653,7 +15602,7 @@ func TestUserModules(t *testing.T) {
 	expectRun(t, `out = import("mod1").r`, Opts().Module("mod1", `export r := {a: 1, b: 2}`), MAP{"a": 1, "b": 2})
 
 	// a module is read-only, and what it exports is frozen
-	expectError(t, `m1 := import("mod1"); m1.r = 5`, Opts().Module("mod1", `export r := {a: 1, b: 2}`), "not_assignable: module 'mod1' is read-only: cannot assign member 'r'")
+	expectError(t, `m1 := import("mod1"); m1.r = 5`, Opts().Module("mod1", `export r := {a: 1, b: 2}`).Optimize(compiler.O0()), "Compile Error: module 'm1' is read-only: nothing is assigned into a module")
 	expectError(t, `m1 := import("mod1"); m1.r.a = 5`, Opts().Module("mod1", `export r := {a: 1, b: 2}`), "not_assignable: type immutable-record does not support assignment via indexing or field access")
 	expectError(t, `m1 := import("mod1"); m1.xs[1] = 5`, Opts().Module("mod1", `export xs := [1, 2, 3]`), "not_assignable: type immutable-array does not support assignment via indexing or field access")
 
@@ -15691,22 +15640,26 @@ export r := func() {
 }()
 `), 15)
 
-	// (main) -> mod1 -> mod2: a module bound to a name is exported like any value
-	expectRun(t, `out = import("mod1").m2.f()`,
-		Opts().Module("mod1", `m2 := import("mod2"); export m2`).
+	// (main) -> mod1 -> mod2: a module exports what it reads from another, never the module
+	expectRun(t, `out = import("mod1").f()`,
+		Opts().Module("mod1", `m2 := import("mod2"); export f := m2.f`).
 			Module("mod2", `export f := func() { return 5.0 }`),
 		5.0)
+	expectError(t, `out = import("mod1")`,
+		Opts().Module("mod1", `m2 := import("mod2"); export m2`).
+			Module("mod2", `export f := func() { return 5.0 }`),
+		"Compile Error: module 'm2' cannot be exported: a module is a namespace, not a value")
 	// (main) -> mod1 -> mod2
 	//        -> mod2
 	expectRun(t, `import("mod1"); out = import("mod2").f()`,
-		Opts().Module("mod1", `export m2 := import("mod2")`).
+		Opts().Module("mod1", `export g := import("mod2").f`).
 			Module("mod2", `export f := func() { return 5.0 }`),
 		5.0)
 	// (main) -> mod1 -> mod2 -> mod3
 	//        -> mod2 -> mod3
-	expectRun(t, `import("mod1"); out = import("mod2").m3.f()`,
-		Opts().Module("mod1", `export m2 := import("mod2")`).
-			Module("mod2", `export m3 := import("mod3")`).
+	expectRun(t, `import("mod1"); out = import("mod2").g()`,
+		Opts().Module("mod1", `export g := import("mod2").g`).
+			Module("mod2", `export g := import("mod3").f`).
 			Module("mod3", `export f := func() { return 5.0 }`),
 		5.0)
 
@@ -15804,11 +15757,13 @@ export x := 1
 		1)
 }
 
-// TestModules pins source modules (docs/language.md § Modules): import answers a module, export marks names at a
-// module's top level — by its declaration or by name, values, functions, type aliases and enums — and the import
-// forms read them; a misspelt name on import("<source module>") or a module variable of one is a compile error;
-// exported types are written through the module variable; an exported enum is one type however often its module is
-// imported, also in bytecode read back. Every refusal with a hint is followed by the corrected script.
+// TestModules pins modules (docs/language.md § Modules): a module is a namespace — `m := import("x")` declares a
+// module name, read only (m.x, m.x(…), m.(a, b), a, b := m, m@("a", "b") a record), every other use a compile error
+// of the source as written, the same at every level; export marks names at a module's top level — by its declaration
+// or by name, values, functions, type aliases and enums — and every name read is checked when the script compiles,
+// builtin and source modules alike; exported types are written through the module name; an exported enum is one
+// type however often its module is imported, also in bytecode read back. Every refusal with a hint is followed by the
+// corrected script.
 func TestModules(t *testing.T) {
 	// compile compiles src with the modules at every level and answers the error (nil = compiled and ran)
 	compile := func(src string, mods map[string]string, oc *compiler.OptimizationConfig) (*kavun.Compiled, error) {
@@ -15877,13 +15832,13 @@ export type num = int | float
 export type color = enum { red, green }
 `}
 		works(t, `m := import("m"); out = [m.limit, m.n, m.a, m.b, m.f(1), m.g(2), m.h]`, mods, `[10, 3, 1, 3, 11, 4, "h"]`)
-		works(t, `m := import("m"); out = []; for k, _ in m { out = out.push(k) }`, mods, `["a", "b", "f", "g", "h", "limit", "n"]`)
-		works(t, `m := import("m"); m.num x = 1.5; out = [x, m.color.green, type_name(m)]`, mods, `[1.5, m.color.green, "module"]`)
+		works(t, `m := import("m"); out = keys(m@("a", "b", "f", "g", "h", "limit", "n"))`, mods, `["a", "b", "f", "g", "h", "limit", "n"]`)
+		works(t, `m := import("m"); m.num x = 1.5; out = [x, m.color.green]`, mods, `[1.5, m.color.green]`)
 		// a module answers its exports frozen, as the body leaves them
 		works(t, `out = import("m").a`, map[string]string{"m": `export a := [1]; a.push_in_place(2)`}, `[1, 2]`)
 		works(t, `out = is_immutable(import("m").a)`, map[string]string{"m": `export a := [1]`}, `true`)
 		// a module exporting nothing has no members
-		works(t, `out = len(import("m"))`, map[string]string{"m": `a := 1`}, `0`)
+		refused(t, `x := import("m").a`, map[string]string{"m": `a := 1`}, "module 'm' has no member 'a'", "")
 	})
 
 	t.Run("import_forms", func(t *testing.T) {
@@ -15891,8 +15846,14 @@ export type color = enum { red, green }
 		works(t, `area := import("geometry").area; out = area(1)`, geo, `3.14159265358979d`)
 		works(t, `area, circ := import("geometry"); out = [area(1), circ(1)]`, geo, `[3.14159265358979d, 6.28318530717958d]`)
 		works(t, `a1, c1 := import("geometry").(area, circ); out = [a1(1), c1(1)]`, geo, `[3.14159265358979d, 6.28318530717958d]`)
-		works(t, `g := import("geometry"); pi, ?zz := g; out = [pi, zz]`, geo, `[3.14159265358979d, undefined]`)
-		works(t, `g := import("geometry"); out = [format(g), format(g.area)]`, geo, `["import(\"geometry\")", "<compiled-function:geometry.area/1>"]`)
+		works(t, `g := import("geometry"); pi, circ := g; out = [pi, circ(1)]`, geo, `[3.14159265358979d, 6.28318530717958d]`)
+		works(t, `g := import("geometry"); out = format(g.area)`, geo, `"<compiled-function:geometry.area/1>"`)
+		works(t, `module g = import("geometry"); out = g.pi`, geo, `3.14159265358979d`)
+		// the subset is a record of the names it reads
+		works(t, `g := import("geometry"); r := g@("pi", "area"); out = [type_name(r), r.pi, r.area(1)]`, geo, `["record", 3.14159265358979d, 3.14159265358979d]`)
+		works(t, `r := import("geometry")@("pi"); out = r`, geo, `{"pi": 3.14159265358979d}`)
+		// a closure reads the module name it captures
+		works(t, `g := import("geometry"); f := func() { return func() { return g.circ(1) } }; out = f()()`, geo, `6.28318530717958d`)
 		// a module imports others; each module's body runs once per import site
 		works(t, `out = import("b").v`, map[string]string{"a": `export v := 1`, "b": `a := import("a"); export v := a.v + 1`}, `2`)
 	})
@@ -15905,21 +15866,15 @@ export type color = enum { red, green }
 		refused(t, `are, circ := import("geometry")`, geo, "module 'geometry' has no member 'are'", "did you mean area?")
 		refused(t, `g := import("geometry"); area, cicr := g`, geo, "module 'geometry' has no member 'cicr'", "did you mean circ?")
 		refused(t, `x, y := import("geometry").(area, cir)`, geo, "module 'geometry' has no member 'cir'", "did you mean circ?")
-		// a module variable stored into anywhere is not followed: a closure or a later loop pass may read the value
-		// stored, so the read is decided at run time
-		works(t, `m := import("geometry"); f := func() { return m.zzz }; m = {zzz: 9}; out = f()`, geo, `9`)
-		works(t, `m := import("geometry"); out = 0; for i := 0; i < 2; i++ { if i > 0 { out = m.zzz }; m = {zzz: 9} }`, geo, `9`)
-		works(t, `m := import("geometry"); f := func() { return m(2) }; m = x => x + 1; out = f()`, geo, `3`)
-		works(t, `m := import("geometry"); f := func() { zzz, area := m; return zzz }; m = {zzz: 9, area: 1}; out = f()`, geo, `9`)
-		for _, oc := range levels {
-			_, err := compile(`m := import("geometry"); f := func() { return m.zzz }; out = f(); m = {zzz: 9}`, geo, oc)
-			require.True(t, err != nil && strings.Contains(err.Error(), "invalid_selector: module 'geometry' has no member 'zzz'"), "%v", err)
-		}
-		// a module value the compiler cannot follow raises at run time
-		for _, oc := range levels {
-			_, err := compile(`f := func(m) { return m.zz }; f(import("geometry"))`, geo, oc)
-			require.True(t, err != nil && strings.Contains(err.Error(), "invalid_selector: module 'geometry' has no member 'zz'"), "%v", err)
-		}
+		refused(t, `g := import("geometry"); x := g@("pi", "aera")`, geo, "module 'geometry' has no member 'aera'", "did you mean area?")
+		works(t, `g := import("geometry"); out = keys(g@("pi", "area"))`, geo, `["area", "pi"]`)
+		// a name in a closure, in a function body, in dead code: all checked
+		refused(t, `m := import("geometry"); f := func() { return m.zzz }`, geo, "module 'geometry' has no member 'zzz'", "")
+		refused(t, `if false { x := import("geometry").zzz }`, geo, "module 'geometry' has no member 'zzz'", "")
+		// a builtin module the same
+		refused(t, `m := import("math"); x := m.pii`, nil, "module 'math' has no member 'pii'", "did you mean pi?")
+		works(t, `m := import("math"); out = m.pi > 3`, nil, `true`)
+		refused(t, `m := import("math"); x := m.format()`, nil, "module 'math' has no member 'format'", "")
 	})
 
 	t.Run("refusals", func(t *testing.T) {
@@ -15928,7 +15883,7 @@ export type color = enum { red, green }
 		refused(t, `import("m")`, m(`export a := 1; export a`), "'a' is already exported", "")
 		refused(t, `import("m")`, m(`export a`), "unresolved reference 'a'", "")
 		refused(t, `import("m")`, m(`export len`), "'len' is a builtin function: export names what this module declares", "")
-		refused(t, `import("m")`, m(`export format := 1`), "'format' is a member of every module: an exported name takes a name of its own", "")
+		works(t, `out = import("m").format`, m(`export format := 1`), `1`) // a module has no members of its own
 		refused(t, `import("m")`, m(`f := func() { export a := 1 }`), "export not allowed inside function", "")
 		refused(t, `import("m")`, m(`if true { export a := 1 }`), "export is written at a module's top level, not inside a block", "")
 		refused(t, `import("m")`, m(`a := 1; return a`), "a module's top level has no return: the import answers the module, with the names it exports", "")
@@ -15939,7 +15894,6 @@ export type color = enum { red, green }
 		refused(t, `if true { export a := 1 }`, nil, "export is written at a module's top level, not inside a block", "")
 		refused(t, `f := func() { export a := 1 }`, nil, "export not allowed inside function", "")
 		refused(t, `export len`, nil, "'len' is a builtin function: export names what this module declares", "")
-		refused(t, `export format := 1`, nil, "'format' is a member of every module: an exported name takes a name of its own", "")
 		refused(t, `export {a: 1}`, nil, "export takes a name: a module answers the names it exports, never a value", "export each field as a name: export a := 1")
 		refused(t, `x := 1; export (x)`, nil, "export takes a name: a module answers the names it exports, never a value", "export it by name: export x")
 		// a module file runs on its own: its exports have no effect there
@@ -15974,12 +15928,126 @@ export type color = enum { red, green }
 		refused(t, `import("m")`, m(`a := [1]; export a[0] := 1`), "operator ':=' not allowed with selector", "")
 		// the callable import, with the hint followed
 		one := m(`export double := func(x) { return x * 2 }`)
-		refused(t, `d := import("m"); x := d(2)`, one, "module 'm' is not callable: a module answers the names it exports", "call the function it exports: d.double(…)")
+		refused(t, `d := import("m"); x := d(2)`, one, "module 'd' is not callable: a module answers the names it exports", "call the function it exports: d.double(…)")
 		works(t, `d := import("m"); out = d.double(2)`, one, `4`)
 		refused(t, `x := import("m")(2)`, one, "module 'm' is not callable: a module answers the names it exports", `call the function it exports: import("m").double(…)`)
 		works(t, `out = import("m").double(2)`, one, `4`)
 		refused(t, `x := import("geometry")(2)`, geo, "module 'geometry' is not callable: a module answers the names it exports", "")
 		// a destructuring rest cannot narrow a module
+		refused(t, `area, ...r := import("geometry")`, geo, "cannot destructure module 'geometry' with a rest target: a module cannot be narrowed", "")
+	})
+
+	t.Run("namespace", func(t *testing.T) {
+		// every read form, builtin and source
+		works(t, `m := import("math"); cbrt := m.cbrt; out = [m.pi > 3, m.cbrt(8), cbrt(27)]`, nil, `[true, 2.0, 3.0]`)
+		works(t, `m := import("math"); out = m.(pi, e)[0] > 3`, nil, `true`)
+		works(t, `cbrt, pi := import("math"); m := import("math"); e, _ := m; out = [cbrt(8), pi > 3, e > 2]`, nil, `[2.0, true, true]`)
+		works(t, `m := import("math"); out = keys(m@("e", "pi"))`, nil, `["e", "pi"]`)
+		works(t, `out = import("math")@("pi").pi > 3`, nil, `true`)
+		works(t, `out = (import("geometry")).circ(1)`, geo, `6.28318530717958d`)
+		// an import alone runs the module; a module name in an inner scope is its own
+		works(t, `import("geometry"); out = 1`, geo, `1`)
+		works(t, `m := 1; f := func() { m := import("math"); return m.cbrt(8) }; out = [m, f()]`, nil, `[1, 2.0]`)
+		// a module is never a value: passed, stored, answered, compared, tested, iterated, measured
+		refused(t, `g := import("geometry"); f := func(x) { return x }; f(g)`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
+		works(t, `g := import("geometry"); f := func(x) { return x.pi }; out = f(g@("area", "circ", "pi"))`, geo, `3.14159265358979d`)
+		refused(t, `g := import("geometry"); x := {k: g}`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
+		works(t, `g := import("geometry"); x := {k: g@("area", "circ", "pi")}; out = x.k.pi`, geo, `3.14159265358979d`)
+		refused(t, `g := import("geometry"); x := [g]`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
+		refused(t, `g := import("geometry"); f := func() { return g }`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
+		refused(t, `m := import("math"); x := m`, nil, "module 'm' used outside a read", `import it under the new name: x := import("math")`)
+		works(t, `x := import("math"); out = x.cbrt(8)`, nil, `2.0`)
+		for _, src := range []string{
+			`m := import("math"); n := import("math"); b := m == n`,
+			`m := import("math"); t := type_name(m)`,
+			`m := import("math"); if m { }`,
+			`m := import("math"); s := f"{m}"`,
+			`m := import("math"); y := m + 1`,
+			`m := import("math"); for k in m { }`,
+			`m := import("math"); x := len(m)`,
+			`m := import("math"); x := "pi" in m`,
+			`m := import("math"); x := keys(m)`,
+			`m := import("math"); x := values(m)`,
+		} {
+			refused(t, src, nil, "module 'm' used outside a read", "")
+		}
+		refused(t, `x := type_name(import("math"))`, nil, "module 'math' used outside a read", "")
+		refused(t, `b := import("math") == import("math")`, nil, "module 'math' used outside a read", "")
+		// 'module' is the type of no value: it declares a module name from its import, nothing else
+		const noValue = "'module' is the type of no value: a module is a namespace, declared m := import(\"…\")"
+		refused(t, `m := import("math"); b := m is module`, nil, noValue, "")
+		refused(t, `module ?m = import("math")`, nil, noValue, "")
+		refused(t, `f := func(module m) { }`, nil, noValue, "")
+		// a module name is bound once, by its import; nothing is assigned into a module
+		for _, src := range []string{
+			`m := import("math"); m = 1`, `m := import("math"); m ?= 1`, `m := import("math"); m += 1`, `m := import("math"); m++`,
+			`m := import("math"); a := 1; m, a = [1, 2]`, `m := import("math"); g := func() { m = 2 }`,
+		} {
+			refused(t, src, nil, "cannot assign to module 'm': a module name is bound once, by its import", "")
+		}
+		refused(t, `m := import("math"); m.pi = 1`, nil, "module 'm' is read-only: nothing is assigned into a module", "")
+		refused(t, `m := import("math"); m["pi"] = 1`, nil, "module 'm' is read-only: nothing is assigned into a module", "")
+		refused(t, `m := import("math"); export m`, nil, "module 'm' cannot be exported: a module is a namespace, not a value", "")
+		refused(t, `m := import("math"); x := m(1)`, nil, "module 'm' is not callable: a module answers the names it exports", "")
+		refused(t, `m := import("math"); defer m(1)`, nil, "module 'm' is not callable: a module answers the names it exports", "")
+		// a use refusal names the module as written, a name's refusal the module itself
+		refused(t, `mm := import("math"); x := [mm]`, nil, "module 'mm' used outside a read", "")
+		refused(t, `mm := import("math"); x := mm.pii`, nil, "module 'math' has no member 'pii'", "did you mean pi?")
+		// a call of an export the compiler knows is no function
+		refused(t, `m := import("math"); x := m.pi()`, nil, "'pi' is a constant of module 'math', not a function", "")
+		refused(t, `m := import("math"); defer m.pi()`, nil, "'pi' is a constant of module 'math', not a function", "")
+		refused(t, `x := import("geometry").pi()`, geo, "'pi' is a constant of module 'geometry', not a function", "")
+		consts := map[string]string{"lib": `
+export rate := 0.05d
+export int n = 3
+mk := func() { return x => x + 1 }
+export f := mk()
+v := 1
+v = 2
+export v
+w := 1
+w++
+export w
+`}
+		refused(t, `l := import("lib"); x := l.rate()`, consts, "'rate' is a constant of module 'lib', not a function", "")
+		refused(t, `l := import("lib"); x := l.n()`, consts, "'n' is a constant of module 'lib', not a function", "")
+		works(t, `l := import("lib"); out = [l.f(1), l.rate, l.n, l.v, l.w]`, consts, `[2, 0.05d, 3, 2, 2]`)
+		for _, src := range []string{`l := import("lib"); x := l.v()`, `l := import("lib"); x := l.w()`} {
+			_, err := compile(src, consts, compiler.O0()) // stored into again: called at run time
+			require.True(t, err != nil && strings.Contains(err.Error(), "not_callable"), "%s: %v", src, err)
+		}
+		// one module name per import, declared on its own: the hint followed
+		refused(t, `m, j := import("math"), import("json")`, nil, "module 'math' used outside a read", `declare each module name on its own line: m := import("math")`)
+		works(t, "m := import(\"math\")\nj := import(\"json\")\nout = [m.cbrt(8), j.decode(\"1\")]", nil, `[2.0, 1]`)
+		refused(t, `c := true; m := if c then import("geometry") else import("math")`, geo, "module 'geometry' used outside a read",
+			`pass what it exports as a record: import("geometry")@("area", "circ", "pi")`)
+		refused(t, `c := true; m := if c then import("geometry")@("area", "circ", "pi") else import("geometry")`, geo, "module 'geometry' used outside a read",
+			`pass what it exports as a record: import("geometry")@("area", "circ", "pi")`)
+		works(t, `c := true; m := if c then import("geometry")@("area", "circ", "pi") else import("geometry")@("area", "circ", "pi"); out = m.circ(1)`, geo, `6.28318530717958d`)
+		refused(t, `c := true; m := if c then import("math") else 1`, nil, "module 'math' used outside a read", "")
+		// `module m = import("x")` declares one module name, from the import alone
+		const declForm = `module m = import("…") declares one module name, from the import alone`
+		refused(t, `module m, module n = import("math"), import("json")`, nil, declForm, "")
+		refused(t, `module m = import("math") + 1`, nil, declForm, "")
+		refused(t, `module m = 1`, nil, declForm, "")
+		// no reflection: no name computed at run time, no soft read, no rest
+		const computed = "module 'm' has no names computed at run time: an export is read by its name"
+		refused(t, `m := import("math"); k := "pi"; x := m[k]`, nil, computed, "")
+		refused(t, `m := import("math"); x := m["pi"]`, nil, computed, "read it by name: m.pi")
+		works(t, `m := import("math"); out = m.pi > 3`, nil, `true`)
+		refused(t, `m := import("math"); x := m["pi", "e"]`, nil, computed, "read them by name: m.(pi, e)")
+		works(t, `m := import("math"); out = m.(pi, e).len()`, nil, `2`)
+		refused(t, `m := import("math"); k := "pi"; x := m@(k)`, nil, "the subset of module 'm' takes the names it reads as string literals", "")
+		const soft = "module 'm' has no soft reads: what a module exports is known when it compiles"
+		refused(t, `m := import("math"); x := m.?pi`, nil, soft, "drop the '?': m.pi")
+		refused(t, `m := import("math"); x := m.?cbrt(8)`, nil, soft, "drop the '?': m.cbrt")
+		works(t, `m := import("math"); out = m.cbrt(8)`, nil, `2.0`)
+		refused(t, `m := import("math"); x := m.?pii`, nil, soft, "")
+		refused(t, `m := import("math"); x := m@(?"pi")`, nil, soft, "")
+		refused(t, `m := import("math"); x := m.(pi, ?zz)`, nil, soft, "")
+		refused(t, `m := import("math"); ?pi, e := m`, nil, soft, "drop the '?': pi")
+		works(t, `m := import("math"); pi, e := m; out = pi > e`, nil, `true`)
+		refused(t, `m := import("math"); pi, ...rest := m`, nil, "cannot destructure module 'm' with a rest target: a module cannot be narrowed", "")
 		refused(t, `area, ...r := import("geometry")`, geo, "cannot destructure module 'geometry' with a rest target: a module cannot be narrowed", "")
 	})
 
@@ -15992,7 +16060,7 @@ export type color = enum { red, green }
 		works(t, `out = import("m").mk(1)`, map[string]string{"m": `export type st = enum { a, b }; export mk := func(int n) st { return if n > 0 then st.b else st.a }`}, `m.st.b`)
 		// an alias is a type, never a value; a misspelt type; the module variable must not be assigned
 		refused(t, `g := import("geometry"); x := g.shape`, geo, "'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (g.shape x = …) and is no value", "")
-		refused(t, `x := import("geometry").shape`, geo, `'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (through a module variable: m := import("geometry"); m.shape x = …) and is no value`, "")
+		refused(t, `x := import("geometry").shape`, geo, `'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (through a module name: m := import("geometry"); m.shape x = …) and is no value`, "")
 		works(t, `m := import("geometry"); m.shape x = 1; out = x`, geo, `1`)
 		refused(t, `g := import("geometry"); x := g.status`, geo, "'geometry.status' is an enum type: it names a type and its elements (g.status.pending) and is no value", "")
 		refused(t, `x := import("geometry").status`, geo, `'geometry.status' is an enum type: it names a type and its elements (import("geometry").status.pending) and is no value`, "")
@@ -16000,8 +16068,8 @@ export type color = enum { red, green }
 		refused(t, `g := import("geometry"); g.shap x = 1`, geo, "module 'geometry' exports no type 'shap'", "did you mean shape?")
 		works(t, `g := import("geometry"); g.shape x = 1; out = x`, geo, `1`)
 		refused(t, `g := import("geometry"); x := g.status.pendng`, geo, "enum 'geometry.status' has no element 'pendng'", "did you mean pending?")
-		refused(t, `g := import("geometry"); g = 1; g.shape x = 1`, geo, "'g' is assigned again: a module's type is written only through a module variable declared once and never assigned", "")
-		// a typed slot names the element through the module variable
+		refused(t, `g := import("geometry"); g = 1; g.shape x = 1`, geo, "cannot assign to module 'g': a module name is bound once, by its import", "")
+		// a typed slot names the element through the module name
 		refused(t, `g := import("geometry"); g.status s = "pending"`, geo, "(s) expects type geometry.status, got string", "write the element g.status.pending")
 		works(t, `g := import("geometry"); g.status s = g.status.pending; out = s`, geo, `geometry.status.pending`)
 		// a destructuring target cannot name a type
@@ -16012,6 +16080,38 @@ export type color = enum { red, green }
 		refused(t, `g := import("geometry"); shape, area := g`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and destructuring takes values", "")
 		refused(t, `status, area := import("geometry")`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values", "")
 		refused(t, `g := import("geometry"); status, area := g`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values", "write g.status")
+		// a name list and a subset read values: an exported enum or alias there is a compile error, never a miss
+		enumList := "'status' is an enum of module 'geometry': an enum is no value, and a name list reads values"
+		refused(t, `g := import("geometry"); x := g.(status, area)`, geo, enumList, "")
+		refused(t, `x := import("geometry").(area, status)`, geo, enumList, "")
+		refused(t, `g := import("geometry"); x := g@("status")`, geo, "'status' is an enum of module 'geometry': an enum is no value, and a subset reads values", "")
+		refused(t, `x := import("geometry")@("status")`, geo, "'status' is an enum of module 'geometry': an enum is no value, and a subset reads values", "")
+		refused(t, `g := import("geometry"); x := g.(shape, area)`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and a name list reads values", "")
+		refused(t, `g := import("geometry"); x := g@("pi", "shape")`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and a subset reads values", "")
+		refused(t, `cal := import("calendar"); x := cal@("month")`, nil, "'month' is an enum of module 'calendar': an enum is no value, and a subset reads values", "")
+		refused(t, `cal := import("calendar"); x := cal.(month, month_of)`, nil, "'month' is an enum of module 'calendar': an enum is no value, and a name list reads values", "")
+
+		// a type position resolves the module name in scope there: a name declared over it is no module, whatever
+		// it holds, so the type is unknown — as a parameter named like a module is
+		for _, src := range []string{
+			`g := import("geometry"); if true { g := 1; g.shape x = 1 }`,        // an inner :=
+			`g := import("geometry"); f := func(g) { g.shape x = 1 }`,           // a parameter
+			`g := import("geometry"); f := func(g, g.shape a) { return a }`,     // a parameter before the typed one
+			`g := import("geometry"); f := func() any g { g.shape x = 1 }`,      // a named result
+			`g := import("geometry"); for g in [1] { g.shape x = 1 }`,           // a for-in variable
+			`g := import("geometry"); for i, g in [1] { g.shape x = 1 }`,        // a for-in value variable
+			`g := import("geometry"); for g := 0; g < 1; g++ { g.shape x = 1 }`, // a for init
+			`g := import("geometry"); if g := 1; g > 0 { g.shape x = 1 }`,       // an if init
+			`f := func(g) { g.shape x = 1 }`,                                    // no module at all
+		} {
+			refused(t, src, geo, "unknown type 'g.shape'", "")
+		}
+		refused(t, `g := import("geometry"); f := func(g) { g.status s = g.status.pending }`, geo, "unknown type 'g.status'", "")
+		// the module name is the innermost one: a closure sees the outer module, an inner import its own
+		works(t, `g := import("geometry"); f := func() { g.shape x = 2; return x }; out = f()`, geo, `2`)
+		works(t, `g := 1; if true { g := import("geometry"); g.shape x = 3; out = x }`, geo, `3`)
+		works(t, `g := import("geometry"); if true { x := 1 }; g.shape y = 4; out = y`, geo, `4`)
+		works(t, `g := import("geometry"); f := func(g.shape a) { return a }; out = f(5)`, geo, `5`)
 	})
 
 	t.Run("recovered_body", func(t *testing.T) {
@@ -16024,8 +16124,8 @@ export b := 2
 x := 1 / (a - 1)
 b = 3
 `}
-		works(t, `m := import("m"); out = [type_name(m), m.a, m.b]`, mods, `["module", 1, 2]`)
-		works(t, `out = type_name(import("m"))`, map[string]string{"m": `defer func() { recover() }(); x := 1 / 0`}, `"module"`)
+		works(t, `m := import("m"); out = [m.a, m.b]`, mods, `[1, 2]`)
+		works(t, `import("m"); out = 1`, map[string]string{"m": `defer func() { recover() }(); x := 1 / 0`}, `1`)
 		works(t, `out = import("m").r`, map[string]string{"m": `export r := []; defer func() { recover() }(); r.push_in_place(1); raise("x")`}, `[1]`)
 	})
 
@@ -16699,7 +16799,7 @@ func TestRuntimeError_TraceThroughDefers(t *testing.T) {
 	expectError(t, "f := func(a, b) { return a }\nh := func() { defer f(1) }\nh()", nil,
 		"Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
 	expectError(t, "defer len()\nx := 1", nil,
-		"Runtime Error: wrong_num_arguments: (len) expected (string | runes | bytes | array | dict | record | range | module x), got ()\n\tat test:1:1 in test (deferred)")
+		"Runtime Error: wrong_num_arguments: (len) expected (string | runes | bytes | array | dict | record | range x), got ()\n\tat test:1:1 in test (deferred)")
 	expectError(t, "h := func() {\n\tdefer \"a\".pad_start()\n}\nh()", nil,
 		"Runtime Error: wrong_num_arguments: (pad_start) expected (int n, string fill = ' '), got ()\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
 
@@ -21448,7 +21548,7 @@ func TestFunctionEquality(t *testing.T) {
 	others := []struct{ src, typ string }{
 		{"1", "int"}, {"1.5", "float"}, {"true", "bool"}, {`"ab"`, "string"}, {`runes("ab")`, "runes"}, {`bytes("ab")`, "bytes"},
 		{"[1]", "array"}, {"[]", "array"}, {"{a: 1}", "record"}, {`dict({a: 1})`, "dict"}, {"range(0, 2)", "range"},
-		{`error("x")`, "error"}, {"'a'", "rune"}, {`import("math")`, "module"},
+		{`error("x")`, "error"}, {"'a'", "rune"},
 		{"g", "<compiled-function:g/0>"}, {"len", "<builtin-function:len/1>"}, {`"x".upper`, "<bound-member:string.upper/0>"},
 	}
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
@@ -21528,7 +21628,7 @@ func TestFunctionIsSame(t *testing.T) {
 		// kinds never mix
 		expectRun(t, `f := func(x) { return x }; out = [f.is_same(len), len.is_same(f), "a".upper.is_same(len), clamp.is_same(len)]`, opts, ARR{false, false, false, false})
 		// other must be a function: any other value raises
-		for _, o := range []string{"1", "undefined", `"f"`, "[len]", "{a: len}", `import("math")`} {
+		for _, o := range []string{"1", "undefined", `"f"`, "[len]", "{a: len}"} {
 			expectError(t, `f := len; out = f.is_same(`+o+`)`, opts, "invalid_argument_type: (is_same) argument other expects type function")
 		}
 		expectError(t, `out = len.is_same()`, opts, "wrong_num_arguments")
@@ -21755,7 +21855,7 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 	for _, src := range []string{`1.5`, `2d`, `d"2026-01-02"`, `time(0)`, `true`} {
 		expectErrorHint(t, `out = min(`+src+`)`, nil, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range", oneHint)
 	}
-	for _, src := range []string{`{a: 1}`, `{min: func() { return 0 }}`, `dict({a: 1})`, `import("math")`, `undefined`, `len`, `x => x`} {
+	for _, src := range []string{`{a: 1}`, `{min: func() { return 0 }}`, `dict({a: 1})`, `undefined`, `len`, `x => x`} {
 		expectErrorHint(t, `out = min(`+src+`)`, nil, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range", "")
 	}
 	// an empty sequence: not_found, the default is the member form's
@@ -21846,16 +21946,9 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 	require.True(t, vm.BuiltinFunctions["min"].Data == 43 && vm.BuiltinFunctions["max"].Data == 44)
 }
 
-// A builtin module is a value of type module: read-only, dot access only, a miss raises naming the module.
+// A builtin module is a namespace: read by name, its functions answer the same builtin-function value every time, a
+// miss is a compile error naming the module; the host sees a module value only through the Go API.
 func TestModuleValue(t *testing.T) {
-	expectRun(t, `math := import("math"); out = [type_name(math), format(math), f"{math}", f"{math:T}", math.format()]`, nil,
-		ARR{"module", `import("math")`, `import("math")`, "module", `import("math")`})
-	expectRun(t, `math := import("math"); out = [math == math, math == import("math"), math != import("json"), is_true(math), math.is_true()]`, nil,
-		ARR{true, true, true, true, true})
-	expectRun(t, `math := import("math"); out = [math.copy() == math, math.freeze() == math]`, nil, ARR{true, true})
-	expectError(t, `math := import("math"); out = string(math)`, nil, "conversion")
-	expectError(t, `math := import("math"); out = math.string()`, nil, "invalid_method: module 'math' has no member 'string'")
-
 	// members: functions answer the same builtin-function value every time, constants their value
 	expectRun(t, `math := import("math"); out = [math.cbrt(27), math.pi > 3, math.cbrt.is_same(math.cbrt), format(math.cbrt)]`, nil,
 		ARR{3.0, true, true, "<builtin-function:math.cbrt/1>"})
@@ -21869,26 +21962,22 @@ func TestModuleValue(t *testing.T) {
 		expectRun(t, `math := import("math"); out = math.acos(1.0) + math.hypot(3, 4)`, Opts().Optimize(o), 5.0)
 	}
 
-	// a miss raises, as a selector and as a call; nothing is assignable
-	expectError(t, `math := import("math"); out = math.pii`, nil, "invalid_selector: module 'math' has no member 'pii'")
-	expectError(t, `math := import("math"); out = math.pii()`, nil, "invalid_method: module 'math' has no member 'pii'")
-	expectError(t, `math := import("math"); math.pi = 1`, nil, "not_assignable: module 'math' is read-only: cannot assign member 'pi'")
-	expectError(t, `math := import("math"); math["pi"] = 1`, nil, "not_assignable: module 'math' is read-only: cannot assign member 'pi'")
-	// a string index reads the member, as the selector does
-	expectRun(t, `math := import("math"); out = math["pi"] == math.pi`, nil, true)
-	expectRun(t, `math := import("math"); out = math["cbrt"](8)`, nil, 2.0)
-	expectRun(t, `math := import("math"); out = math[?"pii"]`, nil, core.Undefined)
-	expectError(t, `math := import("math"); out = math["pii"]`, nil, "invalid_selector: module 'math' has no member 'pii'")
-	expectError(t, `math := import("math"); out = math[1]`, nil, "invalid_index_type: (key access) expected string, got int")
-	expectError(t, `math := import("math"); out = math[?1]`, nil, "invalid_index_type")
+	// a miss is a compile error, as a selector and as a call; nothing is assignable; no conversion, no member of its own
+	expectError(t, `math := import("math"); out = math.pii`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'pii'")
+	expectError(t, `math := import("math"); out = math.pii()`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'pii'")
+	expectError(t, `math := import("math"); math.pi = 1`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' is read-only: nothing is assigned into a module")
+	expectError(t, `math := import("math"); out = string(math)`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' used outside a read")
+	expectError(t, `math := import("math"); out = math.string()`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'string'")
+	expectError(t, `math := import("math"); out = math.format()`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'format'")
 
-	// len, in and for-in see the members, sorted by name
-	expectRun(t, `math := import("math"); out = [len(math), "pi" in math, "nope" in math]`, nil, ARR{61, true, false})
-	expectRun(t, `h := import("hex"); out = []; for k, v in h { out.push_in_place(k) }`, nil, ARR{"decode", "encode"})
-
-	// a module is code, not data: the value codec refuses it on encode, inside a container, and on decode
+	// the host's view: a module renders by its name (in a message) and has no truth value
 	def, ok := core.LookupModule("math")
 	require.True(t, ok)
+	require.Equal(t, "<module math>", def.New().String())
+	_, err0 := def.New().IsTrue()
+	require.Error(t, err0)
+
+	// a module is code, not data: the value codec refuses it on encode, inside a container, and on decode
 	const reason = "value type module does not support binary encoding"
 	_, err := def.New().EncodeBinary()
 	require.Equal(t, "binary_encoding: "+reason, err.Error())
@@ -22254,12 +22343,12 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 	expectError(t, `out = time(1, "unix")`, nil, "invalid_argument_type: (time) argument text expects type string, got int")
 	expectError(t, `out = date("2026-01-02", 1)`, nil, "invalid_argument_type: (date) argument layout expects type string, got int")
 	// the builtins
-	expectRun(t, `out = format([error("x", true) is error, len(import("math")) > 0, range(1, 4, true), string('a', byte(2)), array(1, true)])`,
+	expectRun(t, `out = format([error("x", true) is error, len(import("math")@("pi")) > 0, range(1, 4, true), string('a', byte(2)), array(1, true)])`,
 		nil, `[true, true, range(1, 4), "aa", [1]]`)
 	for _, c := range []struct{ src, want string }{
 		{`error("x", 1)`, "invalid_argument_type: (error) argument fatal expects type bool, got int"},
 		{`raise("x", "yes")`, "invalid_argument_type: (raise) argument fatal expects type bool, got string"},
-		{`len(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (len) argument x expects type string | runes | bytes | array | dict | record | range | module, got fin.year_fraction"},
+		{`len(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (len) argument x expects type string | runes | bytes | array | dict | record | range, got fin.year_fraction"},
 		{`copy_shallow(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (copy_shallow) argument x expects type array | dict | record, got fin.year_fraction"},
 		{`freeze_shallow(import("rand").generator(1))`, "invalid_argument_type: (freeze_shallow) argument x expects type array | dict | record, got rand.generator"},
 		{`min(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range, got fin.year_fraction"},
@@ -22436,7 +22525,6 @@ func TestFreeConversionFollowsMember(t *testing.T) {
 	expectRun(t, `out = len.array().len()`, nil, int64(1))
 	expectRun(t, `out = func(){}.array().len()`, nil, int64(1))
 	expectRun(t, `out = "a".upper.array().len()`, nil, int64(1))
-	expectRun(t, `out = import("math").array().len()`, nil, int64(1))
 	expectRun(t, `out = import("rand").generator(1).array().len()`, nil, int64(1))
 	expectRun(t, `a := 5.array(); a.push_in_place(6); out = a`, nil, ARR{int64(5), int64(6)}) // a new, mutable array
 	expectError(t, `5.array(1, 2)`, nil, "wrong_num_arguments")
@@ -22530,7 +22618,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 	regex("a"), fin.year_fraction(31, 365), fin.tiered_rates("0:0.005, 1000:0.007"),
 	fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0), fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"),
 	fin.dated_charges("2024-01-01:25.00, 2025-01-01:30.00"), func(x) { return x }, func(x) { return true },
-	func(a, b) { return true }, len, "a".upper, import("rand").generator(1), import("math")]
+	func(a, b) { return true }, len, "a".upper, import("rand").generator(1)]
 `
 	c, err := kavun.NewScript([]byte(src), "out", "probe").Compile()
 	require.NoError(t, err)
@@ -22589,7 +22677,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 		}
 	}
 
-	// every module's own table (its functions and the universal members), through Value.CallMember on the module
+	// every module's own table (its functions), through Value.CallMember on the module
 	for _, name := range core.ModuleNames() {
 		def, _ := core.LookupModule(name)
 		mod := def.New()
@@ -23176,9 +23264,7 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 		case c.kind == reference.OwnerBuiltins:
 			decl = decls["builtin:"+c.name]
 		default:
-			if decl = decls["module:"+c.owner+"."+c.name]; decl == nil {
-				decl = decls["type:module."+c.name] // a universal member of every module
-			}
+			decl = decls["module:"+c.owner+"."+c.name]
 		}
 		require.True(t, decl != nil, "%s: no reference entry", c.label)
 		exc, invoke := nativeProbeExceptions[c.label], c.invoke
@@ -24030,10 +24116,9 @@ func TestNativeProbesCatchWrongDeclarations(t *testing.T) {
 // entry without a directive) and a reference that is stale against the binary. The owners are checked both ways
 // too: the types (by name, with the module that owns a module-owned type) and the modules.
 //
-// Two reference types are several runtime tables: `function` is the four callable kinds (refMatchFunctionKinds),
-// each kind's table checked against it, and `module` is the universal members every module answers beside its
-// functions, checked for every module. Both ways: each kind and each module answers every member of its reference
-// type.
+// One reference type is several runtime tables: `function` is the four callable kinds (refMatchFunctionKinds), each
+// kind's table checked against it, both ways: each kind answers every member of its reference type. The reference
+// type `module` has no members: a module answers its functions and constants only.
 func TestReferenceMatchesRuntime(t *testing.T) {
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
@@ -24168,10 +24253,10 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 			t.Errorf("function kind %d: no sample walked", tid)
 		}
 	}
-	for _, name := range core.ModuleNames() {
-		if kavunModule(name) && answers["module "+name] == nil {
-			t.Errorf("module %s: no universal member walked", name)
-		}
+	if ref, ok := set.Type(refMatchModuleType); !ok {
+		t.Errorf("reference type %s: missing", refMatchModuleType)
+	} else if len(ref.Members) > 0 {
+		t.Errorf("reference type %s: %d members, want none: a module has no members of its own", refMatchModuleType, len(ref.Members))
 	}
 	refEntries := 0
 	for e := range set.Callables() {
@@ -24385,7 +24470,7 @@ draw = import("rand").generator(1).draw_int
 		variadic bool
 		loc      core.Loc
 	}{
-		{"builtin", vm.BuiltinFunctions["len"], "len", "(string | runes | bytes | array | dict | record | range | module x)", 1, false, core.Loc{}},
+		{"builtin", vm.BuiltinFunctions["len"], "len", "(string | runes | bytes | array | dict | record | range x)", 1, false, core.Loc{}},
 		{"module function", c.MustGet("ilogb"), "math.ilogb", "(float x)", 1, false, core.Loc{}},
 		{"builtin closure", closure, "host_fn", "(x[, y])", 1, true, core.Loc{}},
 		{"bound member", c.MustGet("pad"), "pad_start", "(int n, string fill = ' ')", 1, true, core.Loc{}},
@@ -24745,39 +24830,39 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableA/A58/runes/matches`, `x := u"ab1".matches("[0-9]")`, errs.KindInvalidMethod, `use the pattern: re"…".match_first(s)`},
 		{`tableA/A58/bytes/search`, `x := b"ab1".search("[0-9]")`, errs.KindInvalidMethod, `use the pattern: re"…".match_first(s)`},
 		// table B — module members and identifiers
-		{`tableB/B1/println`, "m := import(\"io\")\nx := m.println", errs.KindInvalidSelector, `use io.print`},
-		{`tableB/B1/echo`, "m := import(\"io\")\nx := m.echo()", errs.KindInvalidMethod, `use io.print`},
-		{`tableB/B2/readline`, "m := import(\"io\")\nx := m.readline", errs.KindInvalidSelector, `use io.read_line`},
-		{`tableB/B2/gets`, "m := import(\"io\")\nx := m.gets()", errs.KindInvalidMethod, `use io.read_line`},
-		{`tableB/B3/parse`, "m := import(\"json\")\nx := m.parse", errs.KindInvalidSelector, `use json.decode`},
-		{`tableB/B3/from_json`, "m := import(\"json\")\nx := m.from_json()", errs.KindInvalidMethod, `use json.decode`},
-		{`tableB/B4/stringify`, "m := import(\"json\")\nx := m.stringify", errs.KindInvalidSelector, `use json.encode`},
-		{`tableB/B4/to_json`, "m := import(\"json\")\nx := m.to_json()", errs.KindInvalidMethod, `use json.encode`},
-		{`tableB/B5a/sqrt`, "m := import(\"math\")\nx := m.sqrt", errs.KindInvalidSelector, `use the float member x.sqrt() (an int: x.float().sqrt())`},
-		{`tableB/B5a/sqrt int`, "m := import(\"math\")\nx := m.sqrt(2)", errs.KindInvalidMethod, `use the float member x.sqrt() (an int: x.float().sqrt())`},
-		{`tableB/B5/abs`, "m := import(\"math\")\nx := m.abs(-1.5)", errs.KindInvalidMethod, `use the member x.abs()`},
-		{`tableB/B5/abs int`, "m := import(\"math\")\nx := m.abs(-2)", errs.KindInvalidMethod, `use the member x.abs()`},
-		{`tableB/B5b/pow`, "m := import(\"math\")\nx := m.pow(2.0, 3.0)", errs.KindInvalidMethod, `use the float member x.pow(y) (an int: x.float().pow(y))`},
-		{`tableB/B5c/round`, "m := import(\"math\")\nx := m.round(1.5)", errs.KindInvalidMethod, `use the float member x.round(n, mode) (an int is already whole)`},
-		{`tableB/B5d/log`, "m := import(\"math\")\nx := m.log(2.0)", errs.KindInvalidMethod, `use the float members x.ln(), x.log2(), x.log10() (an int: x.float().ln())`},
-		{`tableB/B5e/exp`, "m := import(\"math\")\nx := m.exp()", errs.KindInvalidMethod, `use the float member x.exp() (an int: x.float().exp())`},
-		{`tableB/B6/floor`, "m := import(\"math\")\nx := m.floor(1.5)", errs.KindInvalidMethod, `use the float members x.round_floor(0) / x.round_ceiling(0) (an int is already whole)`},
-		{`tableB/B6/ceil`, "m := import(\"math\")\nx := m.ceil", errs.KindInvalidSelector, `use the float members x.round_floor(0) / x.round_ceiling(0) (an int is already whole)`},
-		{`tableB/B7/min`, "m := import(\"math\")\nx := m.min", errs.KindInvalidSelector, `use the builtins min(a, b) / max(a, b)`},
-		{`tableB/B7/max`, "m := import(\"math\")\nx := m.max()", errs.KindInvalidMethod, `use the builtins min(a, b) / max(a, b)`},
-		{`tableB/B9/getenv`, "m := import(\"os\")\nx := m.getenv", errs.KindInvalidSelector, `use os.get_env`},
-		{`tableB/B9/env`, "m := import(\"os\")\nx := m.env()", errs.KindInvalidMethod, `use os.get_env`},
-		{`tableB/B10/time`, "m := import(\"clock\")\nx := m.time", errs.KindInvalidSelector, `use clock.now()`},
-		{`tableB/B10/timestamp`, "m := import(\"clock\")\nx := m.timestamp()", errs.KindInvalidMethod, `use clock.now()`},
-		{`tableB/B11/compile`, "re := import(\"regex\")\nx := re.compile(\"a+\")", errs.KindInvalidMethod, `use re"…" for a constant pattern, s.regex() for one built from text`},
-		{`tableB/B11/pattern`, "regex := import(\"regex\")\nx := regex.pattern", errs.KindInvalidSelector, `use re"…" for a constant pattern, s.regex() for one built from text`},
-		{`tableB/B11a/match`, "re := import(\"regex\")\nx := re.match(\"a\", \"ba\")", errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
-		{`tableB/B11a/findall`, "re := import(\"regex\")\nx := re.findall", errs.KindInvalidSelector, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
-		{`tableB/B11a/sub`, "re := import(\"regex\")\nx := re.sub(\"a\", \"b\", \"aa\")", errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
-		{`tableB/B11a/search bound as regex`, "regex := import(\"regex\")\nx := regex.search(\"a\", \"ba\")", errs.KindInvalidMethod, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
-		{`tableB/B11b/quote_meta`, "re := import(\"regex\")\nx := re.quote_meta(\"a.b\")", errs.KindInvalidMethod, `use the regex module's escape(s)`},
-		{`tableB/B11b/quote`, "re := import(\"regex\")\nx := re.quote", errs.KindInvalidSelector, `use the regex module's escape(s)`},
-		{`tableB/B11b/quote bound as regex`, "regex := import(\"regex\")\nx := regex.quote(\"a.b\")", errs.KindInvalidMethod, `use the regex module's escape(s)`},
+		{`tableB/B1/println`, "m := import(\"io\")\nx := m.println", mistakeCompile, `use io.print`},
+		{`tableB/B1/echo`, "m := import(\"io\")\nx := m.echo()", mistakeCompile, `use io.print`},
+		{`tableB/B2/readline`, "m := import(\"io\")\nx := m.readline", mistakeCompile, `use io.read_line`},
+		{`tableB/B2/gets`, "m := import(\"io\")\nx := m.gets()", mistakeCompile, `use io.read_line`},
+		{`tableB/B3/parse`, "m := import(\"json\")\nx := m.parse", mistakeCompile, `use json.decode`},
+		{`tableB/B3/from_json`, "m := import(\"json\")\nx := m.from_json()", mistakeCompile, `use json.decode`},
+		{`tableB/B4/stringify`, "m := import(\"json\")\nx := m.stringify", mistakeCompile, `use json.encode`},
+		{`tableB/B4/to_json`, "m := import(\"json\")\nx := m.to_json()", mistakeCompile, `use json.encode`},
+		{`tableB/B5a/sqrt`, "m := import(\"math\")\nx := m.sqrt", mistakeCompile, `use the float member x.sqrt() (an int: x.float().sqrt())`},
+		{`tableB/B5a/sqrt int`, "m := import(\"math\")\nx := m.sqrt(2)", mistakeCompile, `use the float member x.sqrt() (an int: x.float().sqrt())`},
+		{`tableB/B5/abs`, "m := import(\"math\")\nx := m.abs(-1.5)", mistakeCompile, `use the member x.abs()`},
+		{`tableB/B5/abs int`, "m := import(\"math\")\nx := m.abs(-2)", mistakeCompile, `use the member x.abs()`},
+		{`tableB/B5b/pow`, "m := import(\"math\")\nx := m.pow(2.0, 3.0)", mistakeCompile, `use the float member x.pow(y) (an int: x.float().pow(y))`},
+		{`tableB/B5c/round`, "m := import(\"math\")\nx := m.round(1.5)", mistakeCompile, `use the float member x.round(n, mode) (an int is already whole)`},
+		{`tableB/B5d/log`, "m := import(\"math\")\nx := m.log(2.0)", mistakeCompile, `use the float members x.ln(), x.log2(), x.log10() (an int: x.float().ln())`},
+		{`tableB/B5e/exp`, "m := import(\"math\")\nx := m.exp()", mistakeCompile, `use the float member x.exp() (an int: x.float().exp())`},
+		{`tableB/B6/floor`, "m := import(\"math\")\nx := m.floor(1.5)", mistakeCompile, `use the float members x.round_floor(0) / x.round_ceiling(0) (an int is already whole)`},
+		{`tableB/B6/ceil`, "m := import(\"math\")\nx := m.ceil", mistakeCompile, `use the float members x.round_floor(0) / x.round_ceiling(0) (an int is already whole)`},
+		{`tableB/B7/min`, "m := import(\"math\")\nx := m.min", mistakeCompile, `use the builtins min(a, b) / max(a, b)`},
+		{`tableB/B7/max`, "m := import(\"math\")\nx := m.max()", mistakeCompile, `use the builtins min(a, b) / max(a, b)`},
+		{`tableB/B9/getenv`, "m := import(\"os\")\nx := m.getenv", mistakeCompile, `use os.get_env`},
+		{`tableB/B9/env`, "m := import(\"os\")\nx := m.env()", mistakeCompile, `use os.get_env`},
+		{`tableB/B10/time`, "m := import(\"clock\")\nx := m.time", mistakeCompile, `use clock.now()`},
+		{`tableB/B10/timestamp`, "m := import(\"clock\")\nx := m.timestamp()", mistakeCompile, `use clock.now()`},
+		{`tableB/B11/compile`, "re := import(\"regex\")\nx := re.compile(\"a+\")", mistakeCompile, `use re"…" for a constant pattern, s.regex() for one built from text`},
+		{`tableB/B11/pattern`, "regex := import(\"regex\")\nx := regex.pattern", mistakeCompile, `use re"…" for a constant pattern, s.regex() for one built from text`},
+		{`tableB/B11a/match`, "re := import(\"regex\")\nx := re.match(\"a\", \"ba\")", mistakeCompile, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11a/findall`, "re := import(\"regex\")\nx := re.findall", mistakeCompile, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11a/sub`, "re := import(\"regex\")\nx := re.sub(\"a\", \"b\", \"aa\")", mistakeCompile, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11a/search bound as regex`, "regex := import(\"regex\")\nx := regex.search(\"a\", \"ba\")", mistakeCompile, `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
+		{`tableB/B11b/quote_meta`, "re := import(\"regex\")\nx := re.quote_meta(\"a.b\")", mistakeCompile, `use the regex module's escape(s)`},
+		{`tableB/B11b/quote`, "re := import(\"regex\")\nx := re.quote", mistakeCompile, `use the regex module's escape(s)`},
+		{`tableB/B11b/quote bound as regex`, "regex := import(\"regex\")\nx := regex.quote(\"a.b\")", mistakeCompile, `use the regex module's escape(s)`},
 		{`tableB/B12/nil`, `x := nil`, mistakeCompile, `use undefined`},
 		{`tableB/B12/NULL`, `NULL(1)`, mistakeCompile, `use undefined`},
 		{`tableB/B13/True`, `x := True`, mistakeCompile, `use true / false`},
@@ -24877,7 +24962,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{"spelling/padStart", `x := "ab".padStart(4)`, errs.KindInvalidMethod, "use pad_start"},
 		{"spelling/HasPrefix", `x := "ab".HasPrefix("a")`, errs.KindInvalidMethod, "use has_prefix"},
 		{"spelling/property", `x := runes("ab").splitLines`, errs.KindInvalidSelector, "use split_lines"},
-		{"spelling/module", "m := import(\"os\")\nx := m.getEnv(\"A\")", errs.KindInvalidMethod, "use os.get_env"},
+		{"spelling/module", "m := import(\"os\")\nx := m.getEnv(\"A\")", mistakeCompile, "use os.get_env"},
 		{"spelling/identifier, a type test", `x := isInt(1)`, mistakeCompile, "use the type test: 1 is int"},
 		{"spelling/no such member", `x := [1].fooBar()`, errs.KindInvalidMethod, ""},
 
@@ -24892,12 +24977,12 @@ func TestMistakeCorpus(t *testing.T) {
 		{"typetest/bitwise after", `n := 1; x := n is int & n > 0`, mistakeParse, ""}, // the rest is not read yet
 		{"typetest/removed operand", `n := [1][0]; x := !is_int(n)`, mistakeCompile, "use the type test: (n is int)"},
 		{"typetest/removed member", `n := 1.5; x := n.is_int()`, errs.KindInvalidMethod, "use the type test on the value x: x is int"},
-		{"typetest/removed fin call", "fin := import(\"fin\")\nr := fin.dated_rates(\"2026-01-01:0.01\")\nx := fin.is_dated_rates(r)", errs.KindInvalidMethod, "use the type test on the argument x: x is fin.dated_rates"},
-		{"typetest/removed fin call, another name", "f := import(\"fin\")\nx := f.is_year_fraction(f.year_fraction(1, 2))", errs.KindInvalidMethod, "use the type test on the argument x: x is fin.year_fraction"},
-		{"typetest/removed fin reference", "f := import(\"fin\")\nx := [1].keep_if(f.is_tiered_rates)", errs.KindInvalidSelector, "use the type test: x => x is fin.tiered_rates"},
-		{"typetest/removed fin call in place", `n := [1][0]; x := import("fin").is_tiered_charges(n)`, errs.KindInvalidMethod, "use the type test on the argument x: x is fin.tiered_charges"},
-		{"typetest/removed fin reference in place", `x := [1].keep_if(import("fin").is_dated_charges)`, errs.KindInvalidSelector, "use the type test: x => x is fin.dated_charges"},
-		{"typetest/removed fin key", `x := import("fin")["is_dated_rates"]`, mistakeCompile, "use the type test: x => x is fin.dated_rates"},
+		{"typetest/removed fin call", "fin := import(\"fin\")\nr := fin.dated_rates(\"2026-01-01:0.01\")\nx := fin.is_dated_rates(r)", mistakeCompile, "use the type test on the argument x: x is fin.dated_rates"},
+		{"typetest/removed fin call, another name", "f := import(\"fin\")\nx := f.is_year_fraction(f.year_fraction(1, 2))", mistakeCompile, "use the type test on the argument x: x is fin.year_fraction"},
+		{"typetest/removed fin reference", "f := import(\"fin\")\nx := [1].keep_if(f.is_tiered_rates)", mistakeCompile, "use the type test: x => x is fin.tiered_rates"},
+		{"typetest/removed fin call in place", `n := [1][0]; x := import("fin").is_tiered_charges(n)`, mistakeCompile, "use the type test on the argument x: x is fin.tiered_charges"},
+		{"typetest/removed fin reference in place", `x := [1].keep_if(import("fin").is_dated_charges)`, mistakeCompile, "use the type test: x => x is fin.dated_charges"},
+		{"typetest/removed fin key", `x := import("fin")["is_dated_rates"]`, mistakeCompile, ""},
 		{"typetest/removed fin target", `irr, is_tiered_rates := import("fin")`, mistakeCompile, "define it: is_tiered_rates := x => x is fin.tiered_rates"},
 		{"typetest/removed fin followed", "fin := import(\"fin\")\nr := fin.dated_rates(\"2026-01-01:0.01\")\nn := [1][0]\nx := [r is fin.dated_rates, fin.year_fraction(1, 2) is fin.year_fraction, [1].keep_if(x => x is fin.tiered_rates), n is fin.tiered_charges, [1].keep_if(x => x is fin.dated_charges), [1].keep_if(x => x is fin.dated_rates)]", mistakeRuns, ""},
 		{"typetest/parenthesized type", `n := 1; x := n is (int | float)`, mistakeParse, "write n is int | float: a type expression takes no parentheses"},
@@ -24915,11 +25000,11 @@ func TestMistakeCorpus(t *testing.T) {
 		{"dym/property, one", `x := (1.5).roudn`, errs.KindInvalidSelector, "did you mean round?"},
 		{"dym/property, two", `x := [1].count_bf`, errs.KindInvalidSelector, "did you mean count_by or count_if?"},
 		{"dym/property, far off", `x := [1].zzzzzz`, errs.KindInvalidSelector, ""},
-		{"dym/module member, one", "m := import(\"json\")\nx := m.decod", errs.KindInvalidSelector, "did you mean decode?"},
-		{"dym/module member, two", "m := import(\"math\")\nx := m.asinx(1)", errs.KindInvalidMethod, "did you mean asin or asinh?"},
-		{"dym/module member, three", "m := import(\"math\")\nx := m.atanx(1)", errs.KindInvalidMethod, "did you mean atan, atan2 or atanh?"},
-		{"dym/module member, case", "m := import(\"math\")\nx := m.PI", errs.KindInvalidSelector, "did you mean pi?"},
-		{"dym/module member, far off", "m := import(\"io\")\nx := m.zzzzz", errs.KindInvalidSelector, ""},
+		{"dym/module member, one", "m := import(\"json\")\nx := m.decod", mistakeCompile, "did you mean decode?"},
+		{"dym/module member, two", "m := import(\"math\")\nx := m.asinx(1)", mistakeCompile, "did you mean asin or asinh?"},
+		{"dym/module member, three", "m := import(\"math\")\nx := m.atanx(1)", mistakeCompile, "did you mean atan, atan2 or atanh?"},
+		{"dym/module member, case", "m := import(\"math\")\nx := m.PI", mistakeCompile, "did you mean pi?"},
+		{"dym/module member, far off", "m := import(\"io\")\nx := m.zzzzz", mistakeCompile, ""},
 		// never a did-you-mean over a record's field names (they may be data): the soft read only
 		{"dym/record field, a close name", "r := {name: 1}\nx := r.nmae", errs.KindKeyNotFound, "write r.?nmae if the field may be absent"},
 		{"dym/record field, two close names", "r := {name: 1, nme: 2}\nx := r.nmae", errs.KindKeyNotFound, "write r.?nmae if the field may be absent"},
@@ -24954,11 +25039,11 @@ func TestMistakeCorpus(t *testing.T) {
 		{"near row/lenght", `x := "abc".lenght()`, errs.KindInvalidMethod, "use len()"},
 		{"near row/fliter", `x := [1].fliter(v => true)`, errs.KindInvalidMethod, "use keep_if"},
 		{"near row/pirntln identifier", `pirntln(1)`, mistakeCompile, `import("io") and use io.print`},
-		{"near row/io.pirntln", "io := import(\"io\")\nio.pirntln(1)", errs.KindInvalidMethod, "use io.print"},
-		{"near row/io.pirnt", "io := import(\"io\")\nio.pirnt(1)", errs.KindInvalidMethod, "did you mean print?"}, // an own name first
+		{"near row/io.pirntln", "io := import(\"io\")\nio.pirntln(1)", mistakeCompile, "use io.print"},
+		{"near row/io.pirnt", "io := import(\"io\")\nio.pirnt(1)", mistakeCompile, "did you mean print?"}, // an own name first
 		{"near row/apend, a missing letter", `x := [1].apend(2)`, errs.KindInvalidMethod, ""},
 		{"near row/prinln identifier, a missing letter", `prinln(1)`, mistakeCompile, ""},
-		{"near row/io.prinln, a missing letter", "io := import(\"io\")\nio.prinln(1)", errs.KindInvalidMethod, ""},
+		{"near row/io.prinln, a missing letter", "io := import(\"io\")\nio.prinln(1)", mistakeCompile, ""},
 		{"near row/a row that does not apply", `x := range(0, 3).select()`, errs.KindInvalidMethod, ""},
 
 		// no advice rather than wrong advice — names that reached a row or a member by two edits, or by a
@@ -25014,12 +25099,12 @@ func TestMistakeCorpus(t *testing.T) {
 		{"narrow/bound", `x := (2.5).bound()`, errs.KindInvalidMethod, ""},
 		{"narrow/data beside date", `x := data`, mistakeCompile, ""},
 		{"narrow/z beside x", "x := 1; y := z", mistakeCompile, ""},
-		{"narrow/math.pv", "m := import(\"math\")\nx := m.pv", errs.KindInvalidSelector, ""},
-		{"narrow/clock.pow", "m := import(\"clock\")\nx := m.pow", errs.KindInvalidSelector, ""},
-		{"narrow/path.exit", "m := import(\"path\")\nx := m.exit", errs.KindInvalidSelector, "did you mean ext?"}, // accepted: a missing letter
-		{"narrow/fin.date", "m := import(\"fin\")\nx := m.date", errs.KindInvalidSelector, ""},
-		{"narrow/io.read_file", "m := import(\"io\")\nx := m.read_file", errs.KindInvalidSelector, ""},
-		{"narrow/fs.readline", "m := import(\"fs\")\nx := m.readline", errs.KindInvalidSelector, ""},
+		{"narrow/math.pv", "m := import(\"math\")\nx := m.pv", mistakeCompile, ""},
+		{"narrow/clock.pow", "m := import(\"clock\")\nx := m.pow", mistakeCompile, ""},
+		{"narrow/path.exit", "m := import(\"path\")\nx := m.exit", mistakeCompile, "did you mean ext?"}, // accepted: a missing letter
+		{"narrow/fin.date", "m := import(\"fin\")\nx := m.date", mistakeCompile, ""},
+		{"narrow/io.read_file", "m := import(\"io\")\nx := m.read_file", mistakeCompile, ""},
+		{"narrow/fs.readline", "m := import(\"fs\")\nx := m.readline", mistakeCompile, ""},
 		{"narrow/sqrt on array", `x := [1].sqrt()`, errs.KindInvalidMethod, ""},
 		{"narrow/max on dict", `x := dict({a: 1}).max()`, errs.KindInvalidMethod, ""},
 		{"narrow/rune on string", `x := "a".rune()`, errs.KindInvalidMethod, "did you mean runes?"}, // accepted: an inserted letter
@@ -25102,7 +25187,7 @@ func TestMistakeCorpus(t *testing.T) {
 
 		// the 2026-12-03 probes
 		{"probe/xs.filter(f)", "xs := [1, 2]\nf := x => x > 1\nys := xs.filter(f)", errs.KindInvalidMethod, "use keep_if"},
-		{"probe/io.println(x)", "io := import(\"io\")\nx := 1\nio.println(x)", errs.KindInvalidMethod, "use io.print"},
+		{"probe/io.println(x)", "io := import(\"io\")\nx := 1\nio.println(x)", mistakeCompile, "use io.print"},
 
 		// a parse error with no table word has no hint; an error that has its own keeps it
 		{"parse/no word", `x := 1 2`, mistakeParse, ""},
@@ -25286,10 +25371,11 @@ var situationalMistakes = []struct {
 	{"situational/a key list in a variable", "a := [1, 2]\nks := [0, 5]\nx := a[ks]", errs.KindIndexOutOfBounds, "mark the list soft: x[?ks]"},
 	{"situational/a key list in a variable, beside a key", "a := [1, 2]\nks := [0, 5]\nx := a[1, ks]", errs.KindIndexOutOfBounds, "mark the list soft: x[?ks]"},
 	{"situational/a subset list in a variable", "a := [1, 2]\nks := [0, 5]\nx := a@(ks)", errs.KindIndexOutOfBounds, "mark the list soft: x@(?ks)"},
-	{"situational/module key list", "m := import(\"math\")\nx := m[\"pi\", \"zz\"]", errs.KindInvalidSelector, "mark the part that may be absent with ?: x[k1, ?k2]"},
-	{"situational/module subset", "m := import(\"math\")\nx := m@(\"pi\", \"zz\")", errs.KindInvalidSelector, "mark the part that may be absent with ?: x@(k1, ?k2)"},
-	{"situational/module name form", "m := import(\"math\")\nx := m.(pi, zz)", errs.KindInvalidSelector, "mark the part that may be absent with ?: x.(a, ?b)"},
-	{"situational/module key list in a variable", "m := import(\"math\")\nks := [\"pi\", \"zz\"]\nx := m[ks]", errs.KindInvalidSelector, "mark the list soft: x[?ks]"},
+	// a module has no soft reads: the soft-mark advice is never given on one
+	{"situational/module key list", "m := import(\"math\")\nx := m[\"pi\", \"zz\"]", mistakeCompile, ""},
+	{"situational/module subset", "m := import(\"math\")\nx := m@(\"pi\", \"zz\")", mistakeCompile, ""},
+	{"situational/module name form", "m := import(\"math\")\nx := m.(pi, zz)", mistakeCompile, ""},
+	{"situational/module key list in a variable", "m := import(\"math\")\nks := [\"pi\", \"zz\"]\nx := m[ks]", mistakeCompile, ""},
 	{"situational/dict subset", "d := dict({a: 1})\nx := d@(\"a\", \"zz\")", errs.KindKeyNotFound, "mark the part that may be absent with ?: x@(k1, ?k2)"},
 	{"situational/dict get of a list keeps its own", "d := dict({a: 1})\nx := d.get([\"a\", \"k\"])", errs.KindKeyNotFound, `write d[?"k"] or d.get("k", default)`},
 	{"situational/dict key with a quote", "d := dict({a: 1})\nx := d[\"a\\\"b\"]", errs.KindKeyNotFound, `write d[?"a\"b"] or d.get("a\"b", default)`},
@@ -25378,7 +25464,7 @@ var situationalMistakes = []struct {
 	{"situational/enum parameter, a day count's market name", `x := import("fin").days_between(d"2026-01-01", d"2026-03-01", "Actual/360")`, errs.KindInvalidArgumentType, `pass the element import("fin").day_count.act_360`},
 	{"situational/enum parameter, text naming no day count has none", `x := import("fin").days_between(d"2026-01-01", d"2026-03-01", "ACT/999")`, errs.KindInvalidArgumentType, ""},
 	{"situational/enum conversion, a day count's market name", `x := import("fin").day_count("30/360 US")`, errs.KindConversion, `read the market name: import("fin").parse_day_count("30/360 US")`},
-	{"situational/retired fin.conventions", `x := import("fin").conventions()`, errs.KindInvalidMethod, `use values(import("fin").day_count).map(import("fin").day_count_name).sort()`},
+	{"situational/retired fin.conventions", `x := import("fin").conventions()`, mistakeCompile, `use values(import("fin").day_count).map(import("fin").day_count_name).sort()`},
 	{"situational/fin.parse_day_count, an element's name", `x := import("fin").parse_day_count("act_365")`, errs.KindConversion, `convert the element name: import("fin").day_count("act_365")`},
 	{"situational/fin.day_count_name, a market name as text", `x := import("fin").day_count_name("30/360 US")`, errs.KindInvalidArgumentType, `pass the element import("fin").day_count.thirty_360_us`},
 	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
@@ -25410,7 +25496,7 @@ var situationalMistakes = []struct {
 	{"situational/dict key, runes", "d := dict({a: 1})\nx := d[u\"k\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
 	{"situational/dict key, other keys never listed", "d := dict({secret: 1, token: 2})\nx := d[\"secrte\"]", errs.KindKeyNotFound, `write d[?"secrte"] or d.get("secrte", default)`},
 	{"situational/dict by name in a destructuring", "d := dict({a: 1})\na, b := d", errs.KindKeyNotFound, "mark an optional name: ?b"},
-	{"situational/module by name in a destructuring keeps its own", "m := import(\"math\")\npi, sinn := m", errs.KindInvalidSelector, "did you mean sin?"},
+	{"situational/module by name in a destructuring keeps its own", "m := import(\"math\")\npi, sinn := m", mistakeCompile, "did you mean sin?"},
 	{"situational/dict selector", "d := dict({a: 1})\nx := d.k", errs.KindInvalidSelector, `a dict key is read with d["k"]`},
 	{"situational/dict selector, long", "d := dict({a: 1})\nx := d.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", errs.KindInvalidSelector, "a dict key is read with d[key]"},
 	{"situational/index array", `x := [1, 2][5]`, errs.KindIndexOutOfBounds, "write a[?5] or a.get(5, default) if the position may be absent"},
@@ -25427,7 +25513,7 @@ var situationalMistakes = []struct {
 	{"situational/index subset, bytes", `x := bytes("ab")@(0, 5)`, errs.KindIndexOutOfBounds, "mark the part that may be absent with ?: x@(k1, ?k2)"},
 	{"situational/undefined key list has none", "u := undefined\nx := u[0, 5]", errs.KindKeyNotFound, ""},
 	{"situational/undefined subset has none", "u := undefined\nx := u@(\"a\", \"b\")", errs.KindKeyNotFound, ""},
-	{"situational/module key list keeps its own", "m := import(\"math\")\nx := m[\"pi\", \"atanx\"]", errs.KindInvalidSelector, "did you mean atan, atan2 or atanh?"},
+	{"situational/module key list keeps its own", "m := import(\"math\")\nx := m.(pi, atanx)", mistakeCompile, "did you mean atan, atan2 or atanh?"},
 	// the read of a compound-assignment target: a starting value, not the read's '?' (a target has none)
 	{"situational/compound dict key", "d := dict({a: 1})\nd[\"k\"] += 1", errs.KindKeyNotFound, `set a starting value first: d["k"] ?= 0`},
 	{"situational/compound dict key *=", "d := dict({a: 1})\nd[\"k\"] *= 2", errs.KindKeyNotFound, `set a starting value first: d["k"] ?= 0`},
@@ -25444,7 +25530,7 @@ var situationalMistakes = []struct {
 	{"situational/compound bytes position", "b := bytes(\"ab\")\nb[5] += 1", errs.KindIndexOutOfBounds, ""},
 	{"situational/compound key list", "d := dict({a: 1})\nd[[\"k\"]] += 1", errs.KindKeyNotFound, ""},
 	{"situational/compound dict selector keeps the key read", "d := dict({a: 1})\nd.k += 1", errs.KindInvalidSelector, `a dict key is read with d["k"]`},
-	{"situational/compound module member keeps its own", "m := import(\"math\")\nm.atanx += 1", errs.KindInvalidSelector, "did you mean atan, atan2 or atanh?"},
+	{"situational/compound module member keeps its own", "m := import(\"math\")\nm.atanx += 1", mistakeCompile, ""}, // nothing is assigned into a module
 	{"situational/plain read after a compound", "d := dict({a: 1})\nd[\"a\"] += 1\nx := d[\"k\"]", errs.KindKeyNotFound, `write d[?"k"] or d.get("k", default)`},
 	{"situational/index, the largest", `x := [1][9223372036854775807]`, errs.KindIndexOutOfBounds, "write a[?9223372036854775807] or a.get(9223372036854775807, default) if the position may be absent"},
 	{"situational/slice array", `x := [1, 2][1:9]`, errs.KindIndexOutOfBounds, "mark a bound that may be out of range: a[?lo:?hi]"},
@@ -25709,7 +25795,7 @@ var situationalMistakes = []struct {
 	{"situational/free min of one bool", `x := min(true)`, errs.KindInvalidArgumentType, "min of values needs two or more: min(a, b); for a collection use xs.min()"},
 	{"situational/free min of a dict", `x := min(dict({a: 1}))`, errs.KindInvalidArgumentType, ""},
 	{"situational/free min of a record", `x := min({a: 1})`, errs.KindInvalidArgumentType, ""},
-	{"situational/free min of a module", `x := min(import("math"))`, errs.KindInvalidArgumentType, ""},
+	{"situational/free min of a module", `x := min(import("math"))`, mistakeCompile, ""},
 	{"situational/free min of undefined", `x := min(undefined)`, errs.KindInvalidArgumentType, ""},
 	{"situational/free min of a function", `x := min(len)`, errs.KindInvalidArgumentType, ""},
 	{"situational/free max of one number", `x := max(5)`, errs.KindInvalidArgumentType, "max of values needs two or more: max(a, b); for a collection use xs.max()"},
@@ -26889,18 +26975,18 @@ func TestSituationalHintAdvice(t *testing.T) {
 		},
 		"write r.?nme if the field may be absent":            {`r := {name: "a"}; x := r.?nme`},
 		"write r.?n if the field may be absent":              {"r := {}\nx := r.?n ?? 1\nrequire(x == 1, x)"},
-		"mark the part that may be absent with ?: x.(a, ?b)": {`r := {name: "a"}; x := r.(name, ?age)`, `m := import("math"); x := m.(pi, ?zz)`},
+		"mark the part that may be absent with ?: x.(a, ?b)": {`r := {name: "a"}; x := r.(name, ?age)`},
 		"mark the part that may be absent with ?: x[k1, ?k2]": {
 			`r := {name: "a"}; x := r["name", ?"age"]`, `d := dict({a: 1}); x := d["a", ?"k"]`,
-			`x := [1, 2][0, ?5]`, `x := "ab"[0, ?5]`, `m := import("math"); x := m["pi", ?"zz"]`,
+			`x := [1, 2][0, ?5]`, `x := "ab"[0, ?5]`,
 		},
 		"mark the part that may be absent with ?: x@(k1, ?k2)": {
 			`r := {name: "a"}; x := r@("name", ?"age")`, `d := dict({a: 1}); x := d@("a", ?"zz")`, `x := [1, 2]@(0, ?5)`,
-			`x := bytes("ab")@(0, ?5)`, `m := import("math"); x := m@("pi", ?"zz")`,
+			`x := bytes("ab")@(0, ?5)`,
 		},
 		"mark the list soft: x[?ks]": {
 			`d := dict({a: 1}); x := d[?["a", "k"]]`, `x := [1, 2][?0..5]`, `a := [1, 2]; ks := [0, 5]; x := a[?ks]`,
-			`a := [1, 2]; ks := [0, 5]; x := a[1, ?ks]`, `m := import("math"); ks := ["pi", "zz"]; x := m[?ks]`,
+			`a := [1, 2]; ks := [0, 5]; x := a[1, ?ks]`,
 		},
 		`pass the element import("fin").timing.arrears`: {
 			`x := import("fin").payment(0.005d, 60, 25000, 0, import("fin").timing.arrears, 2, rounding.half_even); require(x == -483.32d, x)`,
@@ -27414,7 +27500,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"declare it: limit := …":         {"limit := 10\nrequire(limit == 10, limit)"},
 		"declare it: hits := …":          {"hits := 0\nhits += 1\nrequire(hits == 1, hits)"},
 		"declare it: seen := …":          {"seen := 0\nfor i := 0; i < 3; i++ {\n\tseen++\n}\nrequire(seen == 3, seen)"},
-		`declare it: io := import("io")`: {`io := import("io")` + "\nrequire(io != undefined, io)"},
+		`declare it: io := import("io")`: {`io := import("io")` + "\nrequire(io.print != undefined, io.print)"},
 		"declare it: len := …":           {"len := 5\nrequire(len == 5, len)"},
 		"declare it: out := …":           {"out := 1\nrequire(out == 1, out)"},
 		"declare it: totl := …, or did you mean total?": {

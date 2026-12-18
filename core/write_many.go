@@ -127,9 +127,8 @@ func WriteNames(vm VM, recv Value, names []UnpackTarget, v Value) error {
 // selectorWriteRefusals are the AssignNamedProperty hooks that write nothing of their own: each writes only through
 // a property's Set (AssignPropertyByLookup) and otherwise refuses.
 var selectorWriteRefusals = [...]func(VM, Value, string, Value) error{
-	defaultAssignNamedProperty,    // not_assignable
-	dictTypeAssignNamedProperty,   // invalid_selector: d.name = v is refused, as d.name is
-	moduleTypeAssignNamedProperty, // not_assignable: a module is read-only
+	defaultAssignNamedProperty,  // not_assignable
+	dictTypeAssignNamedProperty, // invalid_selector: d.name = v is refused, as d.name is
 }
 
 // TakesSelectorWrite reports whether the type can take a selector write x.name = v at all: a property with a Set, or

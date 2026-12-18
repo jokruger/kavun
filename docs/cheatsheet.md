@@ -78,8 +78,8 @@ st = status("shipped")                // text -> element by exact name; anything
 rounding r = rounding.half_even       // a builtin enum: named globally, every form above; rounding modes take it only
 calendar.month m = d.month()          // a module's enum: the type name as written, no import needed in a type position
 cal := import("calendar")             // its elements and forms go through the module: cal.month.may, cal.month("may"),
-                                      // len(cal.weekday) -- that variable is never assigned again; x := cal.month
-                                      // is a compile error; d.month() == 12 too: calendar.month_number(m) == 12
+                                      // len(cal.weekday); x := cal.month is a compile error;
+                                      // d.month() == 12 too: calendar.month_number(m) == 12
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
@@ -105,7 +105,7 @@ f, ...r := "hello"          // 'h', "ello" -- a rune, then a string
 a, b := {a: 1, b: 2, c: 3}  // destructuring by name (dict, record, module): a missing key raises
 name, ?email := user        // ... ?name binds undefined when absent
 name, ...others := user     // ... others is user without name (a module cannot be narrowed)
-cbrt, pi := import("math")  // a module, by name (a missing name is a compile error here)
+cbrt, pi := import("math")  // a module, by name (a missing name, a ?name or a rest is a compile error)
 ```
 
 `:=` in an inner scope declares a new variable that shadows the outer one:
@@ -283,15 +283,15 @@ a[true]      // 2      -- a position is an int, a byte, or a bool (0 / 1), in ev
 a["1"]       // runtime error: invalid_index_type -- text is no position: a[int(s)]; nor is a float (a[1.0]), a rune
 ```
 
-Works on `string`, `runes`, `array`, `bytes` (slicing); `range` supports indexing only; `dict`, `record` and
-`module` take keys.
+Works on `string`, `runes`, `array`, `bytes` (slicing); `range` supports indexing only; `dict` and `record` take
+keys (a module takes none: its exports are read by name).
 A missing part raises: an index outside the sequence (`index_out_of_bounds`), a dict key or record field not held
 (`key_not_found`), any index or field of `undefined`. A `?` on the slot makes that one read soft:
 
 ```go
 a[?10]       // undefined -- a miss answers undefined (a[?"x"] still raises: a wrong key is no miss)
 d[?"zz"]     // undefined; d[?"a"] is d["a"]
-r.?zz        // undefined -- on every receiver: m.?zz, d.?zz, undefined.?a, undefined[?0]
+r.?zz        // undefined -- on every receiver (a module excepted): d.?zz, undefined.?a, undefined[?0]
 r.?a.?b.?c   // undefined at the first missing step -- each step is soft only where marked (r.?a.b raises)
 r.?f(1)      // calls what the soft read answered: a member, a field's function; a miss calls undefined (raises)
 d[?"k"] = 1  // compile error -- '?' marks a read; a write target takes none
@@ -309,9 +309,8 @@ a[0, ?9]; a[?[0, 9]]      // [1, undefined] -- '?' per key, or for every key of 
 a[0,]; a[0]               // [1]; 1 -- a trailing comma makes one key a key list of one
 d["a", "b"]; r.(x, ?y)    // [d["a"], d["b"]]; [r.x, r.?y] -- the name form reads selectors
 r.(x)                     // [r.x] -- the name form is an array also for one name; names only
-c, p := import("math")["cbrt", "pi"]   // m["name"] is m.name; read + rename by unpacking the array
+x, y := d["a", "b"]       // read + rename by unpacking the array
 a[0, 9]                   // runtime error: index_out_of_bounds -- a strict miss raises
-import("math")["pi", "zz"] // compile error: module 'math' has no member 'zz' -- a literal name is checked early
 ```
 
 A **multi-write** writes the same key list: the value is unpacked by position into the parts, all or nothing:
@@ -538,11 +537,16 @@ cube := x => x * x * x
 export cube                         // a name declared above
 
 // main.kvn
-m := import("math_utils")
+m := import("math_utils")           // a module name: a namespace, not a value (also module m = import(…))
 m.square(4)                         // 16
-m.size s = 2.5                      // an exported type, through the module variable
+m.size s = 2.5                      // an exported type, through the module name
 square, cube := import("math_utils")
 c := import("math_utils").cube
+sq, cu := m.(square, cube)          // the name form
+r := m@("square", "cube")           // a record of the named exports -- the way to pass them on
+f(m); x := m; m == n; len(m)        // compile errors: module 'm' used outside a read
+m["square"]; m.?square; m = 1       // compile errors: no names computed at run time, no soft reads, no stores
+m.sqare(2)                          // compile error: module 'math_utils' has no member 'sqare' (did you mean square?)
 ```
 
 A module is no function (`import("m")(x)` is a compile error); `export` is written at the top level, and has no

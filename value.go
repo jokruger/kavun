@@ -114,12 +114,25 @@ func ValueOf(v any) (core.Value, error) {
 		return core.NewBuiltinClosureValue("anonymous", core.SignatureOf(0, true), v), nil
 
 	case core.Value:
+		if core.IsModule(v.Type) {
+			return core.Undefined, core.HostModuleError("ValueOf", core.ModuleValueName(v))
+		}
 		return v, nil
 
 	case []core.Value:
+		for _, e := range v {
+			if core.IsModule(e.Type) {
+				return core.Undefined, core.HostModuleError("ValueOf", core.ModuleValueName(e))
+			}
+		}
 		return core.NewArrayValue(v, false), nil
 
 	case map[string]core.Value:
+		for _, e := range v {
+			if core.IsModule(e.Type) {
+				return core.Undefined, core.HostModuleError("ValueOf", core.ModuleValueName(e))
+			}
+		}
 		return core.NewRecordValue(v, false), nil
 
 	default:

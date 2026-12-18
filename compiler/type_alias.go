@@ -58,11 +58,11 @@ type aliasScope struct {
 	fset  *ast.SourceFileSet
 	lift  map[int]core.Pos
 
-	// the module variables a dotted type name may be written through (`geo.shape`, module.go): their declarations,
-	// the tree's name usage (computed when one is used), the tree, the resolver and its first refusal
+	// the module names a dotted type name may be written through (`geo.shape`, module.go): their declarations, the
+	// other declarations of the same names that may shadow them (a parameter, an inner `:=`, a loop variable, a
+	// named result), the resolver and its first refusal
 	mods       []moduleTypeDecl
-	usage      map[string]*nameUsage
-	root       ast.Node
+	shadows    []moduleTypeDecl
 	moduleType func(sc *aliasScope, n ast.TypeName) ([]ast.TypeName, bool, error)
 	err        error
 
@@ -175,7 +175,7 @@ func (sc *aliasScope) expand(te *ast.TypeExpr, limit int) {
 // lowerDeclarations; a second run finds every expression expanded already. It answers the first refusal of an alias,
 // in source order (checkAlias).
 func (c *Compiler) resolveAliases(node ast.Node) error {
-	sc := &aliasScope{fset: c.file.Set(), lift: make(map[int]core.Pos), root: node, moduleType: c.moduleType}
+	sc := &aliasScope{fset: c.file.Set(), lift: make(map[int]core.Pos), moduleType: c.moduleType}
 	c.aliases = nil
 	collect := func(stmts []ast.Statement, end core.Pos) {
 		for _, s := range stmts {
@@ -204,8 +204,12 @@ func (c *Compiler) resolveAliases(node ast.Node) error {
 		if b, ok := s.(*statement.Block); ok {
 			collect(b.Stmts, b.RBrace)
 		}
+		collectHeaderShadows(sc, s)
 		return s, false
 	}, func(e ast.Expression) (ast.Expression, bool) {
+		if fn, ok := e.(*expression.Function); ok {
+			collectFuncShadows(sc, fn)
+		}
 		if fs, ok := e.(*expression.FString); ok {
 			own := sc.fileBase(fs.ValuePos)
 			for _, part := range fs.Parts {

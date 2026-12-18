@@ -214,7 +214,7 @@ beside an enum element whose name it is gets a hint: `s == "pending"` → `s == 
 
 An operand whose type the compiler does not know — an untyped (`x := …`) or `any` variable, an element or a part
 read from a container, the result of a script function or of a member — is compared at run time, as is a function
-(its own rule, above), a module and a value of a host type. The check reads the source as written, so the answer is
+(its own rule, above), and a value of a host type (a module is never compared: [Modules](#modules)). The check reads the source as written, so the answer is
 the same at every optimization level, and a comparison is refused wherever it is written — in a branch or a
 function that never runs too.
 
@@ -553,7 +553,7 @@ An alias is no new type. A store through it is the store into its types ([§ Typ
 - **The word `type`.** `type` is a keyword only in this statement, `type name = …`; everywhere else it is an
   ordinary identifier (`type := "a"`, `r.type`, `type_name(x)`).
 - **Compile time only.** Nothing of an alias reaches the bytecode. A module may export one (`export type t = …`,
-  written through the module variable by its importers, [Modules](#modules)); a host binding's declaration
+  written through the module name by its importers, [Modules](#modules)); a host binding's declaration
   (`kavun.NewScript(src, "int limit")`) names types only — never a script's alias.
 
 ```go
@@ -611,7 +611,7 @@ error with a did-you-mean hint; `status()` is a compile error too — an enum ha
   with a variable or another type statement is a compile error, an inner block may shadow it, a type name is never
   an enum's name. An alias of an enum (`type st = status`) names the type in type positions only: `st.pending`,
   `st("x")` and `keys(st)` are compile errors. A source module may export an enum (`export type t = enum { … }`),
-  which its importers reach through the module variable as a builtin module's ([Modules](#modules)).
+  which its importers reach through the module name as a builtin module's ([Modules](#modules)).
 - **The word `enum`** is a keyword only right after `type name =`; everywhere else it is an identifier.
   `enum { … }` anywhere else — in a type expression beside other types, a parameter's or a result's type — is a
   parse error: an enum is declared by a type statement of its own. `type t = enum` without braces is a compile
@@ -677,12 +677,10 @@ An enum may belong to a builtin module, and then its name is the module's name, 
 | [`fin.day_count`](reference/types/fin_day_count.md) | `act_360` `act_365` `act_366` `act_act` `nl_365` `thirty_360_us` `thirty_360_bond` `thirty_360_eurobond` `thirty_360_german` `thirty_360_isda` | every day-count `convention`: `fin.year_fraction_between`, `days_between`, `xnpv`, `xirr`, … ; `fin.parse_day_count(s)` reads a market name, `fin.day_count_name(c)` writes it |
 
 In a type position the name is written as it is, with no import (`calendar.month m`, `func(calendar.weekday w)`,
-`x is calendar.month`). Its elements and the other forms above are reached through the module, which the compiler
-has to see: a variable declared `x := import("calendar")` (or `module x = import("calendar")`) — under any name —
-and never stored into after its declaration, or the import written in place. A declaration of the same name
-elsewhere (a parameter, a loop variable, an inner `x := 3`) is another variable and changes nothing. Which forms
-the compiler sees is decided on the source as written, so it is the same at every optimization level: a copy
-`m := cal` is a module value it does not see, even where an optimization would replace `m` by `cal`.
+`x is calendar.month`). Its elements and the other forms above are reached through the module: a module name
+declared `x := import("calendar")` (or `module x = import("calendar")`) — under any name — or the import written in
+place ([Modules](#modules)). A declaration of the same name elsewhere (a parameter, a loop variable, an inner
+`x := 3`) is another variable and changes nothing.
 
 ```go
 cal := import("calendar")
@@ -695,14 +693,11 @@ calendar.month m = d"2026-05-01".month()     // a type position: no import neede
 calendar.weekday_number(d"2026-12-19".weekday())   // 6, with calendar := import("calendar")
 ```
 
-The enum as a value is a compile error (`x := cal.month`, `cal.?month`, as `x := rounding`), and so is an
-assignment into an element (`cal.month.may = 1`). A module variable an enum is read through and that is also stored
-into (before the read or after it) is a compile error, and so is a destructuring target naming an enum (`month,
-weekday := import("calendar")`); their hint writes the enum through a module variable visible there, or binds
-the module under its own name when that name is free in the file, or else writes the import in place. A module value
-the compiler cannot see — a parameter, a copy — has no member of the enum's name: reading one raises, with the hint
-to read it through the import in place. A module exports no function named like one of its enums, and no type
-statement takes a module's name (`type calendar = …` is a compile error).
+The enum as a value is a compile error (`x := cal.month`, as `x := rounding`), and so is an assignment into an
+element (`cal.month.may = 1`) and a destructuring target naming an enum (`month, weekday := import("calendar")`),
+whose hint writes the enum through a module name visible there, or binds the module under its own name when that
+name is free in the file, or else writes the import in place. A module exports no function named like one of its
+enums, and no type statement takes a module's name (`type calendar = …` is a compile error).
 
 ### Conditional assignment (`?=`)
 
@@ -800,7 +795,7 @@ y, m, d = "20261201".cut_exact(layout...)       // the same, spread
 
 **Which reading.** The value decides, when the statement runs: a value whose type has positions (`array`,
 `string`, `bytes`, `runes`, `range`, an embedder sequence) is destructured by position; a `dict`, a `record` or a
-module by name. Anything else raises `invalid_unpack_type`.
+module by name (a module decided when the script compiles). Anything else raises `invalid_unpack_type`.
 
 **By position, the count is exact.** Without a rest target the value must hold exactly the positions the list
 takes; with one, at least that many. Too many or too few raises `unpack_count`, naming both counts. A soft
@@ -822,8 +817,8 @@ When the count of positions is written out — an array literal, or a key list w
 the same message; anything computed (a variable, a call, a key that may be a list) is checked when the statement
 runs.
 
-These compile-time checks — the counts that literals prove here and in a multi-write, the names of a builtin module
-written `import("<name>")` — read the source as written: a statement inside a branch or a function that never runs is
+These compile-time checks — the counts that literals prove here and in a multi-write, the names read from a
+module — read the source as written: a statement inside a branch or a function that never runs is
 checked too (`if false { a, b := [1] }` does not compile). Such an error stops the compile, so it is never something
 `recover()` can catch.
 
@@ -831,28 +826,25 @@ One position reads as `v[i]` does: an array's element, a `rune` of a string or o
 `int` of a range. A rest target binds a part in the value's own type — `string`, `bytes`, `runes`, `array` — a new
 value; a range has no slice, so its rest is an array (`a, ...r := 0..4` → `r` is `[1, 2, 3]`).
 
-**By name**, each plain target reads the key named like it, exactly as `v["name"]` does (a module's member as
-`m.name` does), so a missing one **raises** — `key_not_found` for a dict or a record, `invalid_selector` for a
-module; `?name` binds `undefined` instead. Keys not named are ignored. `...name` binds a new `dict` (or `record`)
-without the keys the list names, soft names included; a module cannot be narrowed, so a named rest on a module
-raises `invalid_unpack_type`. `_` and `..._` read nothing.
+**By name**, each plain target reads the key named like it, exactly as `v["name"]` does (a module's export as
+`m.name` does), so a missing one **raises** `key_not_found` for a dict or a record; `?name` binds `undefined`
+instead. Keys not named are ignored. `...name` binds a new `dict` (or `record`) without the keys the list names,
+soft names included. `_` and `..._` read nothing.
 
 ```go
 a, b := {a: 1, b: 2, c: 3}        // a=1, b=2 - "c" is never read
 a, b := {a: 1, c: 2}              // runtime error: key_not_found - "b" is not a key of the right-hand side
 a, ...r := dict({a: 1, b: 2})     // r is dict({b: 2})
 hypot, pi := import("math")       // hypot=math.hypot, pi=math.pi
-cbrt, ?nope := import("math")     // nope is undefined
 cbrt, nope := import("math")      // compile error: module 'math' has no member 'nope'
 m := import("math")
-cbrt, nope := m                   // runtime error: invalid_selector - module 'math' has no member 'nope'
+cbrt, e := m                      // a module name destructures the same way
 cbrt := import("math").cbrt       // one name: a plain selector
 ```
 
-When the right-hand side is written `import("<name>")`, the names are known when the script is
-compiled, so a missing strict name or a named rest is a compile error; for any other module value
-(one held in a variable, say) it is the runtime raise. The module grant is unchanged — the `import` is what is
-granted. A source module destructures the same way, by the names it exports ([Modules](#modules)).
+A module's names are known when the script is compiled, so on a module (`import("<name>")` or a module name) a
+missing name, a soft target `?name` and a named rest are compile errors ([Modules](#modules)). The module grant is
+unchanged — the `import` is what is granted. A source module destructures the same way, by the names it exports.
 
 **Evaluation order, all or nothing.** The right-hand side is evaluated first; then the count (by position) or the
 target forms (by name) are checked, then the parts are read, and only when every part has been read are the
@@ -1200,7 +1192,7 @@ s is color                // false
 ```
 
 - **Exact.** The test asks for the value's own type — the one `type_name(x)` names, `function` for every kind of
-  function, `module` for every module — and never converts: a `bool` is never an `int`, an `int` never a `float`, a
+  function — and never converts: a `bool` is never an `int`, an `int` never a `float`, a
   `rune` never a `string` and a `byte` never an `int`, although a slot of those types takes such a value converted
   ([§ Type expressions](#type-expressions)); with a literal operand such a test is a compile error (below). An enum's element is of its own enum only, by identity: two enum declarations
   are two types, also when their names are the same. A value of a host type is of the type its host registered.
@@ -1332,8 +1324,9 @@ A container's parts are read and written through a small family of forms, each d
 | `a, _, ?b, ...rest := v` | binds the parts of `v` to names ([Destructuring assignment](#destructuring-assignment)) |
 
 A read of a missing part raises, for every receiver: an index outside a sequence (`index_out_of_bounds`), a key a
-dict does not hold or a field a record does not hold, by index or by selector (`key_not_found`), a name a type or
-a module does not answer (`invalid_selector`), any index or field of `undefined`. Where a missing part is an
+dict does not hold or a field a record does not hold, by index or by selector (`key_not_found`), a name a type does
+not answer (`invalid_selector`), any index or field of `undefined` (a name a module does not export is a compile
+error). Where a missing part is an
 acceptable answer, mark the read soft (below), or test for a key first with `in` (`"k" in d`). A compound
 assignment reads before it writes, so `d["k"] += 1` raises on a missing `k`; a plain assignment `d["k"] = v`
 creates it, and `d["k"] ?= v` creates it only when it is missing.
@@ -1389,14 +1382,14 @@ compile error).
 `x[k1, k2, …]` reads several parts at once and answers an **array** of them, one element per key, in key order —
 each exactly what the single read `x[k]` answers, with its key reading, its bounds and its miss. Every value that
 has a single read takes it: an array answers its elements, a string or runes its runes, bytes its bytes, a range its
-ints, a dict or a record its values, a module its members.
+ints, a dict or a record its values. A module reads by name only, never by key ([Modules](#modules)).
 
 ```go
 a := [10, 20, 30, 40]
 a[0, 2]                       // [10, 30]
 "hello"[0, 4]                 // ['h', 'o'] — runes; the same-type part of a string is a slice, "hello"[0:2]
 dict({x: 1, y: 2})["y", "x"]  // [2, 1]
-c, p := import("math")["cbrt", "pi"]   // read and rename in one step: the array unpacks
+x, y := dict({x: 1, y: 2})["x", "y"]   // read and rename in one step: the array unpacks
 ```
 
 An `array` or a `range` among the keys is a **list of keys**: it contributes its elements (the key list is flat).
@@ -1451,19 +1444,17 @@ undefined[?0, ?1]  // [undefined, undefined]
 The result's length is known only at run time: a key list whose lists hold more keys than the sequence limit (see
 [vm.md § Limits](vm.md#limits)) raises `invalid_value` before anything is allocated.
 
-A module takes a string key as its selector does: `m["name"]` is `m.name`, a name it lacks raises `invalid_selector`
-(`m[?"name"]` answers `undefined`), and a key that is not a string raises `invalid_index_type`. When the receiver is
-written `import("<name>")` of a builtin module, its names are known when the script is compiled: a literal name it
-lacks, not marked `?`, in an index, a key list, a name form or a subset access is a compile error
-(`import("math")["zz"]`, `import("math")["pi", "zz"]`: `module 'math' has no member 'zz'`), as in a destructuring;
-the selector `import("math").zz` raises `invalid_selector` when it runs.
+A module takes no key: `m["name"]`, `m[k]` and a key list on a module are compile errors (`module 'm' has no names
+computed at run time`, hint `read it by name: m.name`), and its names are known when the script is compiled, so a
+name it lacks in a selector, a name form, a subset access or a destructuring is a compile error
+(`import("math").(pi, zz)`: `module 'math' has no member 'zz'`), and a `?` on a module's name is one too.
 
 The **name form** `x.(a, ?b, …)` is the selector read pointwise: `[x.a, x.?b, …]` — always an array, also for one
 name (`r.(x)` is `[r.x]`). What follows the `.` is a list of names, as a parameter list is: each item is a selector
 name, optionally marked `?` — no expressions, no literals, no lists (`x.(1)`, `x.("a")` are parse errors; the key
 list `x[k1, k2]` reads keys). A trailing comma is accepted and changes nothing; `x.()` is a parse error, and so is
 `x.?(a)` — the `?` goes on a name, `x.(?a)`. Whatever the selector reads, the name form reads: a record's fields, a
-module's members, a bound member where the selector answers one:
+module's exports, a bound member where the selector answers one:
 
 ```go
 r := {x: 1, y: 2}
@@ -1501,7 +1492,7 @@ d@("a", "c")               // dict({a: 1, c: 3})
 | array, string, bytes, runes | the same type, parts in key order |
 | dict, record | the same type, ordered by key; a repeated key is held once |
 | range | an `array` of its ints — a range holds no subset of its own |
-| module | a `record` of the named members |
+| module | a `record` of the named exports (literal names, no `?`) |
 | `undefined` | a strict key raises; when every key is soft, `undefined` |
 | a value with no parts (`int`, …) | raises as `x[k]` does (`not_accessible`) |
 
@@ -1519,7 +1510,7 @@ The result is a new, independent value — also from a frozen receiver — whose
 string. Its member twin is
 [`pick`](reference/types/array.md#pick), which can fill a miss with a default instead.
 
-A record's fields and a module's members are named by string keys, as their index reads them:
+A record's fields and a module's exports are named by string keys:
 
 ```go
 r := {name: "Ann", email: "a@x", age: 30}
@@ -1559,18 +1550,18 @@ a[0, 0] = [7, 8]           // a repeated key is written in order: a[0] is 8
 - **`v` must have positions** — an `array`, a `string` (its runes), `bytes` (its bytes), `runes`, a `range` (its
   ints), an embedder sequence — and exactly one per key: a different length raises `unpack_count`, as a
   destructuring does. A value without positions raises `invalid_unpack_type`: one value is never written to every
-  part (`a[0, 1] = 5` raises), and a keyed value (`dict`, `record`, module) is not copied by name.
+  part (`a[0, 1] = 5` raises), and a keyed value (`dict`, `record`) is not copied by name.
 - **Each part is written as the single write `x[k] = v` writes it**: a sequence position must exist
   (`index_out_of_bounds`), a dict key or a record field is created when missing, a `bytes` or `runes` element
   takes a byte or a rune, or an int or a bool by value (out of range raises `invalid_value`, never wraps), a frozen
   receiver raises `not_assignable`, and so does a value with no assignable parts (a
-  `string`, a `range`, a module). A type that takes single writes but no multi-write (an embedder type without the
+  `string`, a `range`; a write into a module is a compile error). A type that takes single writes but no multi-write (an embedder type without the
   hook, [extending_types.md](extending_types.md)) raises `not_assignable` for every multi-write. The name form
-  writes a record's fields; on a dict, an array or a module it raises what `x.a = v` raises, and on an embedder
-  type `not_assignable`.
+  writes a record's fields; on a dict or an array it raises what `x.a = v` raises, and on an embedder type
+  `not_assignable`.
 - **All or nothing.** The count, the receiver, every key and every value are checked before the first part is
   written: a multi-write that raises leaves the receiver exactly as it was. An empty list of keys writes nothing,
-  but the receiver is still checked: on a frozen container, a `string`, a `range`, a module or a value with no
+  but the receiver is still checked: on a frozen container, a `string`, a `range` or a value with no
   parts it raises what a single write raises (`s := "abc"; s[[]] = ""` raises `not_assignable`).
 - **Evaluation order** is the single write's, extended over the keys: the right-hand side first, then the receiver
   (once), then each key from left to right; then the checks, then the writes. A value that is the receiver itself
@@ -1591,7 +1582,7 @@ targets of a destructuring (`a[0, 1], b = v` — targets there are names). A sin
 conditional forms, which take one key: `a[ks] += v` and `a[ks] ?= v` with a list `ks` raise the write's
 `invalid_index_type`.
 
-Indexing works on strings, runes, arrays, bytes, ranges, dicts, records, and modules. Slicing works on strings,
+Indexing works on strings, runes, arrays, bytes, ranges, dicts and records. Slicing works on strings,
 runes, arrays, and bytes. Single-element indexing supports negative indices: `[-1]` is the last element, `[-2]` the
 second from the end, and so on. Out-of-bounds index access raises `index_out_of_bounds`, naming the index as written (`[1, 2][-5]` reports
 `-5`, not the counted-from-the-end position).
@@ -2421,10 +2412,57 @@ is recoverable by construction.
 
 ## Modules
 
-`import("name")` is an expression that loads a module and answers it: a value of type
-[`module`](reference/types/module.md), whether the module is builtin or a Kavun source file. A module is
-read-only; a name it does not have raises (`math.pii` → `module 'math' has no member 'pii'`). `len`, `in` and
-`for k, v in m` see its members, sorted by name.
+A module is a **namespace**, not a value. `m := import("name")` declares the **module name** `m` (`module m =
+import("name")` is the same declaration), and `import("name")` written in place is a module too; a module name is
+used only to read what the module exports. The module is builtin or a Kavun source file; either way it is of the
+one type [`module`](reference/types/module.md), which names no value: `x is module`, a `module` parameter or any
+other `module` slot is a compile error.
+
+| Read | Answers |
+|---|---|
+| `m.x` | the export `x`: a function value, a constant, a value a source module exports |
+| `m.x(…)` | the export, called |
+| `m.(a, b)` | an array of the exports, in the order written |
+| `a, b := m` | the exports named like the targets (also `a, b := import("name")`) |
+| `m@("a", "b")` | a new **record** of the named exports (literal names only) |
+
+Every other use of a module is a compile error, decided on the source as written, the same at every optimization
+level:
+
+| Refused | Message |
+|---|---|
+| passing it, storing it, answering it: `f(m)`, `{k: m}`, `[m]`, `return m`, `x := m`, `if c then m else n` | `module 'm' used outside a read` |
+| an import in a parallel assignment: `m, j := import("math"), import("json")` | `module 'math' used outside a read` (hint: declare each module name on its own line) |
+| comparing, testing, rendering, computing: `m == n`, `if m`, `type_name(m)`, `f"{m}"`, `m + 1` | `module 'm' used outside a read` |
+| iterating, measuring, asking: `for k in m`, `len(m)`, `"x" in m`, `keys(m)`, `values(m)` | `module 'm' used outside a read` |
+| a name computed at run time: `m[k]`, `m["x"]`, `m["a", "b"]` | `module 'm' has no names computed at run time` |
+| a subset with a name that is no literal: `m@(k)` | `the subset of module 'm' takes the names it reads as string literals` |
+| a soft read: `m.?x`, `m.(a, ?b)`, `m@(?"x")`, `?x := m` | `module 'm' has no soft reads` |
+| a destructuring rest: `a, ...r := m` | `cannot destructure module 'm' with a rest target` |
+| a store into the name: `m = …`, `m ?= …`, `m += 1`, `m++`, a destructuring target | `cannot assign to module 'm'` |
+| a store into the module: `m.x = 1`, `m["x"] = 1` | `module 'm' is read-only` |
+| a call: `m(1)`, `defer m(1)` | `module 'm' is not callable` |
+| `export m` | `module 'm' cannot be exported` |
+| any other `module` declaration: `module m = 1`, `module m = import("x") + 1`, `module m, module n = …` | `module m = import("…") declares one module name, from the import alone` |
+| an enum or a type alias in a name list or a subset: `g.(status, area)`, `cal@("month")` | `'month' is an enum of module 'calendar': an enum is no value, and a subset reads values` |
+| a call of a constant: `math.pi()` | `'pi' is a constant of module 'math', not a function` |
+
+A use refusal names the module as written (`m`, or `math` for `import("math")` in place); a refusal of a name the
+module does or does not export names the module itself (`module 'math' has no member 'pii'`, whatever name it was
+imported under). A call of an export is refused when the compiler knows the export is no function: a builtin
+module's constant, or a source module's export whose declared type holds no function or that is declared once with
+a value of a known type (`export rate := 0.05d`) and never stored into again; any other export is called at run
+time.
+
+Every name read — a selector, a call, a name list, a subset, a destructuring target — is checked when the script
+compiles, for a builtin module and a source module alike: a name the module does not export is a compile error
+with a did-you-mean where one is close (`math.pii` → `module 'math' has no member 'pii'`, hint `did you mean pi?`).
+The hints write the form that works where there is one: `x := m` gets `import it under the new name: x :=
+import("math")`, `m["pi"]` gets `read it by name: m.pi`, `m.?pi` gets `drop the '?': m.pi`, and a module passed as
+a value gets `pass what it exports as a record: m@("a", "b")` when the list is short enough to write. A closure
+reads a module name it captures like any other name; `import("name")` written alone as a statement runs the
+module's body and binds nothing. A module has no members of its own: no
+conversion, no `format`, no `copy`.
 
 A **builtin module**'s functions and constants are its members (`math.hypot(3, 4)`, `math.pi`,
 `arr.map(math.cbrt)`), each listed on the module's page under [reference/modules/](reference/modules.md). Which
@@ -2448,10 +2486,11 @@ has no `return`.
 | `export pi, area` | names the module declares above, at its top level |
 
 `export` is written at the top level: inside a function or a block it is a compile error. In the main script it
-follows the same rules and has no effect (no import reads it), so a module file can also be run on its own. A name is exported once (`'x' is already exported`); a name the module does not
-declare is an unresolved reference; a builtin function's name and the names every module answers (`format`,
-`copy`, `freeze`, `array`, `is_true`) are refused. A module exports names, never a value: `export {a: 1}` and
-`export func(x) { … }` are compile errors whose hint, where following it compiles, writes the names form
+follows the same rules and has no effect (no import reads it), so a module file can also be run on its own. A name is
+exported once (`'x' is already exported`); a name the module does not declare is an unresolved reference; a builtin
+function's name is refused, and so is a module name (`export m`: a module is a namespace, not a value; export what
+it reads from the other module instead, `export f := m.f`). A module exports names, never a value: `export {a: 1}`
+and `export func(x) { … }` are compile errors whose hint, where following it compiles, writes the names form
 (`export square, cube`) or the declaration (`export a := …`). There is no renaming: declare the name the module
 answers.
 
@@ -2467,22 +2506,20 @@ export type status = enum { pending, done }
 
 | Import form | Binds |
 |---|---|
-| `geo := import("geometry")` | the module; `geo.area(2)` |
+| `geo := import("geometry")` | the module name; `geo.area(2)` |
+| `module geo = import("geometry")` | the same, declared with its type |
 | `area := import("geometry").area` | one export |
-| `area, circ := import("geometry")` | exports by name (two or more targets; `?name` soft) |
+| `area, circ := import("geometry")` | exports by name (one target or more) |
 | `a1, c1 := import("geometry").(area, circ)` | exports, bound under other names |
+| `r := import("geometry")@("area", "pi")` | a record of the named exports |
 
 A module is no function: `import("double")(21)` is a compile error whose hint, when the module exports one
-function, writes the call through it (`import("double").double(…)`). When the module is written as
-`import("<name>")`, or read through a variable declared by `x := import("<name>")` and never assigned — before the
-read or after it, since a closure or a loop may read the value stored —, the compiler knows its exports: a misspelt
-name is a compile error with a did-you-mean (`geo.aera` →
-`module 'geometry' has no member 'aera'`), and so is a destructuring rest (`area, ...r := import("geometry")`: a
-module cannot be narrowed). A module value the compiler cannot follow (a parameter, a copy) raises at run time
-instead.
+function, writes the call through it (`import("double").double(…)`). A misspelt name is a compile error with a
+did-you-mean (`geo.aera` → `module 'geometry' has no member 'aera'`), and so is a destructuring rest (`area, ...r :=
+import("geometry")`: a module cannot be narrowed).
 
-**Exported types** are written through such a module variable, in every type position, and its enums the way a
-builtin module's are ([Enums](#enums)):
+**Exported types** are written through the module name, in every type position, and its enums the way a builtin
+module's are ([Enums](#enums)):
 
 ```go
 geo := import("geometry")

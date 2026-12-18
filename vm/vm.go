@@ -94,6 +94,7 @@ type VM struct {
 	static      *core.Static // static data from bytecode
 	globals     []core.Value // global variable storage used by global load/store/select opcodes
 	bindChecks  []int        // the bytecode's BindingChecks: the typed bindings Run checks before the first instruction
+	numBindings int          // the bytecode's binding slots: none may hold a module (a host refusal, checkBindings)
 	frames      []frame      // call frame stack
 	stack       []core.Value // operand stack
 	framesIndex int          // number of active frames; updated on calls, returns, and synthetic callback frames
@@ -154,6 +155,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 	v.newRun()
 	v.static = &bytecode.Static
 	v.bindChecks = bytecode.BindingChecks
+	v.numBindings = len(bytecode.Bindings)
 	// hand-built bytecode may lack the derived rune counts LoadStaticString relies on;
 	// a compiled or decoded bytecode already has them, making this a length check only
 	v.static.BuildStringLens()
@@ -186,6 +188,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 func (v *VM) Clear() {
 	v.static = nil
 	v.bindChecks = nil
+	v.numBindings = 0
 	v.globals = nil
 	v.granted = nil
 	v.loadErr = nil
@@ -403,6 +406,11 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	// a call from the host, outside Run, has no backstop of the run's: it takes its own (a callback inside a run
 	// does not pay for one)
 	if !v.contained {
+		for _, a := range args { // a script never holds a module: only a host can pass one
+			if core.IsModule(a.Type) {
+				return core.Undefined, core.HostModuleError("VM.Call", core.ModuleValueName(a))
+			}
+		}
 		return v.hostCall(cfv, args)
 	}
 
@@ -574,6 +582,11 @@ func (v *VM) hostCall(cfv core.Value, args []core.Value) (res core.Value, err er
 // compiler reads a typed binding as holding its declared type, so the host's entries into the code — Run and a host
 // VM.Call — check it, whatever set it (Compiled.Set checks too); the script's own stores are checked by its code.
 func (v *VM) checkBindings() error {
+	for slot := 0; slot < v.numBindings && slot < len(v.globals); slot++ {
+		if g := v.globals[slot]; core.IsModule(g.Type) {
+			return core.HostModuleError("Run", core.ModuleValueName(g))
+		}
+	}
 	for slot, ix := range v.bindChecks {
 		if ix < 0 {
 			continue

@@ -487,6 +487,19 @@ func TestDocExamples(t *testing.T) {
 }
 ```
 
+### What the host sees of a module
+
+A module is a namespace, not a value ([language.md § Modules](language.md#modules)), on both sides of the host
+boundary. A module name (`m := import("x")`) is no binding, so `Compiled.Get` never answers a module, and a script
+never passes one to a host function or returns one; it passes what a module exports as a record, `m@("a", "b")`.
+A host cannot hand a module to a script either: `Compiled.Set`, the bindings `Run` checks before the first
+instruction, the arguments of `VM.Call` and `kavun.ValueOf` (a module alone, or an element of the `[]core.Value` /
+`map[string]core.Value` it takes as they are) refuse a module value with a `host` error (fatal, category `system`),
+`(Compiled.Set) module math is no value: a script imports a module itself; pass what it exports as a record`. A
+script imports the modules it needs; a host decides which it may import (the module grant, below). The values a
+host builds are not searched for a module nested deeper in a container: a module placed there is unsupported, and
+a script that reaches one finds it has no truth value (an `invalid_value` raise).
+
 ### Imports from source
 
 `EnableFileImport(dir)` lets `import("name")` compile the file `<dir>/name.kvn`; an import inside such a module is

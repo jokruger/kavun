@@ -553,7 +553,7 @@ func TestModuleGrant(t *testing.T) {
 	c, err := compileWith(`out = import("math").hypot(3, 4)`, nil)
 	require.NoError(t, err)
 	require.NoError(t, runIn(c, newVM()))
-	_, err = compileWith(`out = import("os")`, nil)
+	_, err = compileWith(`out = import("os").args()`, nil)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "module 'os' is not allowed to import"), err.Error())
 	// destructuring imports: the import is what is granted, refused before any name is checked
@@ -567,7 +567,7 @@ func TestModuleGrant(t *testing.T) {
 	requireKind(runIn(c, newVM()), "module_not_allowed")
 
 	// a compile-time grant alone is not enough: the VM refuses the bytecode before running any of it
-	c, err = compileWith(`out = import("os")`, func(s *kavun.Script) { s.SetAllowedModules("os") })
+	c, err = compileWith(`out = import("os").args()`, func(s *kavun.Script) { s.SetAllowedModules("os") })
 	require.NoError(t, err)
 	err = runIn(c, newVM())
 	require.Error(t, err)
@@ -575,8 +575,8 @@ func TestModuleGrant(t *testing.T) {
 	require.True(t, strings.Contains(err.Error(), "module 'os' is not allowed"), err.Error())
 	// ... so nothing runs: not the code before the import, not a recover() around it
 	for _, src := range []string{
-		`out = 1; f := func() any r { defer func() { r = recover().kind() }(); return import("os") }; out = f()`,
-		`out = 1; f := func(x) { if x { return import("os") } }; f(false)`, // an import never reached
+		`out = 1; f := func() any r { defer func() { r = recover().kind() }(); return import("os").args() }; out = f()`,
+		`out = 1; f := func(x) { if x { return import("os").args() } }; f(false)`, // an import never reached
 	} {
 		c, err = compileWith(src, func(s *kavun.Script) { s.SetAllowedModules("os") })
 		require.NoError(t, err)
@@ -587,7 +587,7 @@ func TestModuleGrant(t *testing.T) {
 	}
 
 	// granted at both gates: by name, or everything
-	c, err = compileWith(`out = type_name(import("os"))`, func(s *kavun.Script) { s.SetAllowedModules("os") })
+	c, err = compileWith(`import("os"); out = 1`, func(s *kavun.Script) { s.SetAllowedModules("os") })
 	require.NoError(t, err)
 	machine := newVM()
 	require.NoError(t, machine.SetAllowedModules("os"))
@@ -597,7 +597,7 @@ func TestModuleGrant(t *testing.T) {
 	requireKind(runIn(c, machine), "module_not_allowed")
 	machine.AllowAllModules()
 	require.NoError(t, runIn(c, machine))
-	c, err = compileWith(`out = type_name(import("clock"))`, func(s *kavun.Script) { s.AllowAllModules() })
+	c, err = compileWith(`import("clock"); out = 1`, func(s *kavun.Script) { s.AllowAllModules() })
 	require.NoError(t, err)
 	machine = newVM()
 	machine.AllowAllModules()
@@ -612,7 +612,7 @@ func TestModuleGrant(t *testing.T) {
 	require.True(t, strings.Contains(err.Error(), "unknown module 'nope'"), err.Error())
 
 	// bytecode compiled elsewhere and decoded is checked by the VM like any other
-	file := parse(t, `x := import("os")`)
+	file := parse(t, `x := import("os").args`)
 	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil, nil)
 	cc.AllowAllModules()
 	require.NoError(t, cc.CompileNode(file))
@@ -623,6 +623,81 @@ func TestModuleGrant(t *testing.T) {
 	machine = newVM()
 	machine.Reset(decoded, nil)
 	requireKind(machine.Run(), "module_not_allowed")
+}
+
+// A module is a namespace, not a value, on both sides of the host boundary: a script's module name is no binding, so
+// Get never answers a module, and every host entry that hands a value to a script refuses a module — Compiled.Set,
+// the bindings Run checks (a slot written without Set), the arguments of VM.Call, ValueOf — as a host error. A module
+// a host hides inside a container is not looked for; it has no truth value.
+func TestHostModuleRefused(t *testing.T) {
+	isHost := func(err error, context string) {
+		t.Helper()
+		require.Error(t, err)
+		e := errs.AsError(err)
+		var re *kavun.RuntimeError
+		switch {
+		case errors.As(err, &re):
+			require.Equal(t, errs.KindHost, re.Kind, "%v", err)
+			require.True(t, re.Fatal)
+		case e != nil:
+			require.Equal(t, errs.KindHost, e.Kind, "%v", err)
+		default:
+			require.Fail(t, "not a host error", "%v", err)
+		}
+		require.True(t, strings.Contains(err.Error(), "("+context+") module math is no value"), err.Error())
+	}
+	def, ok := core.LookupModule("math")
+	require.True(t, ok)
+	math := def.New()
+
+	// a script's module name is no binding
+	c, err := kavun.NewScript([]byte(`m := import("math"); out = m.cbrt(8)`), "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.Equal(t, 2.0, c.MustGet("out").Interface())
+	_, err = c.Get("m")
+	require.Error(t, err)
+
+	// Compiled.Set
+	c, err = kavun.NewScript([]byte(`out = 1`), "x", "out").Compile()
+	require.NoError(t, err)
+	isHost(c.Set("x", math), "Compiled.Set")
+
+	// a binding slot written without Set: Run refuses before the first instruction
+	file := parse(t, `out := x`)
+	st := compiler.NewSymbolTable()
+	sym, err := st.DefineBinding("x", nil)
+	require.NoError(t, err)
+	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, st, nil, nil, nil)
+	require.NoError(t, cc.CompileNode(file))
+	globals := make([]core.Value, vm.GlobalsSize)
+	globals[sym.Index] = math
+	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine.Reset(cc.Bytecode(), globals)
+	isHost(machine.Run(), "Run")
+
+	// VM.Call
+	c, err = kavun.NewScript([]byte(`f = func(a) { return 1 }`), "f").Compile()
+	require.NoError(t, err)
+	machine = vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	require.NoError(t, c.Run(machine))
+	_, err = machine.Call(c.MustGet("f"), []core.Value{math})
+	isHost(err, "VM.Call")
+
+	// ValueOf, alone and as an element of the containers it takes as they are
+	for _, v := range []any{math, []core.Value{core.IntValue(1), math}, map[string]core.Value{"m": math}} {
+		_, err = kavun.ValueOf(v)
+		isHost(err, "ValueOf")
+	}
+
+	// a module hidden in a container has no truth value
+	c, err = kavun.NewScript([]byte(`out = if xs[0] then 1 else 2`), "xs", "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, c.Set("xs", core.NewArrayValue([]core.Value{math}, false)))
+	err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "%v", err)
+	require.Equal(t, errs.KindInvalidValue, re.Kind)
 }
 
 // A compiled script round-trips through its bytecode envelope with its binding names: Set and Get work by name on

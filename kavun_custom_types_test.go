@@ -1125,15 +1125,20 @@ func TestEmbedderModule(t *testing.T) {
 	require.NoError(t, b.Register())
 	defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 
-	expectRun(t, `m := import("per_import"); out = [m.scaled(21), m.label, type_name(m), len(m)]`, nil, ARR{42, "embedder", "module", 2})
-	expectRun(t, `a := import("per_import"); b := import("per_import"); out = [a == a, a == b, format(a) != format(b)]`, nil, ARR{true, false, true})
-	expectError(t, `m := import("per_import"); m.nope`, nil, "invalid_selector: module 'per_import' has no member 'nope'")
+	expectRun(t, `m := import("per_import"); out = [m.scaled(21), m.label]`, nil, ARR{42, "embedder"})
+	expectError(t, `m := import("per_import"); m.nope`, nil, "module 'per_import' has no member 'nope'") // a compile error
+	expectError(t, `m := import("per_import"); out = type_name(m)`, Opts().Optimize(compiler.O0()), "module 'm' used outside a read")
+	// what a host sees of the module values New answers: one per import, rendered by the amended String hook
+	def, ok := core.LookupModule("per_import")
+	require.True(t, ok)
+	first, second := def.New(), def.New()
+	require.True(t, first.String() != second.String() && strings.HasPrefix(first.String(), "per_import#"), first.String())
 	require.True(t, slices.Contains(core.ModuleNames(), "per_import"))
 	require.True(t, slices.Contains(core.PureModuleNames(), "per_import"))
 }
 
-// A module converts through its universal array() only — an embedder module included: a function named like a
-// conversion with the conversion template is not one, and the descriptor's As* hooks are not read.
+// A module converts to nothing — an embedder module included: a function named like a conversion with the conversion
+// template is a function of the module, and a module is no value a conversion takes.
 func TestEmbedderModuleConversions(t *testing.T) {
 	const tid = uint8(230)
 	b := core.NewModule(tid, "conv_mod", true).
@@ -1144,10 +1149,9 @@ func TestEmbedderModuleConversions(t *testing.T) {
 	defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 
 	expectRun(t, `m := import("conv_mod"); out = m.int()`, nil, 7) // a function of the module, not its conversion
-	expectError(t, `m := import("conv_mod"); int(m)`, nil, "cannot convert module to int: no conversion exists")
-	expectError(t, `m := import("conv_mod"); string(m)`, nil, "cannot convert module to string: no conversion exists")
-	expectRun(t, `m := import("conv_mod"); out = [array(m)[0] == m, m.array()[0] == m]`, nil, ARR{true, true})
-	expectError(t, `int(import("math"))`, nil, "cannot convert module to int: no conversion exists")
+	expectError(t, `m := import("conv_mod"); int(m)`, Opts().Optimize(compiler.O0()), "module 'm' used outside a read")
+	expectError(t, `m := import("conv_mod"); m.array()`, nil, "module 'conv_mod' has no member 'array'")
+	expectError(t, `int(import("math"))`, Opts().Optimize(compiler.O0()), "module 'math' used outside a read")
 }
 
 // The conversion-name rule holds every value type's table, a module-owned type's included, but not a module's own
@@ -1182,8 +1186,6 @@ func TestModuleBuilderRefusals(t *testing.T) {
 		msg  string
 	}{
 		{"unbound id", core.NewModule(231, "m1", true).PureFn(member.ID(4000), 0, "()", noop), "is not bound"},
-		{"universal name", core.NewModule(231, "m1", true).PureFn(members.Format, 0, "()", noop), "universal member"},
-		{"universal array", core.NewModule(231, "m1", true).PureFn(members.Array, 0, "()", noop), "universal member"},
 		{"same name twice", core.NewModule(231, "m1", true).PureFn(memberScaled, 0, "()", noop).Const(memberScaled, core.IntValue(1)), "declared twice"},
 		{"slot twice", core.NewModule(231, "m1", true).PureFn(memberScaled, 0, "()", noop).PureFn(memberLabel, 0, "()", noop), "already filled"},
 		{"slot out of range", core.NewModule(231, "m1", true).PureFn(memberScaled, 128, "()", noop), "out of range"},
