@@ -241,10 +241,11 @@ little-endian:
 - **core version** — `vm.CoreVersion()`, the engine's. A *minor* bump is an addition to a frozen, append-only table
   (an opcode, a member id, a builtin-function slot, a type id, a static pool kind, an operand flag bit that bytecode
   without it reads as before); a *major* bump is a change of
-  meaning (an operand layout, a moved or reused id or slot, a new field of `Bytecode`/`core.CompiledFunction` — its
+  meaning (an operand layout, a moved, reused or removed (retired) id or slot — bytecode naming it no longer answers
+  as it did —, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 11.0.
+  This engine's core version is 12.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
 
@@ -409,7 +410,11 @@ refuses the decode (`vm.ErrNotBytecode`).
 Every value carries a one-byte type id (`core/value`); `core.ValueTypes[256]` holds one descriptor per id. Bytecode
 records type ids (in the static pool's primitives) and builtin-function slots, so moving either is a bytecode break.
 A removed builtin retires its slot for good (`vm.RetiredBuiltinSlots`: the slots of the type tests `is_int` … that
-the syntax `x is T` replaced); a new builtin takes a new slot.
+the syntax `x is T` replaced); a new builtin takes a new slot. A module function is reached by its member id and
+name, never by its slot, yet a removed one retires both the same way: its id stays commented out in
+`core/member/members`, its slot stays empty. The slot record starts with `fin` (`fin.RetiredSlots`:
+`fin.is_year_fraction` … that `x is fin.T` replaced); the module functions removed before it (from `math`, `rand`,
+`os`, `exec`) left their slots empty without a record and are pinned by name (`TestRetiredModuleFunctions`).
 
 | ids | group |
 | --- | --- |

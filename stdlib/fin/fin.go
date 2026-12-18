@@ -110,11 +110,11 @@ import (
 // | cashflows | [`npv`](#npv), [`irr`](#irr), [`mirr`](#mirr) — `cf` is an array of `decimal\|int`, one per period |
 // | depreciation | [`straight_line`](#straight_line), [`sum_of_digits`](#sum_of_digits), [`declining_balance`](#declining_balance), [`declining_rate_from_factor`](#declining_rate_from_factor), [`declining_rate_from_salvage`](#declining_rate_from_salvage) |
 // | rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor), [`per_year`](#per_year) → `int` |
-// | day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions), [`is_year_fraction`](#is_year_fraction) — see [fin.year_fraction](kavun:type/fin.year_fraction) |
+// | day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions) — see [fin.year_fraction](kavun:type/fin.year_fraction) |
 // | interest over a fraction | [`accrue_simple`](#accrue_simple), [`accrue_compound`](#accrue_compound), [`compound_factor_for`](#compound_factor_for), [`discount_factor_for`](#discount_factor_for) |
 // | discount instruments | [`discount_price`](#discount_price), [`discount_rate`](#discount_rate), [`discount_yield`](#discount_yield) |
 // | dated cashflows | [`xnpv`](#xnpv), [`xirr`](#xirr) — `flows` is an array of `{date, amount}`, ascending by date |
-// | rate and charge tables | [`tiered_rates`](#tiered_rates), [`tiered_charges`](#tiered_charges), [`dated_rates`](#dated_rates), [`dated_charges`](#dated_charges), and [`is_tiered_rates`](#is_tiered_rates) … — see [Rate and charge tables](#rate-and-charge-tables) |
+// | rate and charge tables | [`tiered_rates`](#tiered_rates), [`tiered_charges`](#tiered_charges), [`dated_rates`](#dated_rates), [`dated_charges`](#dated_charges) — see [Rate and charge tables](#rate-and-charge-tables) |
 // | exact helpers | [`apply_rate`](#apply_rate) (amount × rate, rounded once), [`exact_product`](#exact_product) (exact, or raises), [`mul_div_round`](#mul_div_round) (a × b × num / den, rounded once) |
 // | units (exact) | [`to_percent`](#to_percent), [`from_percent`](#from_percent), [`to_basis_points`](#to_basis_points), [`from_basis_points`](#from_basis_points) |
 // | solver | [`root`](#root) — x where `f(x) = 0`; [`brackets`](#brackets) → `bool`; [`default_solver`](#default_solver) → record |
@@ -239,6 +239,24 @@ func moduleExtras(m *core.ModuleBuilder) {
 	m.Type(value.FinTieredCharges, tieredChargesTypeName, TypeTieredCharges)
 	m.Type(value.FinDatedRates, datedRatesTypeName, TypeDatedRates)
 	m.Type(value.FinDatedCharges, datedChargesTypeName, TypeDatedCharges)
+}
+
+// retiredSlots are the function slots of removed fin functions, by slot, each with the name it held. A removed
+// function leaves its slot empty for good — a new function takes a new slot, never one of these — as a removed
+// builtin does (vm.RetiredBuiltinSlots); its member id is retired in core/member/members. The type tests
+// `fin.is_year_fraction(x)` … were replaced by the syntax `x is fin.year_fraction`.
+var retiredSlots = map[uint64]string{
+	32: "is_year_fraction",
+	52: "is_tiered_rates",
+	53: "is_tiered_charges",
+	54: "is_dated_rates",
+	55: "is_dated_charges",
+}
+
+// RetiredSlots answers the function slots of removed fin functions, each with the name it held: slots no fin
+// function may take again (a copy).
+func RetiredSlots() map[uint64]string {
+	return maps.Clone(retiredSlots)
 }
 
 // finRaise translates a fin128/dec128 error through Error, the single translation point shared with the
@@ -958,13 +976,6 @@ func finYearFraction(_ core.VM, args []core.Value) (core.Value, error) {
 	return NewYearFractionValue(f), nil
 }
 
-// Report whether `x` is a `fin.year_fraction`.
-//
-//kavun:fn is_year_fraction slot=32 pure func(any x) bool
-func finIsYearFraction(_ core.VM, args []core.Value) (core.Value, error) {
-	return core.BoolValue(args[0].Type == value.FinYearFraction), nil
-}
-
 func finBetween(name string, args []core.Value, f func(c daycount.Convention, start, end civil.Date) daycount.Fraction) (core.Value, error) {
 	a := newFinArgs(name, args)
 	start, end, c := a.date(0, "start"), a.date(1, "end"), a.convention(2)
@@ -1264,49 +1275,6 @@ func finDatedCharges(_ core.VM, args []core.Value) (core.Value, error) {
 	}
 	return core.Undefined, core.ErrArgCount
 }
-
-// finIsType builds a fin.is_<table>(x) predicate.
-func finIsType(t uint8, name string) core.NativeFunc {
-	return func(_ core.VM, args []core.Value) (core.Value, error) {
-		return core.BoolValue(args[0].Type == t), nil
-	}
-}
-
-// Report whether `x` is a `fin.tiered_rates`.
-//
-//kavun:fn is_tiered_rates slot=52 pure func(any x) bool
-func finIsTieredRates(vm core.VM, args []core.Value) (core.Value, error) {
-	return finIsTieredRatesFn(vm, args)
-}
-
-var finIsTieredRatesFn = finIsType(value.FinTieredRates, "is_tiered_rates")
-
-// Report whether `x` is a `fin.tiered_charges`.
-//
-//kavun:fn is_tiered_charges slot=53 pure func(any x) bool
-func finIsTieredCharges(vm core.VM, args []core.Value) (core.Value, error) {
-	return finIsTieredChargesFn(vm, args)
-}
-
-var finIsTieredChargesFn = finIsType(value.FinTieredCharges, "is_tiered_charges")
-
-// Report whether `x` is a `fin.dated_rates`.
-//
-//kavun:fn is_dated_rates slot=54 pure func(any x) bool
-func finIsDatedRates(vm core.VM, args []core.Value) (core.Value, error) {
-	return finIsDatedRatesFn(vm, args)
-}
-
-var finIsDatedRatesFn = finIsType(value.FinDatedRates, "is_dated_rates")
-
-// Report whether `x` is a `fin.dated_charges`.
-//
-//kavun:fn is_dated_charges slot=55 pure func(any x) bool
-func finIsDatedCharges(vm core.VM, args []core.Value) (core.Value, error) {
-	return finIsDatedChargesFn(vm, args)
-}
-
-var finIsDatedChargesFn = finIsType(value.FinDatedCharges, "is_dated_charges")
 
 // ---------------------------------------------------------------------------------------------------------------
 // solver with a script callback

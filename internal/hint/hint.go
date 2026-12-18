@@ -338,8 +338,10 @@ func CheckStyle(hint string) error {
 	return nil
 }
 
-// removedTypeTests maps each type-test builtin the type test `x is T` replaced to its T. A script naming one where no
-// scope defines it gets the test written as its hint (`is_int(n)` → `use the type test: n is int`).
+// removedTypeTests maps each type-test function the type test `x is T` replaced to its T: a builtin by its name, a
+// module function by its qualified name (`fin.is_dated_rates` → `fin.dated_rates`). A script naming one where no scope
+// defines it, or reading a module's that the module no longer has, gets the test written as its hint (`is_int(n)` →
+// `use the type test: n is int`).
 var removedTypeTests = map[string]string{
 	"is_string":    "string",
 	"is_runes":     "runes",
@@ -360,11 +362,20 @@ var removedTypeTests = map[string]string{
 	"is_error":     "error",
 	"is_undefined": "undefined",
 	"is_function":  "function",
+
+	"fin.is_year_fraction":  "fin.year_fraction",
+	"fin.is_tiered_rates":   "fin.tiered_rates",
+	"fin.is_tiered_charges": "fin.tiered_charges",
+	"fin.is_dated_rates":    "fin.dated_rates",
+	"fin.is_dated_charges":  "fin.dated_charges",
 }
 
 // RemovedTypeTest answers the type T of name when name is a type-test builtin the type test `x is T` replaced
 // (`is_int` → `int`), also spelled in camelCase (`isInt`); false for any other name.
 func RemovedTypeTest(name string) (string, bool) {
+	if strings.Contains(name, ".") {
+		return "", false
+	}
 	t, ok := removedTypeTests[name]
 	if !ok {
 		t, ok = removedTypeTests[SnakeCase(name)]
@@ -372,7 +383,22 @@ func RemovedTypeTest(name string) (string, bool) {
 	return t, ok
 }
 
-// RemovedTypeTests answers the names of the removed type-test builtins, in no particular order.
+// RemovedModuleTypeTest answers the type T of module's function name when it is a type-test function the type test
+// `x is T` replaced (`fin`, `is_dated_rates` → `fin.dated_rates`), the name also spelled in camelCase
+// (`isDatedRates`); false for any other module or name.
+func RemovedModuleTypeTest(module, name string) (string, bool) {
+	if module == "" || strings.Contains(name, ".") {
+		return "", false
+	}
+	t, ok := removedTypeTests[module+"."+name]
+	if !ok {
+		t, ok = removedTypeTests[module+"."+SnakeCase(name)]
+	}
+	return t, ok
+}
+
+// RemovedTypeTests answers the names of the removed type-test functions, in no particular order: a builtin's by its
+// name (`is_int`), a module function's by its qualified name (`fin.is_dated_rates`).
 func RemovedTypeTests() []string {
 	names := make([]string, 0, len(removedTypeTests))
 	for name := range removedTypeTests {

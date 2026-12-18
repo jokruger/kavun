@@ -2437,10 +2437,30 @@ func (c *Compiler) checkModuleKeys(recv ast.Expression, keys []ast.Node, names [
 	}
 	for i, name := range names {
 		if !soft[i] && name != "" && !def.HasMember(name) {
-			return c.errorf(keys[i], "module '%s' has no member '%s'", def.Name, name)
+			return c.errorHint(keys[i], removedModuleMemberHint(def.Name, name), "module '%s' has no member '%s'", def.Name, name)
 		}
 	}
 	return nil
+}
+
+// removedModuleMemberHint is the hint of a read of name by key, a member builtin module module does not have: the
+// type test as a function when name is a removed type-test function of it (`fin.is_dated_rates` → `use the type
+// test: x => x is fin.dated_rates`), "" otherwise.
+func removedModuleMemberHint(module, name string) string {
+	if t, ok := hint.RemovedModuleTypeTest(module, name); ok {
+		return hint.Fit("use the type test: x => x is " + t)
+	}
+	return ""
+}
+
+// removedModuleTargetHint is the hint of a destructuring target name, a member builtin module module does not have:
+// the target defined as the type test when name is a removed type-test function of it (`define it: is_dated_rates :=
+// x => x is fin.dated_rates`), "" otherwise.
+func removedModuleTargetHint(module, name string) string {
+	if t, ok := hint.RemovedModuleTypeTest(module, name); ok && hint.Quotable(name) {
+		return hint.Fit("define it: " + name + " := x => x is " + t)
+	}
+	return ""
 }
 
 // softFlag answers the read flag of a soft slot (x[?k], x.?name): bc.ReadSoft when soft.
@@ -2813,7 +2833,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 				case t.Kind == core.UnpackRest && t.Name != "":
 					return c.errorf(lhs[i], "cannot destructure module '%s' with a rest target: a module cannot be narrowed", def.Name)
 				case t.Kind == core.UnpackOne && t.Name != "" && !t.Soft && !def.HasMember(t.Name):
-					return c.errorf(lhs[i], "module '%s' has no member '%s'", def.Name, t.Name)
+					return c.errorHint(lhs[i], removedModuleTargetHint(def.Name, t.Name), "module '%s' has no member '%s'", def.Name, t.Name)
 				}
 			}
 		}

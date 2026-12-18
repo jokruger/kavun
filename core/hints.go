@@ -187,10 +187,18 @@ const regexCompileRow = "B11"
 // (regex.match(p, s)): the pattern's members, reached from the literal whatever the name regex holds.
 const regexCallRow = "B11a"
 
-// moduleMemberHint is the hint of a name module t (named moduleName) does not export — the module's rows of table
-// B, the spelling fix (qualified by the module), did-you-mean over its exports, a row through one swapped pair.
-func moduleMemberHint(t uint8, moduleName, name string) func() string {
+// moduleMemberHint is the hint of a name module t (named moduleName) does not export, called (call: m.name(…)) or
+// read (m.name) — the module's rows of table B, the spelling fix (qualified by the module), did-you-mean over its
+// exports, a row through one swapped pair. A removed type-test function's name (`fin.is_dated_rates`) gets the type
+// test: of the argument, written x, for a call; as a function for a read.
+func moduleMemberHint(t uint8, moduleName, name string, call bool) func() string {
 	return func() string {
+		if tt, ok := hint.RemovedModuleTypeTest(moduleName, name); ok {
+			if call {
+				return hint.Fit("use the type test on the argument x: x is " + tt)
+			}
+			return hint.Fit("use the type test: x => x is " + tt)
+		}
 		var exports []string
 		if def := moduleDefs[t]; def != nil {
 			exports = def.ExportNames()

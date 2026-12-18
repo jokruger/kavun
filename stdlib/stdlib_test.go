@@ -19,6 +19,7 @@ import (
 	"github.com/jokruger/kavun/internal/mock"
 	"github.com/jokruger/kavun/internal/require"
 	_ "github.com/jokruger/kavun/stdlib"
+	"github.com/jokruger/kavun/stdlib/fin"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -762,6 +763,8 @@ func TestRetiredModuleFunctions(t *testing.T) {
 		"rand": {"int", "float", "int_n", "exp_float", "norm_float", "perm", "seed", "read", "rand"},
 		"math": {"min", "max", "abs", "is_nan", "is_inf", "signbit", "sqrt", "pow", "exp", "log", "log2", "log10",
 			"floor", "ceil", "trunc", "copy_sign", "mod"},
+		// the type tests became the syntax x is fin.year_fraction, …
+		"fin": {"is_year_fraction", "is_tiered_rates", "is_tiered_charges", "is_dated_rates", "is_dated_charges"},
 	}
 	for module, names := range retired {
 		for _, name := range names {
@@ -772,6 +775,17 @@ func TestRetiredModuleFunctions(t *testing.T) {
 			require.Error(t, err, "%s.%s", module, name)
 			require.True(t, strings.Contains(err.Error(), fmt.Sprintf("invalid_selector: module '%s' has no member '%s'", module, name)), err.Error())
 		}
+	}
+}
+
+// A removed fin function leaves its slot empty for good and its member id retired: no fin function takes either
+// again (fin.RetiredSlots; the slots are frozen as the builtins' are).
+func TestRetiredFinSlots(t *testing.T) {
+	retired := fin.RetiredSlots()
+	require.True(t, len(retired) == 5, "the type tests: %d", len(retired))
+	for slot, name := range retired {
+		require.True(t, core.BuiltinFunctions[uint64(value.ModuleFin)*core.ModuleSlotSize+slot] == nil, "slot %d (%s) is taken again", slot, name)
+		require.True(t, member.Lookup(name) == member.Unknown, name)
 	}
 }
 

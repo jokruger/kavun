@@ -523,11 +523,11 @@ const (
 	DatedRates               = 823
 	DatedCharges             = 824
 	Brackets                 = 825
-	IsYearFraction           = 826
-	IsTieredRates            = 827
-	IsTieredCharges          = 828
-	IsDatedRates             = 829
-	IsDatedCharges           = 830
+	// IsYearFraction = 826 — retired
+	// IsTieredRates = 827 — retired
+	// IsTieredCharges = 828 — retired
+	// IsDatedRates = 829 — retired
+	// IsDatedCharges = 830 — retired
 	// 831…848 reserved
 
 	// module os — functions

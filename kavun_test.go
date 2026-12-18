@@ -5661,7 +5661,7 @@ func TestFinDayCount(t *testing.T) {
 	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
 
 	t.Run("the type", func(t *testing.T) {
-		run(`out = [aa.string(), type_name(aa), fin.is_year_fraction(aa), fin.is_year_fraction(1)]`, ARR{"184/365+182/366", "fin.year_fraction", true, false})
+		run(`out = [aa.string(), type_name(aa), aa is fin.year_fraction, fin is fin.year_fraction]`, ARR{"184/365+182/366", "fin.year_fraction", true, false})
 		run(`out = aa.terms()`, ARR{184, 365, 182, 366})
 		run(`out = fin.year_fraction(aa.terms()...) == aa`, true) // the round trip holds for every value
 		run(`out = aa.round(10, h).string()`, "1.0013773486")
@@ -5781,7 +5781,7 @@ func TestFinTables(t *testing.T) {
 	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
 
 	t.Run("tiered_rates", func(t *testing.T) {
-		run(`out = [type_name(tr), fin.is_tiered_rates(tr), fin.is_tiered_rates(tc), tr.string(), f"{tr:v}"]`, ARR{"fin.tiered_rates", true, false, "0:0.005, 1000:0.007, 10000:0.009", `fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009")`})
+		run(`out = [type_name(tr), tr is fin.tiered_rates, tc is fin.tiered_rates, tr.string(), f"{tr:v}"]`, ARR{"fin.tiered_rates", true, false, "0:0.005, 1000:0.007, 10000:0.009", `fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009")`})
 		run(`out = format(tr.band(5000))`, `{"from": 1000d, "rate": 0.007d}`)
 		// a negative amount falls in no band: the miss of a selection, which the typed default answers; the hint,
 		// followed, runs
@@ -10232,7 +10232,8 @@ func TestEqualityDeclaredTypes(t *testing.T) {
 // TestTypeTest pins the type test `x is T` (docs/language.md § The type test): exact — no widening, an enum by
 // identity, `function` its four kinds, a host or module-owned type by its id, `undefined` a type —, a comparison in
 // precedence (P-27), a compile error when it can never be true of the operand's declared type (P-33), and the removed
-// is_T builtins refused with a hint that writes the test. Every run is at O0 and O3; every refusal at O0 to O3.
+// is_T builtins and fin.is_T functions refused with a hint that writes the test. Every run is at O0 and O3; every
+// refusal at O0 to O3.
 func TestTypeTest(t *testing.T) {
 	const st = "type status = enum { pending, shipped }\n"
 	// both runs src at O0 and at O3
@@ -10416,7 +10417,12 @@ func TestTypeTest(t *testing.T) {
 	})
 
 	t.Run("removed builtins", func(t *testing.T) {
-		names := hint.RemovedTypeTests()
+		var names []string
+		for _, name := range hint.RemovedTypeTests() {
+			if !strings.Contains(name, ".") {
+				names = append(names, name)
+			}
+		}
 		require.Equal(t, 19, len(names))
 		for _, name := range names {
 			typ, ok := hint.RemovedTypeTest(name)
@@ -10459,6 +10465,60 @@ func TestTypeTest(t *testing.T) {
 		expectCompileRefused(t, `x := 1; out := is_int(x, 2)`, "unresolved reference 'is_int'", "", "")
 		// a script's own definition of the name is its own
 		both(t, `is_int := func(v) { return "mine" }; out = is_int(1)`, nil, "mine")
+	})
+
+	t.Run("removed fin functions", func(t *testing.T) {
+		const yf = `fin.year_fraction(1, 2)`
+		values := map[string]string{ // a value of each type, built by a module held as fin
+			"fin.year_fraction":  yf,
+			"fin.tiered_rates":   `fin.tiered_rates("0:0.01")`,
+			"fin.tiered_charges": `fin.tiered_charges("0:0.01")`,
+			"fin.dated_rates":    `fin.dated_rates("2026-01-01:0.01")`,
+			"fin.dated_charges":  `fin.dated_charges("2026-01-01:1.00")`,
+		}
+		var names []string
+		for _, name := range hint.RemovedTypeTests() {
+			if module, fn, ok := strings.Cut(name, "."); ok {
+				require.Equal(t, "fin", module)
+				names = append(names, fn)
+			}
+		}
+		require.Equal(t, 5, len(names))
+		for _, name := range names {
+			typ, ok := hint.RemovedModuleTypeTest("fin", name)
+			require.True(t, ok, name)
+			v, ok := values[typ]
+			require.True(t, ok, typ)
+			miss := "module 'fin' has no member '" + name + "'"
+			// the call and the read are the module's miss at run time, the module imported in place too; the hint
+			// names the module's type
+			expectErrorHint(t, `xs := [1]; out = import("fin").`+name+`(xs[0])`, nil,
+				"invalid_method: "+miss, "use the type test on the argument x: x is "+typ)
+			both(t, `xs := [1]; out = xs[0] is `+typ, nil, false)
+			expectErrorHint(t, `out = [1].keep_if(import("fin").`+name+`)`, nil,
+				"invalid_selector: "+miss, "use the type test: x => x is "+typ)
+			both(t, `fin := import("fin"); out = [1, `+v+`].keep_if(x => x is `+typ+`).len()`, nil, 1)
+			// a literal key or a destructuring target is checked at compile time, as for any name: the same hint
+			expectCompileRefused(t, `out := import("fin")["`+name+`"]`, miss, "use the type test: x => x is "+typ, "")
+			expectCompileRefused(t, `irr, `+name+` := import("fin")`, miss, "define it: "+name+" := x => x is "+typ, "")
+			both(t, `irr := import("fin").irr; `+name+` := x => x is `+typ+`; fin := import("fin"); out = [`+name+`(`+v+`), `+name+`(1), irr.is_same(fin.irr)]`,
+				nil, ARR{true, false, true})
+			// the module held by a name, whatever it is
+			for _, bound := range []string{"fin", "f"} {
+				vb := bound + strings.TrimPrefix(v, "fin") // the value built through the name
+				expectErrorHint(t, bound+` := import("fin"); v := `+vb+`; out = `+bound+`.`+name+`(v)`, nil,
+					"invalid_method: "+miss, "use the type test on the argument x: x is "+typ)
+				both(t, bound+` := import("fin"); v := `+vb+`; out = v is `+typ, nil, true)
+				expectErrorHint(t, bound+` := import("fin"); out = [1].keep_if(`+bound+`.`+name+`)`, nil,
+					"invalid_selector: "+miss, "use the type test: x => x is "+typ)
+			}
+		}
+		// camelCase too
+		expectErrorHint(t, `f := import("fin"); out = f.isDatedRates(1)`, nil,
+			"invalid_method: module 'fin' has no member 'isDatedRates'", "use the type test on the argument x: x is fin.dated_rates")
+		both(t, `n := [1][0]; out = n is fin.dated_rates`, nil, false)
+		// a soft read answers undefined, as for any name the module does not have
+		both(t, `out = import("fin").?is_dated_rates`, nil, nil)
 	})
 }
 
@@ -23919,6 +23979,14 @@ func TestMistakeCorpus(t *testing.T) {
 		{"typetest/bitwise after", `n := 1; x := n is int & n > 0`, mistakeParse, ""}, // the rest is not read yet
 		{"typetest/removed operand", `n := [1][0]; x := !is_int(n)`, mistakeCompile, "use the type test: (n is int)"},
 		{"typetest/removed member", `n := 1.5; x := n.is_int()`, errs.KindInvalidMethod, "use the type test on the value x: x is int"},
+		{"typetest/removed fin call", "fin := import(\"fin\")\nr := fin.dated_rates(\"2026-01-01:0.01\")\nx := fin.is_dated_rates(r)", errs.KindInvalidMethod, "use the type test on the argument x: x is fin.dated_rates"},
+		{"typetest/removed fin call, another name", "f := import(\"fin\")\nx := f.is_year_fraction(f.year_fraction(1, 2))", errs.KindInvalidMethod, "use the type test on the argument x: x is fin.year_fraction"},
+		{"typetest/removed fin reference", "f := import(\"fin\")\nx := [1].keep_if(f.is_tiered_rates)", errs.KindInvalidSelector, "use the type test: x => x is fin.tiered_rates"},
+		{"typetest/removed fin call in place", `n := [1][0]; x := import("fin").is_tiered_charges(n)`, errs.KindInvalidMethod, "use the type test on the argument x: x is fin.tiered_charges"},
+		{"typetest/removed fin reference in place", `x := [1].keep_if(import("fin").is_dated_charges)`, errs.KindInvalidSelector, "use the type test: x => x is fin.dated_charges"},
+		{"typetest/removed fin key", `x := import("fin")["is_dated_rates"]`, mistakeCompile, "use the type test: x => x is fin.dated_rates"},
+		{"typetest/removed fin target", `irr, is_tiered_rates := import("fin")`, mistakeCompile, "define it: is_tiered_rates := x => x is fin.tiered_rates"},
+		{"typetest/removed fin followed", "fin := import(\"fin\")\nr := fin.dated_rates(\"2026-01-01:0.01\")\nn := [1][0]\nx := [r is fin.dated_rates, fin.year_fraction(1, 2) is fin.year_fraction, [1].keep_if(x => x is fin.tiered_rates), n is fin.tiered_charges, [1].keep_if(x => x is fin.dated_charges), [1].keep_if(x => x is fin.dated_rates)]", mistakeRuns, ""},
 		{"typetest/parenthesized type", `n := 1; x := n is (int | float)`, mistakeParse, "write n is int | float: a type expression takes no parentheses"},
 		{"typetest/quoted type", `n := 1; x := n is "int"`, mistakeParse, "write n is int"},
 		{"typetest/or meant", `n := 1; b := true; x := n is int | b`, mistakeCompile, "'|' in a type test joins types: (n is int) | b"},

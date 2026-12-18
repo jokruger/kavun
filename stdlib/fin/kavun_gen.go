@@ -339,8 +339,6 @@ func init() {
 	m.Returns(members.DefaultSolver, "record")
 	m.PureFn(members.YearFraction, 31, "() | (int n1, int d1[, int n2, int d2])", finYearFraction)
 	m.Returns(members.YearFraction, "fin.year_fraction")
-	m.PureFn(members.IsYearFraction, 32, "(any x)", finIsYearFraction)
-	m.Returns(members.IsYearFraction, "bool")
 	m.PureFn(
 		members.YearFractionBetween, 33,
 		"(date start, date end, string convention)",
@@ -432,14 +430,6 @@ func init() {
 	m.Returns(members.DatedRates, "fin.dated_rates")
 	m.PureFn(members.DatedCharges, 51, "([string | array table])", finDatedCharges)
 	m.Returns(members.DatedCharges, "fin.dated_charges")
-	m.PureFn(members.IsTieredRates, 52, "(any x)", finIsTieredRates)
-	m.Returns(members.IsTieredRates, "bool")
-	m.PureFn(members.IsTieredCharges, 53, "(any x)", finIsTieredCharges)
-	m.Returns(members.IsTieredCharges, "bool")
-	m.PureFn(members.IsDatedRates, 54, "(any x)", finIsDatedRates)
-	m.Returns(members.IsDatedRates, "bool")
-	m.PureFn(members.IsDatedCharges, 55, "(any x)", finIsDatedCharges)
-	m.Returns(members.IsDatedCharges, "bool")
 	m.PureFn(
 		members.Root, 56,
 		"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)",

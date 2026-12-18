@@ -253,7 +253,7 @@ func moduleTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 // module t named module; its hint is moduleMemberHint's.
 func newModuleNoMemberError(kind string, t uint8, module string, name string) *errs.Error {
 	e := errs.NewRecoverableError(kind, fmt.Sprintf("module '%s' has no member '%s'", module, name))
-	e.Hint = moduleMemberHint(t, module, name)
+	e.Hint = moduleMemberHint(t, module, name, kind == errs.KindInvalidMethod)
 	return e
 }
 

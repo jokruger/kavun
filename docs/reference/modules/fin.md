@@ -80,11 +80,11 @@ Each group's functions, linked to their entries:
 | cashflows | [`npv`](#npv), [`irr`](#irr), [`mirr`](#mirr) — `cf` is an array of `decimal\|int`, one per period |
 | depreciation | [`straight_line`](#straight_line), [`sum_of_digits`](#sum_of_digits), [`declining_balance`](#declining_balance), [`declining_rate_from_factor`](#declining_rate_from_factor), [`declining_rate_from_salvage`](#declining_rate_from_salvage) |
 | rates and factors | [`nominal_to_effective`](#nominal_to_effective), [`effective_to_nominal`](#effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](#compound_factor), [`discount_factor`](#discount_factor), [`per_year`](#per_year) → `int` |
-| day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions), [`is_year_fraction`](#is_year_fraction) — see [fin.year_fraction](../types/fin_year_fraction.md) |
+| day count | [`year_fraction`](#year_fraction) (the constructor), [`year_fraction_between`](#year_fraction_between), [`year_fraction_between_final`](#year_fraction_between_final), [`days_between`](#days_between), [`days_between_final`](#days_between_final), [`days_in_year`](#days_in_year), [`conventions`](#conventions) — see [fin.year_fraction](../types/fin_year_fraction.md) |
 | interest over a fraction | [`accrue_simple`](#accrue_simple), [`accrue_compound`](#accrue_compound), [`compound_factor_for`](#compound_factor_for), [`discount_factor_for`](#discount_factor_for) |
 | discount instruments | [`discount_price`](#discount_price), [`discount_rate`](#discount_rate), [`discount_yield`](#discount_yield) |
 | dated cashflows | [`xnpv`](#xnpv), [`xirr`](#xirr) — `flows` is an array of `{date, amount}`, ascending by date |
-| rate and charge tables | [`tiered_rates`](#tiered_rates), [`tiered_charges`](#tiered_charges), [`dated_rates`](#dated_rates), [`dated_charges`](#dated_charges), and [`is_tiered_rates`](#is_tiered_rates) … — see [Rate and charge tables](#rate-and-charge-tables) |
+| rate and charge tables | [`tiered_rates`](#tiered_rates), [`tiered_charges`](#tiered_charges), [`dated_rates`](#dated_rates), [`dated_charges`](#dated_charges) — see [Rate and charge tables](#rate-and-charge-tables) |
 | exact helpers | [`apply_rate`](#apply_rate) (amount × rate, rounded once), [`exact_product`](#exact_product) (exact, or raises), [`mul_div_round`](#mul_div_round) (a × b × num / den, rounded once) |
 | units (exact) | [`to_percent`](#to_percent), [`from_percent`](#from_percent), [`to_basis_points`](#to_basis_points), [`from_basis_points`](#from_basis_points) |
 | solver | [`root`](#root) — x where `f(x) = 0`; [`brackets`](#brackets) → `bool`; [`default_solver`](#default_solver) → record |
@@ -231,11 +231,6 @@ string back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, 
 - [`from_percent(decimal v) decimal`](#from_percent)
 - [`future_value(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, string mode) decimal`](#future_value)
 - [`irr(array cf, int scale, string mode) decimal` / `irr(array cf, record | dict solver, int scale, string mode) decimal`](#irr)
-- [`is_dated_charges(any x) bool`](#is_dated_charges)
-- [`is_dated_rates(any x) bool`](#is_dated_rates)
-- [`is_tiered_charges(any x) bool`](#is_tiered_charges)
-- [`is_tiered_rates(any x) bool`](#is_tiered_rates)
-- [`is_year_fraction(any x) bool`](#is_year_fraction)
 - [`mirr(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode) decimal`](#mirr)
 - [`mul_div_round(decimal a, decimal b, int num, int den, int scale, string mode) decimal`](#mul_div_round)
 - [`nominal_to_effective(decimal nominal, int m, int scale, string mode) decimal`](#nominal_to_effective)
@@ -426,31 +421,6 @@ Solve for the internal rate of return of the cashflows `cf`.
 fin := import("fin")
 fin.irr([-1000, 300, 400, 500], 10, "half_even")                         // => 0.0889633947d
 ```
-
-<a id="is_dated_charges"></a>
-### `is_dated_charges(any x) bool`
-
-Report whether `x` is a `fin.dated_charges`.
-
-<a id="is_dated_rates"></a>
-### `is_dated_rates(any x) bool`
-
-Report whether `x` is a `fin.dated_rates`.
-
-<a id="is_tiered_charges"></a>
-### `is_tiered_charges(any x) bool`
-
-Report whether `x` is a `fin.tiered_charges`.
-
-<a id="is_tiered_rates"></a>
-### `is_tiered_rates(any x) bool`
-
-Report whether `x` is a `fin.tiered_rates`.
-
-<a id="is_year_fraction"></a>
-### `is_year_fraction(any x) bool`
-
-Report whether `x` is a `fin.year_fraction`.
 
 <a id="mirr"></a>
 ### `mirr(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode) decimal`
