@@ -99,7 +99,9 @@ func NewTypeSet(soft bool, names ...string) (TypeSet, error) {
 			return s, nil
 		}
 		var m TypeMember
-		if name == moduleTypeName {
+		if e, ok := registeredEnums[name]; ok {
+			m = EnumTypeMember(e) // a registered enum: its elements, by identity
+		} else if name == moduleTypeName {
 			m.Module = true
 		} else {
 			ids, ok := LookupTypeName(name)
@@ -279,6 +281,49 @@ func (s TypeSet) listsEnumNamed(name string) bool {
 // message forms, for the compiler, which refuses a store by the types it knows without the value.
 func StoreTypeError(at StoreSite, s TypeSet, got string) *errs.Error {
 	return storeTypeError(at, s.String(), got)
+}
+
+// EnumStoreRefused reports whether the slot declared s can never hold a value of the source type src the compiler
+// knows: src lists the elements of enums only (and undefined when soft), and s lists none of those enums, nor the
+// kind every enum is of (a native's `enum`). An undefined source the slot takes leaves it to run time.
+func EnumStoreRefused(s, src TypeSet) bool {
+	if s.Any || src.Any || len(src.Members) == 0 || src.Soft && s.Soft {
+		return false
+	}
+	for _, m := range src.Members {
+		if m.enum == nil {
+			return false
+		}
+		if slices.ContainsFunc(s.Members, func(x TypeMember) bool { return x.enum == m.enum || x.enum == nil && x.IDs.Has(value.Enum) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// EnumStoreError is the refusal, with no hint, of a source of the enum type src by the slot declared s
+// (EnumStoreRefused): an enum of the other side's name but another declaration is named with where each is declared,
+// as NewStoreError names it; a source that may have no value is spelled `T | undefined`.
+func EnumStoreError(at StoreSite, s, src TypeSet) *errs.Error {
+	soft := src.Soft
+	src.Soft = false
+	expected, got := s.String(), src.String()
+	if s.collides(src) || src.collides(s) {
+		plain := s
+		plain.Soft = false
+		expected, got = EqualTypeNames(plain, src)
+	}
+	if soft {
+		got += " | undefined"
+	}
+	return storeTypeError(at, expected, got)
+}
+
+// collides reports whether s lists an enum that o lists another enum of the same name beside.
+func (s TypeSet) collides(o TypeSet) bool {
+	return slices.ContainsFunc(s.Members, func(m TypeMember) bool {
+		return m.enum != nil && slices.ContainsFunc(o.Members, func(x TypeMember) bool { return x.enum != nil && x.enum != m.enum && x.enum.name == m.enum.name })
+	})
 }
 
 // storeTypeError is StoreTypeError with the declared type spelled expected.

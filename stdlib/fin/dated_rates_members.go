@@ -138,7 +138,7 @@ func datedRatesAt(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 
 // Answer `amount` × the rate in force on `on`, rounded once.
 //
-//kavun:member apply pure func(decimal amount, date on, int scale, string mode) | func(decimal amount, date on, decimal fallback, int scale, string mode) decimal
+//kavun:member apply pure func(decimal amount, date on, int scale, rounding mode) | func(decimal amount, date on, decimal fallback, int scale, rounding mode) decimal
 func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)
@@ -177,10 +177,10 @@ func datedRatesApply(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // ```go
 // fin := import("fin")
 // dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
-// dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, "half_even")   // => 299.18d — 198.36 + 100.82
+// dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, rounding.half_even)   // => 299.18d — 198.36 + 100.82
 // ```
 //
-//kavun:member accrue_between pure func(decimal principal, date start, date end, string convention, int scale, string mode) decimal
+//kavun:member accrue_between pure func(decimal principal, date start, date end, string convention, int scale, rounding mode) decimal
 func datedRatesAccrueBetween(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)
@@ -194,7 +194,7 @@ func datedRatesAccrueBetween(_ core.VM, v core.Value, id member.ID, args []core.
 
 // Answer each stretch of the accrual, as `[{start, end, rate, amount}]`; see [`accrue_between`](#accrue_between).
 //
-//kavun:member accrue_parts_between pure func(decimal principal, date start, date end, string convention, int scale, string mode) array
+//kavun:member accrue_parts_between pure func(decimal principal, date start, date end, string convention, int scale, rounding mode) array
 func datedRatesAccruePartsBetween(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)

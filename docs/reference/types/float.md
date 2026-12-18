@@ -291,15 +291,15 @@ the ordinal scalars (`x.int().byte()`).
 - [`next_up() float`](#next_up)
 - [`pow(float exponent) float`](#pow)
 - [`quo_rem(float y) float quotient, float remainder`](#quo_rem)
-- [`round(int n, string mode) float`](#round)
+- [`round(int n, rounding mode) float`](#round)
 - [`round_ceiling(int n) float`](#round_ceiling)
 - [`round_down(int n) float`](#round_down)
 - [`round_floor(int n) float`](#round_floor)
 - [`round_half_down(int n) float`](#round_half_down)
 - [`round_half_even(int n) float`](#round_half_even)
 - [`round_half_up(int n) float`](#round_half_up)
-- [`round_significant(int k, string mode) float`](#round_significant)
-- [`round_to_multiple(float m, string mode) float`](#round_to_multiple)
+- [`round_significant(int k, rounding mode) float`](#round_significant)
+- [`round_to_multiple(float m, rounding mode) float`](#round_to_multiple)
 - [`round_up(int n) float`](#round_up)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`seconds() int`](#seconds)
@@ -602,32 +602,33 @@ Answer `[quotient, remainder]` of division by `y`, the quotient truncated toward
 ```
 
 <a id="round"></a>
-### `round(int n, string mode) float`
+### `round(int n, rounding mode) float`
 
 Round to `n` fractional places with the rounding `mode`.
 
 `round(n, mode)` and its fixed-mode twins `round_half_even(n)`, `round_half_up`, `round_half_down`,
 `round_up`, `round_down`, `round_ceiling`, `round_floor`, plus `round_to_multiple(m, mode)` and
 `round_significant(k, mode)`, are **decimal's contract**: `n` is required (negative rounds to tens,
-hundreds, …), and `mode` is one of `half_even`, `half_up`, `half_down`, `up`, `down`, `ceiling`, `floor`.
+hundreds, …), and `mode` is an element of [`rounding`](rounding.md): `rounding.half_even`,
+`rounding.half_up`, `rounding.half_down`, `rounding.up`, `rounding.down`, `rounding.ceiling`, `rounding.floor`.
 
 A float rounds **the digits it prints** — its shortest decimal text, the one `string()` shows — not its exact
 binary value. So rounding does what the reader expects from the number they see:
 
 ```go
-2.675.round(2, "half_up")          // => 2.68 — 2.675 is stored as 2.67499999…; it prints, and rounds, as 2.675
-(0.1 + 0.2).round(1, "half_even")  // => 0.3
-1234.5.round(-2, "half_up")        // => 1200.0
-3.7.round_floor(0)                 // => 3.0 — floor / ceil / trunc are round_floor / round_ceiling / round_down at 0
-1.234.round_to_multiple(0.05, "half_up")    // => 1.25
-123456.0.round_significant(2, "half_even")  // => 120000.0
-1.5.round(2, "bankers")            // Error: invalid_value: unknown rounding mode "bankers", expected one of: ceiling, …
+2.675.round(2, rounding.half_up)          // => 2.68 — 2.675 is stored as 2.67499999…; it prints, and rounds, as 2.675
+(0.1 + 0.2).round(1, rounding.half_even)  // => 0.3
+1234.5.round(-2, rounding.half_up)        // => 1200.0
+3.7.round_floor(0)                        // => 3.0 — floor / ceil / trunc are round_floor / round_ceiling / round_down at 0
+1.234.round_to_multiple(0.05, rounding.half_up)    // => 1.25
+123456.0.round_significant(2, rounding.half_even)  // => 120000.0
+1.5.round(2, "half_even")                 // Error: invalid_argument_type: (round) argument mode expects type rounding, got string
 ```
 
 Float rounds those digits itself, with the same seven modes as `decimal` (and, wherever `decimal` can hold the value,
-exactly the same answer), so no magnitude is out of range: `1e-30.round(2, "half_up")` is `0.0`, and
-`1e300.round(2, "half_up")` is `1e300` unchanged. Only a result past float's own range raises
-(`1.7976931348623157e308.round(-308, "up")` would be `2e308`); NaN and ±Inf have no digits to round and raise too.
+exactly the same answer), so no magnitude is out of range: `1e-30.round(2, rounding.half_up)` is `0.0`, and
+`1e300.round(2, rounding.half_up)` is `1e300` unchanged. Only a result past float's own range raises
+(`1.7976931348623157e308.round(-308, rounding.up)` would be `2e308`); NaN and ±Inf have no digits to round and raise too.
 
 <a id="round_ceiling"></a>
 ### `round_ceiling(int n) float`
@@ -660,12 +661,12 @@ Round to `n` fractional places, ties to even; see [`round`](#round).
 Round to `n` fractional places, ties away from zero; see [`round`](#round).
 
 <a id="round_significant"></a>
-### `round_significant(int k, string mode) float`
+### `round_significant(int k, rounding mode) float`
 
 Round to at most `k` significant digits with the rounding `mode`; see [`round`](#round).
 
 <a id="round_to_multiple"></a>
-### `round_to_multiple(float m, string mode) float`
+### `round_to_multiple(float m, rounding mode) float`
 
 Round to a multiple of `m` with the rounding `mode`; see [`round`](#round).
 

@@ -81,7 +81,7 @@ func yearFractionTerms(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // Rounding is how a value leaves an exact type: the result is a `decimal`, since the fraction cannot hold a rounded
 // value.
 //
-//kavun:member round pure func(int n, string mode) decimal
+//kavun:member round pure func(int n, rounding mode) decimal
 func yearFractionRound(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	f := YearFractionOf(v)

@@ -2281,13 +2281,13 @@ func TestDecimal(t *testing.T) {
 
 	// --- rounding: round(n, mode), its round_<mode>(n) twins, rescale(n) ------------------------------------
 	//
-	// The mode is a STRING (in a real application it is configuration) naming one of Python's seven decimal
-	// modes. Scale-sensitive results are asserted through format("v"), because decimal equality is scale-BLIND
+	// The mode is an element of the builtin enum rounding, naming one of Python's seven decimal modes; its name as
+	// a string is refused. Scale-sensitive results are asserted through format("v"), because decimal equality is scale-BLIND
 	// (1.5 == 1.50) and would not see the scale.
 
 	// the whole mode table on one tie, positive and negative, so a mislabelled mode cannot hide; the order is
 	// ceiling, floor, down, up, half_down, half_up, half_even — the same readings Python's decimal gives
-	decimalModes := `["ceiling", "floor", "down", "up", "half_down", "half_up", "half_even"]`
+	decimalModes := `values(rounding)`
 	expectRun(t, `out = []; for m in `+decimalModes+` { out = out + [(2.345d).round(2, m).format("v")] }`, nil,
 		ARR{"2.35d", "2.34d", "2.34d", "2.35d", "2.34d", "2.35d", "2.34d"})
 	expectRun(t, `out = []; for m in `+decimalModes+` { out = out + [(-2.345d).round(2, m).format("v")] }`, nil,
@@ -2296,16 +2296,16 @@ func TestDecimal(t *testing.T) {
 		ARR{"3d", "2d", "2d", "3d", "2d", "3d", "2d"})
 	expectRun(t, `out = []; for m in `+decimalModes+` { out = out + [(-2.5d).round(0, m).format("v")] }`, nil,
 		ARR{"-2d", "-3d", "-2d", "-3d", "-2d", "-3d", "-2d"})
-	// …and each twin answers exactly what round(n, "<its mode>") answers
+	// …and each twin answers exactly what round(n, rounding.<its mode>) answers
 	expectRun(t, `out = [(-2.345d).round_ceiling(2), (-2.345d).round_floor(2), (-2.345d).round_down(2), (-2.345d).round_up(2),
 		(-2.345d).round_half_down(2), (-2.345d).round_half_up(2), (-2.345d).round_half_even(2)].map(func(x) { return x.format("v") })`, nil,
 		ARR{"-2.34d", "-2.35d", "-2.34d", "-2.35d", "-2.34d", "-2.35d", "-2.34d"})
 
 	// round answers EXACTLY n places (as Python's round(Decimal, n) does), so a money result carries its cents
-	expectRun(t, `out = (1.5d).round(2, "half_even").format("v")`, nil, "1.50d")
+	expectRun(t, `out = (1.5d).round(2, rounding.half_even).format("v")`, nil, "1.50d")
 	expectRun(t, `out = (1.5d).round_half_even(2).format("v")`, nil, "1.50d")
 	// a negative place count rounds to tens/hundreds/thousands and answers a whole number
-	expectRun(t, `out = (1234.5d).round(-2, "half_even").format("v")`, nil, "1200d")
+	expectRun(t, `out = (1234.5d).round(-2, rounding.half_even).format("v")`, nil, "1200d")
 	expectRun(t, `out = (1234.5d).round_ceiling(-3).format("v")`, nil, "2000d")
 
 	// rescale(n) is LOSSLESS: it pads, and narrows only when the dropped digits are zeros
@@ -2317,19 +2317,24 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (-1.55d).rescale(0)`, nil, "has non-zero digits past scale 0")
 
 	// raising cells
-	expectError(t, `out = (1d).round(2, "bank")`, nil, `unknown rounding mode "bank", expected one of: ceiling, floor, down, up, half_down, half_up, half_even`)
-	expectError(t, `out = (1d).round(2, "HALF_EVEN")`, nil, "unknown rounding mode")       // lowercase only
-	expectError(t, `out = (1d).round(2, "ROUND_HALF_EVEN")`, nil, "unknown rounding mode") // not Python's constant values
-	expectError(t, `out = (1d).round(2, 3)`, nil, "argument mode expects type string, got int")
-	expectError(t, `out = (1d).round(2)`, nil, "(round) expected (int n, string mode), got (int)")
+	// a mode is an element of rounding: its name as text is refused (no text converts into an enum slot), another
+	// enum's element too; text read at run time converts explicitly, rounding(s), which raises for an unknown name
+	expectError(t, `out = (1d).round(2, "half_even")`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got string")
+	expectError(t, `out = (1d).round(2, "bank")`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got string")
+	expectError(t, `type mode = enum { half_even }; out = (1d).round(2, mode.half_even)`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got mode")
+	expectError(t, `out = (1d).round(2, rounding("HALF_EVEN"))`, nil, "conversion")       // lowercase only
+	expectError(t, `out = (1d).round(2, rounding("ROUND_HALF_EVEN"))`, nil, "conversion") // not Python's constant values
+	expectRun(t, `out = (2.345d).round(2, rounding("half_up")).format("v")`, nil, "2.35d")
+	expectError(t, `out = (1d).round(2, 3)`, nil, "argument mode expects type rounding, got int")
+	expectError(t, `out = (1d).round(2)`, nil, "(round) expected (int n, rounding mode), got (int)")
 	expectError(t, `out = (1d).round_half_even()`, nil, "(round_half_even) expected (int n), got ()")
-	expectError(t, `out = (1d).round(20, "up")`, nil, "places must be between -38 and 19")
-	expectError(t, `out = (1d).round(-39, "up")`, nil, "places must be between -38 and 19")
+	expectError(t, `out = (1d).round(20, rounding.up)`, nil, "places must be between -38 and 19")
+	expectError(t, `out = (1d).round(-39, rounding.up)`, nil, "places must be between -38 and 19")
 	expectError(t, `out = (1d).rescale(20)`, nil, "scale must be between 0 and 19")
 	expectError(t, `out = (1d).rescale(-1)`, nil, "scale must be between 0 and 19")
 	// a float scale or place count raises whatever its value, as every count-shaped argument does
 	expectError(t, `out = (1.23456d).rescale(2.5)`, nil, "expects type int, got float")
-	expectError(t, `out = (1.23456d).round(2.5, "up")`, nil, "expects type int, got float")
+	expectError(t, `out = (1.23456d).round(2.5, rounding.up)`, nil, "expects type int, got float")
 	expectError(t, `out = (1.23456d).round_half_even(2.5)`, nil, "expects type int, got float")
 	// the mode-suffixed families and trunc are gone, not deprecated
 	expectError(t, `out = (1.5d).trunc(0)`, nil, "type decimal has no method trunc")
@@ -2339,14 +2344,14 @@ func TestDecimal(t *testing.T) {
 	expectError(t, `out = (1.5d).div_round_bank(1d, 0)`, nil, "type decimal has no method div_round_bank")
 
 	// other grids: a multiple (cash rounding) and a count of significant digits
-	expectRun(t, `out = (2.37d).round_to_multiple(0.05d, "half_up").format("v")`, nil, "2.35d")
-	expectRun(t, `out = (183.47d).round_to_multiple(10, "ceiling").format("v")`, nil, "190d")
-	expectRun(t, `out = (1.09875d).round_significant(5, "half_even").format("v")`, nil, "1.0988d")
-	expectRun(t, `out = (9.99d).round_significant(2, "half_up").format("v")`, nil, "10.0d") // the carry adds a digit no scale can drop
-	expectRun(t, `out = (1.5d).round_significant(5, "half_up").format("v")`, nil, "1.5d")   // already shorter: unchanged
-	expectError(t, `out = (2.37d).round_to_multiple(0, "half_up")`, nil, "the multiple must be positive, got 0")
-	expectError(t, `out = (2.37d).round_to_multiple(-0.05d, "half_up")`, nil, "the multiple must be positive")
-	expectError(t, `out = (1d).round_significant(0, "half_up")`, nil, "argument k must be positive, got 0")
+	expectRun(t, `out = (2.37d).round_to_multiple(0.05d, rounding.half_up).format("v")`, nil, "2.35d")
+	expectRun(t, `out = (183.47d).round_to_multiple(10, rounding.ceiling).format("v")`, nil, "190d")
+	expectRun(t, `out = (1.09875d).round_significant(5, rounding.half_even).format("v")`, nil, "1.0988d")
+	expectRun(t, `out = (9.99d).round_significant(2, rounding.half_up).format("v")`, nil, "10.0d") // the carry adds a digit no scale can drop
+	expectRun(t, `out = (1.5d).round_significant(5, rounding.half_up).format("v")`, nil, "1.5d")   // already shorter: unchanged
+	expectError(t, `out = (2.37d).round_to_multiple(0, rounding.half_up)`, nil, "the multiple must be positive, got 0")
+	expectError(t, `out = (2.37d).round_to_multiple(-0.05d, rounding.half_up)`, nil, "the multiple must be positive")
+	expectError(t, `out = (1d).round_significant(0, rounding.half_up)`, nil, "argument k must be positive, got 0")
 
 	// --- arithmetic straight to a scale: <op>_round(..., scale, mode) ---------------------------------------
 	//
@@ -2360,47 +2365,47 @@ func TestDecimal(t *testing.T) {
 		ARR{"1.4143d", "1.4142d", "1.4142d", "1.4143d", "1.4142d", "1.4142d", "1.4142d"})
 	// the scale is the difference that always shows against composing `/` with round: `/` keeps an exact
 	// quotient at its ideal scale (10/4 is 2.5), div_round lands on the asked-for one
-	expectRun(t, `out = (10d).div_round(4d, 2, "half_even").format("v")`, nil, "2.50d")
+	expectRun(t, `out = (10d).div_round(4d, 2, rounding.half_even).format("v")`, nil, "2.50d")
 	expectRun(t, `out = (10d / 4d).format("v")`, nil, "2.5d")
-	expectRun(t, `out = (10d).div_round(4, 2, "half_even").format("v")`, nil, "2.50d")
-	expectRun(t, `out = (10d).mul_round(4, 2, "half_even").format("v")`, nil, "40.00d")
+	expectRun(t, `out = (10d).div_round(4, 2, rounding.half_even).format("v")`, nil, "2.50d")
+	expectRun(t, `out = (10d).mul_round(4, 2, rounding.half_even).format("v")`, nil, "40.00d")
 	// percentages: the division by a hundred is a move of the point, and there is one rounding
-	expectRun(t, `out = (100.00d).mul_percent_round(7.5d, 2, "half_even").format("v")`, nil, "7.50d")
-	expectRun(t, `out = (0.335d).mul_percent_round(10, 3, "half_up").format("v")`, nil, "0.034d")
+	expectRun(t, `out = (100.00d).mul_percent_round(7.5d, 2, rounding.half_even).format("v")`, nil, "7.50d")
+	expectRun(t, `out = (0.335d).mul_percent_round(10, 3, rounding.half_up).format("v")`, nil, "0.034d")
 	// fused x*b + c and x*b / c: the intermediate is held exactly, so 10637.345 is a genuine tie
-	expectRun(t, `out = (250000.00d).mul_add_round(0.0425d, 12.345d, 2, "half_even").format("v")`, nil, "10637.34d")
-	expectRun(t, `out = (250000.00d).mul_add_round(0.0425d, 12.345d, 2, "half_up").format("v")`, nil, "10637.35d")
-	expectRun(t, `out = (1119.32d).mul_div_round(25.12d, 204.20d, 2, "half_up").format("v")`, nil, "137.69d")
-	expectRun(t, `out = (1000d).mul_div_round(31, 365, 2, "half_up").format("v")`, nil, "84.93d") // a day count
+	expectRun(t, `out = (250000.00d).mul_add_round(0.0425d, 12.345d, 2, rounding.half_even).format("v")`, nil, "10637.34d")
+	expectRun(t, `out = (250000.00d).mul_add_round(0.0425d, 12.345d, 2, rounding.half_up).format("v")`, nil, "10637.35d")
+	expectRun(t, `out = (1119.32d).mul_div_round(25.12d, 204.20d, 2, rounding.half_up).format("v")`, nil, "137.69d")
+	expectRun(t, `out = (1000d).mul_div_round(31, 365, 2, rounding.half_up).format("v")`, nil, "84.93d") // a day count
 	// powers and roots
-	expectRun(t, `out = (1.000164383561643836d).pow_round(3650, 19, "half_up")`, nil, dec128.FromString("1.8220289545384488980"))
-	expectRun(t, `out = (2d).pow_round(-2, 4, "half_up").format("v")`, nil, "0.2500d")
-	expectRun(t, `out = (1.126825d).nth_root_round(12, 10, "half_up")`, nil, dec128.FromString("1.0099999977"))
-	expectRun(t, `out = (1.06d).pow_rational_round(5, 12, 19, "half_up")`, nil, dec128.FromString("1.0245758393924285985"))
-	expectRun(t, `out = (-8d).pow_rational_round(2, 6, 0, "half_up")`, nil, dec128.FromString("-2")) // 2/6 reduces to 1/3 first
+	expectRun(t, `out = (1.000164383561643836d).pow_round(3650, 19, rounding.half_up)`, nil, dec128.FromString("1.8220289545384488980"))
+	expectRun(t, `out = (2d).pow_round(-2, 4, rounding.half_up).format("v")`, nil, "0.2500d")
+	expectRun(t, `out = (1.126825d).nth_root_round(12, 10, rounding.half_up)`, nil, dec128.FromString("1.0099999977"))
+	expectRun(t, `out = (1.06d).pow_rational_round(5, 12, 19, rounding.half_up)`, nil, dec128.FromString("1.0245758393924285985"))
+	expectRun(t, `out = (-8d).pow_rational_round(2, 6, 0, rounding.half_up)`, nil, dec128.FromString("-2")) // 2/6 reduces to 1/3 first
 	// the transcendentals: faithfully rounded, and log10/log2 of an exact power of the base are exact
-	expectRun(t, `out = (1d).exp_round(10, "half_even")`, nil, dec128.FromString("2.7182818285"))
-	expectRun(t, `out = (0.06d).ln_round(10, "half_even")`, nil, dec128.FromString("-2.8134107168"))
-	expectRun(t, `out = (1000d).log10_round(4, "half_even").format("v")`, nil, "3.0000d")
-	expectRun(t, `out = (8d).log2_round(2, "down").format("v")`, nil, "3.00d")
+	expectRun(t, `out = (1d).exp_round(10, rounding.half_even)`, nil, dec128.FromString("2.7182818285"))
+	expectRun(t, `out = (0.06d).ln_round(10, rounding.half_even)`, nil, dec128.FromString("-2.8134107168"))
+	expectRun(t, `out = (1000d).log10_round(4, rounding.half_even).format("v")`, nil, "3.0000d")
+	expectRun(t, `out = (8d).log2_round(2, rounding.down).format("v")`, nil, "3.00d")
 
 	// raising cells
-	expectError(t, `out = (1d).div_round(0d, 2, "up")`, nil, "division_by_zero")
-	expectError(t, `out = (1d).mul_div_round(1, 0, 2, "up")`, nil, "division_by_zero")
-	expectError(t, `out = (0d).pow_round(-1, 4, "half_up")`, nil, "division_by_zero")
-	expectError(t, `out = (-2d).sqrt_round(2, "half_even")`, nil, "(sqrt_round) square root of negative number")
-	expectError(t, `out = (0d).ln_round(4, "half_even")`, nil, "(ln_round) argument outside the domain of the function")
-	expectError(t, `out = (-4d).nth_root_round(2, 2, "half_up")`, nil, "(nth_root_round) argument outside the domain of the function")
-	expectError(t, `out = (4d).nth_root_round(0, 2, "half_up")`, nil, "argument k must be positive, got 0")
-	expectError(t, `out = (4d).nth_root_round(16385, 2, "half_up")`, nil, "degree must be at most 16384, got 16385")
-	expectError(t, `out = (4d).pow_rational_round(1, 0, 2, "half_up")`, nil, "argument q must be positive, got 0")
-	expectError(t, `out = (1d).div_round(3.0, 2, "up")`, nil, "argument y expects type decimal, got float")
-	expectError(t, `out = (1d).div_round(3d, 2)`, nil, "(div_round) expected (decimal y, int n, string mode), got (decimal, int)")
-	expectError(t, `out = (1d).mul_div_round(3d, 2, 2)`, nil, "(mul_div_round) expected (decimal b, decimal c, int n, string mode), got (decimal, int, int)")
-	expectError(t, `out = (1d).sqrt_round(2)`, nil, "(sqrt_round) expected (int n, string mode), got (int)")
-	expectError(t, `out = (1d).div_round(3d, 20, "up")`, nil, "(div_round) scale must be between 0 and 19")
-	expectError(t, `out = (1d).div_round(3d, 2, "bank")`, nil, `(div_round) unknown rounding mode "bank"`)
-	expectError(t, `out = decimal("99999999999999999999999999999999999999").round(19, "half_even")`, nil, "overflow")
+	expectError(t, `out = (1d).div_round(0d, 2, rounding.up)`, nil, "division_by_zero")
+	expectError(t, `out = (1d).mul_div_round(1, 0, 2, rounding.up)`, nil, "division_by_zero")
+	expectError(t, `out = (0d).pow_round(-1, 4, rounding.half_up)`, nil, "division_by_zero")
+	expectError(t, `out = (-2d).sqrt_round(2, rounding.half_even)`, nil, "(sqrt_round) square root of negative number")
+	expectError(t, `out = (0d).ln_round(4, rounding.half_even)`, nil, "(ln_round) argument outside the domain of the function")
+	expectError(t, `out = (-4d).nth_root_round(2, 2, rounding.half_up)`, nil, "(nth_root_round) argument outside the domain of the function")
+	expectError(t, `out = (4d).nth_root_round(0, 2, rounding.half_up)`, nil, "argument k must be positive, got 0")
+	expectError(t, `out = (4d).nth_root_round(16385, 2, rounding.half_up)`, nil, "degree must be at most 16384, got 16385")
+	expectError(t, `out = (4d).pow_rational_round(1, 0, 2, rounding.half_up)`, nil, "argument q must be positive, got 0")
+	expectError(t, `out = (1d).div_round(3.0, 2, rounding.up)`, nil, "argument y expects type decimal, got float")
+	expectError(t, `out = (1d).div_round(3d, 2)`, nil, "(div_round) expected (decimal y, int n, rounding mode), got (decimal, int)")
+	expectError(t, `out = (1d).mul_div_round(3d, 2, 2)`, nil, "(mul_div_round) expected (decimal b, decimal c, int n, rounding mode), got (decimal, int, int)")
+	expectError(t, `out = (1d).sqrt_round(2)`, nil, "(sqrt_round) expected (int n, rounding mode), got (int)")
+	expectError(t, `out = (1d).div_round(3d, 20, rounding.up)`, nil, "(div_round) scale must be between 0 and 19")
+	expectError(t, `out = (1d).div_round(3d, 2, "half_up")`, nil, "(div_round) argument mode expects type rounding, got string")
+	expectError(t, `out = decimal("99999999999999999999999999999999999999").round(19, rounding.half_even)`, nil, "overflow")
 
 	// --- exact helpers: quo_rem, scale_by_pow10, copy_sign, clamp -------------------------------------------
 	//
@@ -2435,34 +2440,34 @@ func TestDecimal(t *testing.T) {
 	expectRun(t, `out = (1000.00d).allocate_equal(7, 2)`, nil,
 		ARR{d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.85"), d("142.85")})
 	expectRun(t, `out = (0.05d).allocate_equal(3, 2)`, nil, ARR{d("0.02"), d("0.02"), d("0.01")})
-	expectRun(t, `out = (1000.00d).allocate_equal_residual(7, 2, -1, "half_up")`, nil,
+	expectRun(t, `out = (1000.00d).allocate_equal_residual(7, 2, -1, rounding.half_up)`, nil,
 		ARR{d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.84")})
-	expectRun(t, `out = (1000.00d).allocate_equal_residual(7, 2, 0, "half_up")`, nil,
+	expectRun(t, `out = (1000.00d).allocate_equal_residual(7, 2, 0, rounding.half_up)`, nil,
 		ARR{d("142.84"), d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.86"), d("142.86")})
 	expectRun(t, `out = (100.00d).allocate([1, 1, 1], 2)`, nil, ARR{d("33.34"), d("33.33"), d("33.33")})
 	expectRun(t, `out = (100.00d).allocate([50, 30.5d, 19.5d], 2).map(func(x) { return x.format("v") })`, nil,
 		ARR{"50.00d", "30.50d", "19.50d"})
-	expectRun(t, `out = (100.00d).allocate_residual([1, 1, 1], 2, -1, "half_up")`, nil, ARR{d("33.33"), d("33.33"), d("33.34")})
+	expectRun(t, `out = (100.00d).allocate_residual([1, 1, 1], 2, -1, rounding.half_up)`, nil, ARR{d("33.33"), d("33.33"), d("33.34")})
 	expectRun(t, `out = (1000.00d).allocate_equal(7, 2).sum() == 1000.00d`, nil, true)
 	// the shares are a fresh, mutable array
 	expectRun(t, `a := (1d).allocate_equal(2, 1); a[0] = 0d; out = a`, nil, ARR{d("0"), d("0.5")})
 
 	expectErrorHint(t, `out = (1.005d).allocate_equal(3, 2)`, nil, "(allocate_equal) scale 2 is below the amount's own scale 3", "round the amount first: x.round(2, mode), for example x.round_half_even(2)")
-	expectRun(t, `out = (1.005d).round(2, "half_even").allocate_equal(3, 2) == (1.005d).round_half_even(2).allocate_equal(3, 2)`, nil, true) // the hint's spellings run
+	expectRun(t, `out = (1.005d).round(2, rounding.half_even).allocate_equal(3, 2) == (1.005d).round_half_even(2).allocate_equal(3, 2)`, nil, true) // the hint's spellings run
 	expectError(t, `out = (1d).allocate_equal(0, 2)`, nil, "argument k must be positive, got 0")
 	expectError(t, `out = (1d).allocate_equal(5000000000, 2)`, nil, "past the 4294967296 limit")
-	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, 7, "half_up")`, nil, "(allocate_equal_residual) 7 out of range [0, 6]")
-	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, -8, "half_up")`, nil, "(allocate_equal_residual) -8 out of range [0, 6]")
-	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, 0, "bank")`, nil, "unknown rounding mode")
+	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, 7, rounding.half_up)`, nil, "(allocate_equal_residual) 7 out of range [0, 6]")
+	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, -8, rounding.half_up)`, nil, "(allocate_equal_residual) -8 out of range [0, 6]")
+	expectError(t, `out = (1000.00d).allocate_equal_residual(7, 2, 0, "half_up")`, nil, "argument mode expects type rounding, got string")
 	// the old spellings are gone: decimal has no split and no split_residual
 	expectError(t, `out = (1d).split(2, 2)`, nil, "invalid_method")
-	expectError(t, `out = (1d).split_residual(2, 2, -1, "half_up")`, nil, "invalid_method")
+	expectError(t, `out = (1d).split_residual(2, 2, -1, rounding.half_up)`, nil, "invalid_method")
 	expectError(t, `out = (100d).allocate([1, -1], 2)`, nil, "(allocate) ratio at index 1 is negative")
 	expectError(t, `out = (100d).allocate([0, 0], 2)`, nil, "(allocate) ratios must not all be zero")
 	expectError(t, `out = (100d).allocate([], 2)`, nil, "(allocate) ratios must not be empty")
 	expectError(t, `out = (100d).allocate([1.5], 2)`, nil, "invalid_value: (allocate) argument ratios[0] expects type decimal, got float")
 	expectError(t, `out = (100d).allocate(3, 2)`, nil, "argument ratios expects type array, got int")
-	expectError(t, `out = (100d).allocate_residual([1, 1], 2, 2, "up")`, nil, "(allocate_residual) 2 out of range [0, 1]")
+	expectError(t, `out = (100d).allocate_residual([1, 1], 2, 2, rounding.up)`, nil, "(allocate_residual) 2 out of range [0, 1]")
 
 	// --- rendering: the scale is part of the value, on EVERY path ------------------------------------------
 	//
@@ -5168,7 +5173,7 @@ out = ok`, nil, true)
 // calls (fin128 checks them against exact rational oracles); the binding must reproduce them digit for digit.
 func TestFin(t *testing.T) {
 	fin := func(expr string) string {
-		return `fin := import("fin"); h := "half_even"; out = (` + expr + `).format()`
+		return `fin := import("fin"); h := rounding.half_even;out = (` + expr + `).format()`
 	}
 	for _, c := range []struct{ expr, want string }{
 		// annuity / TVM: a payment is negative when pv is positive (money leaves to repay it)
@@ -5219,7 +5224,7 @@ func TestFin(t *testing.T) {
 		expectRun(t, fin(c.expr), nil, c.want)
 	}
 	expectRun(t, `fin := import("fin"); s := fin.default_solver(); out = [s.lo.string(), s.hi.string(), s.tolerance, s.max_iter]`, nil, ARR{"-0.9999", "9", 1, 100})
-	expectRun(t, `fin := import("fin"); n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, "half_even"); out = n`, nil, 57)
+	expectRun(t, `fin := import("fin"); n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, rounding.half_even); out = n`, nil, 57)
 
 	// the data is wrong: invalid_value, naming the function
 	for _, c := range []struct{ src, want string }{
@@ -5238,9 +5243,9 @@ func TestFin(t *testing.T) {
 		{`fin.npv(0.1d, [1, 2.5], 2, h)`, "argument cf[1] expects type decimal, got float"},
 		{`fin.payment(0.05d, 12, 1000, 0, "end", 2, h)`, `unknown timing "end", expected one of: arrears, advance`},
 		{`fin.payment(0.05d, 12, 1000, 0, "Arrears", 2, h)`, `unknown timing "Arrears"`},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "bank")`, `unknown rounding mode "bank"`},
+		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 2, "half_even")`, "invalid_argument_type: (fin.payment) argument mode expects type rounding, got string"},
 		{`fin.payment(0.05d, 12, 1000, 0, "arrears", 20, h)`, "scale must be between 0 and 19"},
-		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode), got (decimal, int, int, int, string)"},
+		{`fin.payment(0.05d, 12, 1000, 0, "arrears")`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode), got (decimal, int, int, int, string)"},
 		{`fin.per_year("Monthly")`, `unknown frequency "Monthly"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
@@ -5248,7 +5253,7 @@ func TestFin(t *testing.T) {
 		{`fin.rate(60, -483.32d, 25000, 0, "arrears", {lo: 0.0}, 10, h)`, "argument solver.lo expects type decimal, got float"},
 		{`fin.irr([-1000, 300], "x", 10, h)`, "invalid_argument_type: (fin.irr) argument solver expects type record | dict, got string"},
 	} {
-		expectError(t, `fin := import("fin"); h := "half_even"; `+c.src, nil, c.want)
+		expectError(t, `fin := import("fin"); h := rounding.half_even;`+c.src, nil, c.want)
 	}
 }
 
@@ -5262,7 +5267,7 @@ func TestParameterRoles(t *testing.T) {
 	expectRun(t, `out = ["ab".repeat(2), "ab".repeat(b'\x02'), "ab".repeat(true), "ab".repeat(false), [1].repeat(byte(2))]`, nil, ARR{"abab", "abab", "ab", "", ARR{1, 1}})
 	expectRun(t, `out = ["ab".pad_start(byte(4)), "ab".pad_start(4, '*'), bytes("ab").pad_end(3).string(), [1].pad_start(2, 0)]`, nil, ARR{"  ab", "**ab", "ab ", ARR{0, 1}})
 	expectRun(t, `out = [d"2026-01-01".add_days(true).string(), d"2026-01-01".add_days(byte(1)).string(), time("2026-01-01T00:00:00Z").add_days(1).day()]`, nil, ARR{"2026-01-02", "2026-01-02", 2})
-	expectRun(t, `out = [(2d).pow(byte(2)).string(), (2d).pow(true).string(), (1.25d).round(true, "half_even").string()]`, nil, ARR{"4", "2", "1.2"})
+	expectRun(t, `out = [(2d).pow(byte(2)).string(), (2d).pow(true).string(), (1.25d).round(true, rounding.half_even).string()]`, nil, ARR{"4", "2", "1.2"})
 	expectRun(t, `out = [[1, 2, 3].slice(true), [1, 2, 3].slice(false, byte(2)), [1, 2, 3].splice(true, true), [[1, [2]]].flatten(byte(2)), range(0, 4).chunk(byte(2))]`, nil,
 		ARR{ARR{2, 3}, ARR{1, 2}, ARR{1, 3}, ARR{1, 2}, ARR{core.NewIntRangeValue(0, 2, 1), core.NewIntRangeValue(2, 4, 1)}})
 	expectRun(t, `out = ["abc".insert(true, 'x'), "abc".slice(byte(1))]`, nil, ARR{"axbc", "bc"})
@@ -5305,13 +5310,13 @@ func TestParameterRoles(t *testing.T) {
 	}
 
 	// decimal: an operand, money, a rate — decimal, int, byte, bool
-	expectRun(t, `out = [(10d).clamp(1, 5).string(), (0d).clamp(b'\x01', 5).string(), (1d).mul_round(2.50d, 2, "half_even").string(), (1d).copy_sign(-0.5d).string(), (0d).clamp(true, 5).string()]`, nil, ARR{"5", "1", "2.50", "-1", "1"})
+	expectRun(t, `out = [(10d).clamp(1, 5).string(), (0d).clamp(b'\x01', 5).string(), (1d).mul_round(2.50d, 2, rounding.half_even).string(), (1d).copy_sign(-0.5d).string(), (0d).clamp(true, 5).string()]`, nil, ARR{"5", "1", "2.50", "-1", "1"})
 	for _, c := range []struct{ src, want, hint string }{
 		{`(10d).clamp(1, 5.0)`, "invalid_argument_type: (clamp) argument hi expects type decimal, got float", ""},
 		{`(10d).clamp(1, "5")`, "invalid_argument_type: (clamp) argument hi expects type decimal, got string", "convert explicitly: decimal(s)"},
-		{`(1d).mul_round(u"2.50", 2, "half_even")`, "(mul_round) argument y expects type decimal, got runes", "convert explicitly: decimal(s)"},
+		{`(1d).mul_round(u"2.50", 2, rounding.half_even)`, "(mul_round) argument y expects type decimal, got runes", "convert explicitly: decimal(s)"},
 		{`(10d).clamp(1, "5x")`, "(clamp) argument hi expects type decimal, got string", ""},
-		{`(10d).div_round(b"2", 2, "up")`, "(div_round) argument y expects type decimal, got bytes", ""},
+		{`(10d).div_round(b"2", 2, rounding.up)`, "(div_round) argument y expects type decimal, got bytes", ""},
 	} {
 		expectErrorHint(t, c.src, nil, c.want, c.hint)
 	}
@@ -5655,7 +5660,7 @@ func TestParameterRoles(t *testing.T) {
 // TestFinDayCount pins fin.year_fraction (the exact day-count ratio), the conventions, the functions that take a
 // fraction, and xnpv/xirr. Expected values are fin128's own outputs for the same calls.
 func TestFinDayCount(t *testing.T) {
-	pre := `fin := import("fin"); h := "half_even"; aa := fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT"); `
+	pre := `fin := import("fin"); h := rounding.half_even;aa := fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT"); `
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
 	failsHint := func(src, want, hint string) { t.Helper(); expectErrorHint(t, pre+src, nil, want, hint) }
@@ -5771,7 +5776,7 @@ func TestFinDayCount(t *testing.T) {
 
 // TestFinTables pins the four rate/charge tables. Expected computed values are fin128's own outputs for the same calls.
 func TestFinTables(t *testing.T) {
-	pre := `fin := import("fin"); h := "half_even"; ` +
+	pre := `fin := import("fin"); h := rounding.half_even;` +
 		`tr := fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009"); ` +
 		`tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01; min=25, max=500"); ` +
 		`dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02"); ` +
@@ -5906,7 +5911,7 @@ out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.ra
 // TestFinRoot pins fin.root / fin.brackets: bisection over a script callback, with the callback's own error
 // surfacing (never fin128's), and a fatal error staying fatal.
 func TestFinRoot(t *testing.T) {
-	pre := `fin := import("fin"); h := "half_even"; `
+	pre := `fin := import("fin"); h := rounding.half_even;`
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
 
@@ -12625,6 +12630,10 @@ func TestTypedVariables(t *testing.T) {
 	expectError(t, `int x = 1; x ?= 2`, nil, "Compile Error: cannot use '?=' with 'x': it is declared int, so it always holds a value\n\tat test:1:12")
 	expectRun(t, `int ?x; x ?= 2; x ?= 3; out = x`, nil, 2)
 	expectStoreRefused(t, `int ?x = 1; x ?= "a"`, "(x) expects type int, got string", "1:13") // would certainly fail if it ran
+	// an enum source the slot can never hold is known when compiled too: an element, or a variable of the enum
+	expectStoreRefused(t, `int n = rounding.half_up`, "(n) expects type int, got rounding", "1:5")
+	expectStoreRefused(t, "type st = enum { a }\nst e = st.a\nint | string x = e", "(x) expects type int | string, got st", "3:14")
+	expectStoreRefused(t, "type st = enum { a }\nst e = st.a\nint x = 0\nx = e", "(x) expects type int, got st", "")
 	expectStoreRefused(t, `int ?x = 1; int y = "a"`, "(y) expects type int, got string", "1:17")
 	expectError(t, `int ?x; s := "a"; x ?= s`, nil, "invalid_type: (x) expects type int, got string")
 
@@ -12975,9 +12984,9 @@ func TestTypedFunctions(t *testing.T) {
 		expectRun(t, `out = [1, 2, 3].reduce(0, (int acc, int x) => acc + x)`, opts, 6)
 		expectRun(t, msg(`e := try(func() { return [1, "a"].keep_if(int x => x > 0) }); out = e.kind()`), opts, "invalid_argument_type")
 		// a fin callback: the decimal x is the argument
-		expectError(t, `fin := import("fin"); fin.root(func(string x) { return 1d }, 2, "half_even")`, opts,
+		expectError(t, `fin := import("fin"); fin.root(func(string x) { return 1d }, 2, rounding.half_even)`, opts,
 			"invalid_argument_type: (anonymous@test:1:32) argument x expects type string, got decimal")
-		expectRun(t, `fin := import("fin"); out = fin.root(func(decimal x) decimal { return x - 2 }, 2, "half_even").string()`, opts, "2.00")
+		expectRun(t, `fin := import("fin"); out = fin.root(func(decimal x) decimal { return x - 2 }, 2, rounding.half_even).string()`, opts, "2.00")
 
 		// deferred calls: the refusal is at the defer statement
 		expectError(t, "f := func(int x) { }\ng := func() {\n\tdefer f(\"a\")\n}\ng()", opts,
@@ -13830,7 +13839,26 @@ func TestEnums(t *testing.T) {
 		expectError(t, st+"g := func() { type status = enum { pending }; return status.pending }\nout = g() < status.pending", nil,
 			"invalid_binary_operator: status (declared at test:2:20) < status (declared at test:1:6)")
 		expectError(t, two+`f := func(status s) {}; f(color.red)`, nil, "(f) argument s expects type status, got color") // names differ: unqualified
-		refused(t, st+`status s = "pending"`, "(s) expects type status, got string", "", "")
+		// text naming an element: the hint writes the element, and following it compiles; other text has none
+		refused(t, st+`status s = "pending"`, "(s) expects type status, got string", "write the element status.pending", "")
+		expectRun(t, st+`status s = status.pending; out = string(s)`, nil, "pending")
+		refused(t, st+`status s = "lost"`, "(s) expects type status, got string", "", "")
+		// a source whose enum type is known and the slot never holds: refused when compiled, at every level
+		expectStoreRefused(t, two+`status s = color.red`, "(s) expects type status, got color", "3:8")
+		expectStoreRefused(t, two+`color c = color.red; status s = c`, "(s) expects type status, got color", "")
+		expectStoreRefused(t, two+`color ?c = color.red; status s = c`, "(s) expects type status, got color | undefined", "")
+		expectStoreRefused(t, st+`int n = status.pending`, "(n) expects type int, got status", "")
+		expectStoreRefused(t, st+`string s = status.pending`, "(s) expects type string, got status", "")
+		expectStoreRefused(t, st+`status s = status.pending; string t = s`, "(t) expects type string, got status", "")
+		expectStoreRefused(t, two+`f := func() status { return color.red }`, "(f) result expects type status, got color", "")
+		expectStoreRefused(t, st+"status x = status.pending\nf := func() { type status = enum { pending }; status y = x }",
+			"(y) expects type status (declared at (main):3:20), got status (declared at (main):1:6)", "")
+		// what the slot can hold stays a run-time question: a union with it, two soft sides, an untyped source
+		for _, opts := range levels {
+			expectRun(t, two+`status | color s = color.red; out = string(s)`, opts, "red")
+			expectRun(t, two+`color ?c; status ?s = c; out = s`, opts, core.Undefined)
+			expectRun(t, two+`any a = color.red; any b = a; out = string(b)`, opts, "red")
+		}
 	})
 
 	t.Run("dict_keys", func(t *testing.T) {
@@ -13916,6 +13944,179 @@ func TestEnums(t *testing.T) {
 		require.NoError(t, c2.Set("name", back))
 		require.NoError(t, c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 		require.Equal(t, core.True, c2.MustGet("out"))
+	})
+}
+
+// TestRegisteredEnums pins the enums declared in Go — Kavun's own `rounding`, an embedder's host_level
+// (core.RegisterEnum, kavun_custom_types_test.go) — as a script sees them: a name global like a builtin type's, in
+// every type position and every namespace form; a variable hides the namespace, never the type position; the
+// equality, order, text and key rules of every enum; and every rounding parameter of core and the builtin modules
+// takes an element only.
+func TestRegisteredEnums(t *testing.T) {
+	refused := expectCompileRefused
+	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
+
+	t.Run("namespace", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, `out = format([rounding.half_even, rounding("half_up"), rounding(u"down"), type_name(rounding.up)])`, opts,
+				`[rounding.half_even, rounding.half_up, rounding.down, "rounding"]`)
+			expectRun(t, `out = [len(rounding), "up" in rounding, "bank" in rounding, keys(rounding)]`, opts,
+				ARR{7, true, false, ARR{"ceiling", "floor", "down", "up", "half_down", "half_up", "half_even"}})
+			expectRun(t, `out = format(values(rounding))`, opts,
+				"[rounding.ceiling, rounding.floor, rounding.down, rounding.up, rounding.half_down, rounding.half_up, rounding.half_even]")
+			expectRun(t, `out = []; for name, e in rounding { out.push_in_place(name + "=" + string(e)) }; out = out[:2]`, opts, ARR{"ceiling=ceiling", "floor=floor"})
+			expectRun(t, `out = [rounding.down < rounding.up, rounding.half_even > rounding.ceiling, rounding.up == rounding.up]`, opts, ARR{true, true, true})
+			expectRun(t, `out = [f"{rounding.half_up}", f"{rounding.half_up:v}", rounding.up.string(), [rounding.up, rounding.down].join("/")]`, opts,
+				ARR{"half_up", "rounding.half_up", "up", "up/down"})
+			// a dict key is the element's name
+			expectRun(t, `d := dict(); d[rounding.up] = 1; out = [d["up"], keys(d), rounding.up in d]`, opts, ARR{1, ARR{"up"}, true})
+			// untyped: compared at run time, never equal to its name
+			expectRun(t, `m := rounding.up; out = [m == "up", m != "up", m == rounding.up]`, opts, ARR{false, true, true})
+			// the embedder's enum, the same mechanism
+			expectRun(t, `out = format([host_level.mid, len(host_level), host_level("high") > host_level.low, type_name(host_level.low)])`, opts,
+				`[host_level.mid, 3, true, "host_level"]`)
+		}
+		expectError(t, `out = rounding("bank")`, nil, `conversion: cannot convert string to rounding: no element named "bank"`)
+		expectError(t, `out = rounding(1)`, nil, "conversion: cannot convert int to rounding")
+		refused(t, `x := rounding`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "", "1:6")
+		refused(t, `f := func(x) { return x }; f(rounding)`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "", "")
+		refused(t, `x := rounding.half_evn`, "enum 'rounding' has no element 'half_evn'", "did you mean half_even?", "1:15")
+		refused(t, `x := rounding.up in rounding`, "'in' tests a name against enum 'rounding': an element is no name", "test its name: string(rounding.up) in rounding", "")
+		// the name is a type's: no alias or enum takes it
+		refused(t, `type rounding = int`, "'rounding' is a type name: a type alias takes a name of its own", "", "1:6")
+		refused(t, `type rounding = enum { a }`, "'rounding' is a type name: an enum takes a name of its own", "", "1:6")
+		// the binary value codec refuses it as every enum: its name travels, the conversion reads it back
+		c, err := kavun.NewScript([]byte(`out = rounding.half_up`), "out").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		e := c.MustGet("out")
+		_, err = e.EncodeBinary()
+		require.True(t, err != nil && strings.Contains(err.Error(), "does not support binary encoding"), "%v", err)
+		require.Equal(t, "encode its name, string(…), and convert it back with rounding(name)", testErrorHint(err))
+		// a host reads an element by its name, and the enum by identity
+		name, ok := core.EnumElementName(e)
+		require.True(t, ok && name == "half_up", name)
+		en, ok := core.EnumOf(e)
+		require.True(t, ok && en == core.Rounding && en.IsRegistered(), "%v", en)
+		require.Equal(t, "half_up", e.Interface())
+	})
+
+	t.Run("type_positions", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, `rounding r = rounding.half_up; out = (2.345d).round(2, r).format("v")`, opts, "2.35d")
+			expectRun(t, `rounding ?r; r ?= rounding.floor; out = (2.5d).round(0, r).format("v")`, opts, "2d")
+			expectRun(t, `f := func(rounding m) rounding { return m }; out = string(f(rounding.down))`, opts, "down")
+			expectRun(t, `f := func(rounding ...ms) { return len(ms) }; out = f(rounding.up, rounding.down)`, opts, 2)
+			expectRun(t, `type mode = rounding | string; mode m = "x"; m = rounding.up; out = string(m)`, opts, "up")
+			expectRun(t, `n := 0; for _, rounding r in rounding { n++ }; out = n`, opts, 7)
+			// the type test: exact, by identity
+			expectRun(t, `x := rounding.up; y := "up"; type st = enum { up }; z := st.up
+out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is rounding | string, x is st]`, opts,
+				ARR{true, false, false, true, true, false})
+			expectRun(t, `x := rounding.up; out = [host_level.low is host_level, x is host_level]`, opts, ARR{true, false})
+		}
+		// a typed slot holds its elements only: no text converts into it, no other enum's element
+		expectStoreRefused(t, `rounding r = host_level.low`, "(r) expects type rounding, got host_level", "1:10")
+		expectStoreRefused(t, `type st = enum { up }; rounding r = st.up`, "(r) expects type rounding, got st", "")
+		expectStoreRefused(t, `type st = enum { up }; st v = rounding.up`, "(v) expects type st, got rounding", "")
+		expectStoreRefused(t, `int n = rounding.up`, "(n) expects type int, got rounding", "")
+		expectStoreRefused(t, `string s = rounding.up`, "(s) expects type string, got rounding", "")
+		expectStoreRefused(t, `rounding r = rounding.up; int n = r`, "(n) expects type int, got rounding", "")
+		expectStoreRefused(t, `f := func(rounding m) int { return m }`, "(f) result expects type int, got rounding", "")
+		refused(t, `rounding r = "up"`, "(r) expects type rounding, got string", "write the element rounding.up", "")
+		expectError(t, `f := func(rounding m) { return m }; f("up")`, nil, "invalid_argument_type: (f) argument m expects type rounding, got string")
+		expectError(t, `type st = enum { up }; f := func(rounding m) { return m }; f(st.up)`, nil, "invalid_argument_type: (f) argument m expects type rounding, got st")
+		expectStoreRefused(t, `f := func() rounding { return "up" }`, "(f) result expects type rounding, got string", "")
+		expectError(t, `f := func(x) rounding { return x }; f("up")`, nil, "invalid_type: (f) result expects type rounding, got string")
+		// a test that is never true is a compile error, as for every type
+		refused(t, `x := rounding.up is host_level`, "'is' tests rounding for host_level: a value of rounding is never a value of host_level", "", "1:18")
+		refused(t, `x := 1 is rounding`, "'is' tests int for rounding: a value of int is never a value of rounding", "", "")
+	})
+
+	t.Run("equality", func(t *testing.T) {
+		never := func(op, a, b string) string {
+			return "'" + op + "' compares " + a + " with " + b + ": a value of one is never equal to a value of the other"
+		}
+		refused(t, `rounding r = rounding.up; out := r == "up"`, never("==", "rounding", "string"), "compare with the element: r == rounding.up", "")
+		refused(t, `out := rounding.half_up != "half_up"`, never("!=", "rounding", "string"), "compare with the element: rounding.half_up != rounding.half_up", "")
+		refused(t, `out := rounding.up == host_level.low`, never("==", "rounding", "host_level"), "", "")
+		refused(t, `f := func(rounding m) { return m == undefined }`, never("==", "rounding", "undefined"), "", "")
+		expectRun(t, `rounding r = rounding.up; out = r == rounding.up`, nil, true)
+	})
+
+	t.Run("shadowing", func(t *testing.T) {
+		for _, opts := range levels {
+			// a variable of the name hides the namespace in its scope; the type position is never hidden
+			expectRun(t, `rounding := 5; out = rounding + 1`, opts, 6)
+			expectRun(t, `rounding := {half_even: "mine"}; out = rounding.half_even`, opts, "mine")
+			expectRun(t, `f := func(rounding m) { rounding := 1; return [rounding, string(m)] }; out = f(rounding.up)`, opts, ARR{1, "up"})
+			expectRun(t, `f := func() { rounding := "x"; return rounding }; out = [f(), string(rounding.up)]`, opts, ARR{"x", "up"})
+			expectRun(t, `f := func(rounding) { return rounding * 2 }; out = f(3)`, opts, 6)
+		}
+		expectError(t, `rounding := 1; out = rounding.half_even`, nil, "invalid_selector")
+		// a host binding of the name hides it too
+		c, err := kavun.NewScript([]byte(`out = rounding + 1`), "rounding", "out").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Set("rounding", core.IntValue(1)))
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.Equal(t, core.IntValue(2), c.MustGet("out"))
+	})
+
+	t.Run("rounding_parameters", func(t *testing.T) {
+		// every rounding-mode parameter of core and the builtin modules is declared `rounding`, none `string`
+		_, self, _, ok := runtime.Caller(0)
+		require.True(t, ok)
+		ref, err := reference.ReadFile(filepath.Join(filepath.Dir(self), reference.FileName))
+		require.NoError(t, err)
+		set, err := reference.Merge(ref)
+		require.NoError(t, err)
+		modes := 0
+		for e := range set.Callables() {
+			for _, r := range e.Callable.Signature.Readings {
+				for _, p := range r.Params {
+					if p.Name == "mode" && strings.Contains(e.Callable.Signature.Template, "scale") || p.Type == "rounding" {
+						require.Equal(t, "rounding", p.Type, "%s.%s", e.Owner, e.Callable.Name)
+						modes++
+					}
+				}
+			}
+		}
+		require.True(t, modes >= 60, "only %d rounding parameters", modes)
+
+		// an element answers; its name as text is refused with the element as the hint, which works when followed;
+		// another enum's element and an unknown name are refused with no hint
+		const fin = `fin := import("fin"); `
+		for _, c := range []struct{ call, want string }{
+			{`(2.345d).round(2, %s).format("v")`, "2.35d"},
+			{`2.345.round(2, %s).format("v")`, "2.35"},
+			{`(10d).div_round(3, 2, %s).format("v")`, "3.33d"},
+			{`(10.00d).allocate_equal_residual(3, 2, -1, %s).format()`, "[3.33d, 3.33d, 3.34d]"},
+			{fin + `fin.payment(0.005d, 60, 25000, 0, "arrears", 2, %s).format("v")`, "-483.32d"},
+			{fin + `fin.year_fraction(31, 365).round(4, %s).format("v")`, "0.0849d"},
+			{fin + `fin.tiered_rates("0:0.01").charge(1000, "whole", 2, %s).format("v")`, "10.00d"},
+			{fin + `fin.dated_rates("2026-01-01:0.04").apply(100, d"2026-02-01", 2, %s).format("v")`, "4.00d"},
+		} {
+			call, head := strings.TrimPrefix(c.call, fin), ""
+			if call != c.call {
+				head = fin
+			}
+			name := call[:strings.IndexByte(call, '(')]
+			expectRun(t, head+`out = `+fmt.Sprintf(call, `rounding.half_up`), nil, c.want)
+			expectRun(t, head+`out = `+fmt.Sprintf(call, `rounding("half_up")`), nil, c.want)
+			for _, bad := range []string{`"half_up"`, `"bank"`, `host_level.low`, `u"half_up"`} {
+				src := head + `x := ` + fmt.Sprintf(call, bad)
+				_, err := kavun.NewScript([]byte(src)).Compile()
+				require.NoError(t, err, src)
+				expectError(t, src, nil, "argument mode expects type rounding, got ")
+				h := ""
+				if bad == `"half_up"` {
+					h = "pass an element of the enum rounding: rounding.half_up, or convert text: rounding(s)"
+				}
+				c2, _ := kavun.NewScript([]byte(src)).Compile()
+				err = c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+				require.Equal(t, h, testErrorHint(err), "%s (%s)", src, name)
+			}
+		}
 	})
 }
 
@@ -19902,16 +20103,16 @@ func TestRuneRosterParity(t *testing.T) {
 // and representation members have no float twin.
 func TestNumericMemberParity(t *testing.T) {
 	shared := map[string]string{ // member → a good argument list
-		"sqrt": "()", "pow": "(2)", "round": `(0, "half_up")`, "round_half_even": "(0)", "round_half_up": "(0)",
+		"sqrt": "()", "pow": "(2)", "round": `(0, rounding.half_up)`, "round_half_even": "(0)", "round_half_up": "(0)",
 		"round_half_down": "(0)", "round_up": "(0)", "round_down": "(0)", "round_ceiling": "(0)", "round_floor": "(0)",
-		"round_to_multiple": `(1, "half_up")`, "round_significant": `(1, "half_up")`, "copy_sign": "(-1)",
+		"round_to_multiple": `(1, rounding.half_up)`, "round_significant": `(1, rounding.half_up)`, "copy_sign": "(-1)",
 		"clamp": "(0, 1)", "negate": "()", "is_integer": "()", "quo_rem": "(1)", "abs": "()", "sign": "()",
 		"is_zero": "()", "is_positive": "()", "is_negative": "()", "is_nan": "()", "is_inf": "()",
 	}
 	bad := map[string][2]string{ // member → a bad argument list, the kind both raise
-		"pow": {`("x")`, "invalid_argument_type"}, "round": {`(0, "bankers")`, "invalid_value"},
-		"round_half_even": {`("x")`, "invalid_argument_type"}, "round_to_multiple": {`(-1, "half_up")`, "invalid_value"},
-		"round_significant": {`(0, "half_up")`, "invalid_value"}, "copy_sign": {`("x")`, "invalid_argument_type"},
+		"pow": {`("x")`, "invalid_argument_type"}, "round": {`(0, "half_even")`, "invalid_argument_type"},
+		"round_half_even": {`("x")`, "invalid_argument_type"}, "round_to_multiple": {`(-1, rounding.half_up)`, "invalid_value"},
+		"round_significant": {`(0, rounding.half_up)`, "invalid_value"}, "copy_sign": {`("x")`, "invalid_argument_type"},
 		"clamp": {"(3, 2)", "invalid_value"}, "quo_rem": {"(0)", "division_by_zero"}, "sqrt": {"(1)", "wrong_num_arguments"},
 	}
 	for name := range shared {
@@ -19948,12 +20149,12 @@ func TestNumericMemberParity(t *testing.T) {
 	}
 
 	// float rounds the digits it prints (its shortest decimal text), so it agrees with decimal on the written value
-	expectRun(t, `out = [2.675.round(2, "half_up"), (0.1 + 0.2).round(1, "half_even"), 1234.5.round(-2, "half_up")]`, nil, ARR{2.68, 0.3, 1200.0})
-	expectRun(t, `out = 2.675.round(2, "half_up") == 2.675d.round(2, "half_up").float()`, nil, true)
+	expectRun(t, `out = [2.675.round(2, rounding.half_up), (0.1 + 0.2).round(1, rounding.half_even), 1234.5.round(-2, rounding.half_up)]`, nil, ARR{2.68, 0.3, 1200.0})
+	expectRun(t, `out = 2.675.round(2, rounding.half_up) == 2.675d.round(2, rounding.half_up).float()`, nil, true)
 	// the engine rounds the text, so no magnitude is out of range; only a result past float's range raises
-	expectRun(t, `out = [1e-30.round(2, "half_up"), 1e300.round(2, "half_up") == 1e300, 1e-30.round_to_multiple(0.05, "up")]`, nil, ARR{0.0, true, 0.05})
-	expectError(t, `out = 1.7976931348623157e308.round(-308, "up")`, nil, "invalid_value: (round) the result is infinite")
-	expectError(t, `out = float("nan").round(2, "half_up")`, nil, "invalid_value: (round) cannot round NaN")
+	expectRun(t, `out = [1e-30.round(2, rounding.half_up), 1e300.round(2, rounding.half_up) == 1e300, 1e-30.round_to_multiple(0.05, rounding.up)]`, nil, ARR{0.0, true, 0.05})
+	expectError(t, `out = 1.7976931348623157e308.round(-308, rounding.up)`, nil, "invalid_value: (round) the result is infinite")
+	expectError(t, `out = float("nan").round(2, rounding.half_up)`, nil, "invalid_value: (round) cannot round NaN")
 	expectError(t, `out = (-1.0).sqrt()`, nil, "invalid_value: (sqrt) the result is not a number")
 	expectError(t, `out = float("-inf").abs()`, nil, "invalid_value: (abs) the result is infinite")
 	expectError(t, `out = float("nan").abs()`, nil, "invalid_value: (abs) the result is not a number")
@@ -19968,7 +20169,7 @@ func TestNumericMemberParity(t *testing.T) {
 // and round_to_multiple. Ties are generated on purpose (k/10^d values), not left to chance.
 func TestFloatRoundingMatchesDecimal(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
-	modes := []string{"ceiling", "floor", "down", "up", "half_down", "half_up", "half_even"}
+	modes := core.Rounding.Elements()
 	call := func(v core.Value, id member.ID, args ...core.Value) core.Value {
 		r, err := v.CallMember(nil, id, id.String(), args)
 		require.NoError(t, err, "%s.%s%v", v.String(), id.String(), args)
@@ -19978,7 +20179,6 @@ func TestFloatRoundingMatchesDecimal(t *testing.T) {
 		d := call(core.FloatValue(f), members.Decimal)
 		return call(call(d, id, args...), members.Float)
 	}
-	str := core.NewStringValue
 	compared := 0
 	for range 3000 {
 		var f float64
@@ -19996,21 +20196,21 @@ func TestFloatRoundingMatchesDecimal(t *testing.T) {
 		compared++
 		for _, mode := range modes {
 			n := core.IntValue(int64(rng.Intn(10) - 3))
-			want := viaDecimal(f, members.Round, n, str(mode))
-			got := call(core.FloatValue(f), members.Round, n, str(mode))
+			want := viaDecimal(f, members.Round, n, mode)
+			got := call(core.FloatValue(f), members.Round, n, mode)
 			require.True(t, got.Equal(want), "%v.round(%v, %q): float %s, decimal %s", f, n, mode, got.String(), want.String())
 
 			k := core.IntValue(int64(rng.Intn(6) + 1))
-			want = viaDecimal(f, members.RoundSignificant, k, str(mode))
-			got = call(core.FloatValue(f), members.RoundSignificant, k, str(mode))
+			want = viaDecimal(f, members.RoundSignificant, k, mode)
+			got = call(core.FloatValue(f), members.RoundSignificant, k, mode)
 			require.True(t, got.Equal(want), "%v.round_significant(%v, %q): float %s, decimal %s", f, k, mode, got.String(), want.String())
 
 			for _, m := range []string{"0.05", "0.25", "3", "10"} {
 				mf, _ := strconv.ParseFloat(m, 64)
 				md, err := kavun.ValueOf(dec128.FromString(m))
 				require.NoError(t, err)
-				want = viaDecimal(f, members.RoundToMultiple, md, str(mode))
-				got = call(core.FloatValue(f), members.RoundToMultiple, core.FloatValue(mf), str(mode))
+				want = viaDecimal(f, members.RoundToMultiple, md, mode)
+				got = call(core.FloatValue(f), members.RoundToMultiple, core.FloatValue(mf), mode)
 				require.True(t, got.Equal(want), "%v.round_to_multiple(%s, %q): float %s, decimal %s", f, m, mode, got.String(), want.String())
 			}
 		}
@@ -21056,7 +21256,7 @@ func TestEveryBuiltinMemberNameIsAnswered(t *testing.T) {
 // module function — on the call path and on the function value alike.
 func TestArgCountErrorNames(t *testing.T) {
 	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
-	expectError(t, `import("fin").year_fraction(1, 2).round()`, nil, "wrong_num_arguments: (fin.year_fraction.round) expected (int n, string mode), got ()")
+	expectError(t, `import("fin").year_fraction(1, 2).round()`, nil, "wrong_num_arguments: (fin.year_fraction.round) expected (int n, rounding mode), got ()")
 	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (int hi) | (int lo, int hi), got (int, int, int)")
 	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got ()")
 	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got (int, int)")
@@ -21337,13 +21537,16 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 	} {
 		expectError(t, `out = `+c.src, nil, c.want)
 	}
-	// text parameters: a rounding mode, an end-of-month rule, a zone, a layout, a template
-	expectRun(t, `out = format([1.25.round(1, u"half_up"), (1.25d).round(1, b"half_up"), d"2026-01-31".add_months(1, u"clamp"),
+	// text parameters: an end-of-month rule, a zone, a layout, a template; a rounding mode is an enum element, and no
+	// text converts into it
+	expectRun(t, `out = format([1.25.round(1, rounding.half_up), (1.25d).round(1, rounding.half_up), d"2026-01-31".add_months(1, u"clamp"),
 		t"2026-01-01T00:00:00Z".in_zone(u"UTC").zone_name(), d"2026-01-01".time_in(b"UTC"), time(b"2026-01-02", u"date"),
 		date(u"02/01/2026", "%d/%m/%Y"), format(u"{0}", [1])])`, nil,
 		`[1.3, 1.3d, date("2026-02-28"), "UTC", time("2026-01-01T00:00:00Z"), time("2026-01-02T00:00:00Z"), date("2026-01-02"), "1"]`)
-	expectError(t, `out = 1.25.round(1, 1.5)`, nil, "invalid_argument_type: (round) argument mode expects type string, got float")
-	expectError(t, `out = (1.25d).round(1, 'x')`, nil, `invalid_value: (round) unknown rounding mode "x"`)
+	expectError(t, `out = 1.25.round(1, 1.5)`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got float")
+	expectError(t, `out = (1.25d).round(1, 'x')`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got rune")
+	expectError(t, `out = 1.25.round(1, u"half_up")`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got runes")
+	expectError(t, `out = (1.25d).round(1, b"half_up")`, nil, "invalid_argument_type: (round) argument mode expects type rounding, got bytes")
 	expectError(t, `out = d"2026-01-31".add_years(1, 0)`, nil, "invalid_argument_type: (add_years) argument rule expects type string, got int")
 	expectError(t, `out = t"2026-01-01T00:00:00Z".date_in(0)`, nil, "invalid_argument_type: (date_in) argument zone expects type string, got int")
 	expectError(t, `out = time(1, "unix")`, nil, "invalid_argument_type: (time) argument text expects type string, got int")
@@ -21369,7 +21572,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 		{`copy(undefined)`, "invalid_argument_type: (copy) argument x expects a value, got undefined"},
 		{`freeze(undefined)`, "invalid_argument_type: (freeze) argument x expects a value, got undefined"},
 		{`format("{0:{1}}", [1, 2])`, "invalid_value: (format) argument args[1] expects type string, got int"},
-		{`(1d).allocate_residual([1, 2.5], 2, 0, "up")`, "invalid_value: (allocate_residual) argument ratios[1] expects type decimal, got float"},
+		{`(1d).allocate_residual([1, 2.5], 2, 0, rounding.up)`, "invalid_value: (allocate_residual) argument ratios[1] expects type decimal, got float"},
 	} {
 		expectError(t, `out = `+c.src, nil, c.want)
 	}
@@ -21843,16 +22046,16 @@ var multiFormRows = []struct{ key, src, want string }{
 	{"bytes.splice_in_place/4", `a := bytes("abcd"); a.splice_in_place(1, 2, bytes("X"), bytes("Y")); out = a`, `bytes([97, 88, 89, 100])`},
 
 	// fin: the solver forms take a bracket past the default hi (9), which the plain form cannot reach
-	{"fin.rate/7", `out = fin.rate(60, -483.32d, 25000, 0, "arrears", 10, "half_even")`, `0.0049999973d`},
-	{"fin.rate/8", `out = fin.rate(1, 0, 1, -20, "arrears", {hi: 50}, 10, "half_even")`, `19.0000000000d`},
-	{"fin.irr/3", `out = fin.irr([-1000, 300, 400, 500], 10, "half_even")`, `0.0889633947d`},
-	{"fin.irr/4", `out = fin.irr([-1, 20], {hi: 50}, 10, "half_even")`, `19.0000000000d`},
+	{"fin.rate/7", `out = fin.rate(60, -483.32d, 25000, 0, "arrears", 10, rounding.half_even)`, `0.0049999973d`},
+	{"fin.rate/8", `out = fin.rate(1, 0, 1, -20, "arrears", {hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
+	{"fin.irr/3", `out = fin.irr([-1000, 300, 400, 500], 10, rounding.half_even)`, `0.0889633947d`},
+	{"fin.irr/4", `out = fin.irr([-1, 20], {hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
 	{"fin.xirr/4", `out = fin.xirr([{date: d"2026-01-01", amount: -1000}, {date: d"2026-07-01", amount: 300},
-		{date: d"2027-01-01", amount: 800}], "ACT/365", 10, "half_even")`, `0.1172437628d`},
+		{date: d"2027-01-01", amount: 800}], "ACT/365", 10, rounding.half_even)`, `0.1172437628d`},
 	{"fin.xirr/5", `out = fin.xirr([{date: d"2026-01-01", amount: -1}, {date: d"2027-01-01", amount: 20}], "ACT/365",
-		{hi: 50}, 10, "half_even")`, `19.0000000000d`},
-	{"fin.root/3", `out = fin.root(x => x * x - 2, 10, "half_even")`, `1.4142135624d`},
-	{"fin.root/4", `out = fin.root(x => x - 20, {hi: 50}, 10, "half_even")`, `20.0000000000d`},
+		{hi: 50}, 10, rounding.half_even)`, `19.0000000000d`},
+	{"fin.root/3", `out = fin.root(x => x * x - 2, 10, rounding.half_even)`, `1.4142135624d`},
+	{"fin.root/4", `out = fin.root(x => x - 20, {hi: 50}, 10, rounding.half_even)`, `20.0000000000d`},
 	// year_fraction() | (n1, d1[, n2, d2])
 	{"fin.year_fraction/0", `out = fin.year_fraction()`, `fin.year_fraction(0, 1)`},
 	{"fin.year_fraction/2", `out = fin.year_fraction(31, 365)`, `fin.year_fraction(31, 365)`},
@@ -21863,8 +22066,8 @@ var multiFormRows = []struct{ key, src, want string }{
 	{"fin.tiered_charges/3", `out = fin.tiered_charges([{from: 0, rate: 0.01d, fixed: 2}], 0, 0)`, `fin.tiered_charges("0:0.01+2")`},
 	// dated_rates.apply(amount, on, scale, mode) | (amount, on, fallback, scale, mode): the fallback form answers
 	// before the first band, where the plain form raises
-	{"fin.dated_rates.apply/4", `out = fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02").apply(1000, d"2026-08-01", 2, "half_even")`, `20.00d`},
-	{"fin.dated_rates.apply/5", `out = fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02").apply(1000, d"2025-08-01", 0.05d, 2, "half_even")`, `50.00d`},
+	{"fin.dated_rates.apply/4", `out = fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02").apply(1000, d"2026-08-01", 2, rounding.half_even)`, `20.00d`},
+	{"fin.dated_rates.apply/5", `out = fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02").apply(1000, d"2025-08-01", 0.05d, 2, rounding.half_even)`, `50.00d`},
 	// rand.generator draws () | (hi) | (lo, hi): a seeded generator is deterministic: the floats are one draw
 	// scaled to each form's range, and the one-wide int ranges force the bound each form reads
 	{"rand.generator.draw_int/0", `out = rand.generator(1).draw_int()`, `5517983306122433665`},
@@ -22080,7 +22283,7 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 	}
 
 	// int, float, decimal, time and date
-	m["decimal.allocate_equal_residual"] = nativeProbeException{reason: "the index must be a share of the k shares and the mode a rounding mode, which the search does not combine", args: map[int]string{4: `[2, 2, 0, "half_up"]`}}
+	m["decimal.allocate_equal_residual"] = nativeProbeException{reason: "the index must be a share of the k shares and the mode a rounding mode, which the search does not combine", args: map[int]string{4: `[2, 2, 0, rounding.half_up]`}}
 	for _, l := range []string{"time.add_months", "time.add_years", "date.add_months", "date.add_years"} {
 		m[l] = nativeProbeException{reason: "the search can keep a count past the calendar's range before it finds the end-of-month rule", args: map[int]string{2: `[1, "clamp"]`}}
 	}
@@ -22117,17 +22320,17 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 		finSolver = "a solver record of known keys (`{lo: 0, hi: 2}`), which no probe record is"
 		flows     = `[{date: d"2026-01-01", amount: -100}, {date: d"2027-01-01", amount: 110}]`
 	)
-	m["fin.periods"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[0.01d, -100, 1000, 0, "arrears", 2, "half_even"]`}}
-	m["fin.rate"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[12, -100, 1000, 0, "arrears", 4, "half_even"]`, 8: `[12, -100, 1000, 0, "arrears", {lo: 0, hi: 1}, 4, "half_even"]`}}
-	m["fin.irr"] = nativeProbeException{reason: finFlows, args: map[int]string{3: `[[-100, 60, 60], 4, "half_even"]`, 4: `[[-100, 60, 60], {lo: 0, hi: 1}, 4, "half_even"]`}}
-	m["fin.mirr"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[[-100, 60, 60], 0.1d, 0.1d, 4, "half_even"]`}}
-	m["fin.xnpv"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[0.1d, ` + flows + `, "ACT/365", 4, "half_even"]`}}
-	m["fin.xirr"] = nativeProbeException{reason: finFlows, args: map[int]string{4: `[` + flows + `, "ACT/365", 4, "half_even"]`, 5: `[` + flows + `, "ACT/365", {lo: 0, hi: 1}, 4, "half_even"]`}}
+	m["fin.periods"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[0.01d, -100, 1000, 0, "arrears", 2, rounding.half_even]`}}
+	m["fin.rate"] = nativeProbeException{reason: finSolve, args: map[int]string{7: `[12, -100, 1000, 0, "arrears", 4, rounding.half_even]`, 8: `[12, -100, 1000, 0, "arrears", {lo: 0, hi: 1}, 4, rounding.half_even]`}}
+	m["fin.irr"] = nativeProbeException{reason: finFlows, args: map[int]string{3: `[[-100, 60, 60], 4, rounding.half_even]`, 4: `[[-100, 60, 60], {lo: 0, hi: 1}, 4, rounding.half_even]`}}
+	m["fin.mirr"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[[-100, 60, 60], 0.1d, 0.1d, 4, rounding.half_even]`}}
+	m["fin.xnpv"] = nativeProbeException{reason: finFlows, args: map[int]string{5: `[0.1d, ` + flows + `, "ACT/365", 4, rounding.half_even]`}}
+	m["fin.xirr"] = nativeProbeException{reason: finFlows, args: map[int]string{4: `[` + flows + `, "ACT/365", 4, rounding.half_even]`, 5: `[` + flows + `, "ACT/365", {lo: 0, hi: 1}, 4, rounding.half_even]`}}
 	m["fin.tiered_rates"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["0:0.005"]`}}
 	m["fin.dated_rates"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["2026-01-01:0.04"]`}}
 	m["fin.dated_charges"] = nativeProbeException{reason: finTable, args: map[int]string{1: `["2024-01-01:25.00"]`}}
 	m["fin.tiered_charges"] = nativeProbeException{reason: finTable + "; the bands an array of {from, rate, fixed} records", args: map[int]string{1: `["0:0.01+2"]`, 3: `[[{from: 0, rate: 0.01d, fixed: 2}], 0, 0]`}}
-	m["fin.root"] = nativeProbeException{reason: finSolver, args: map[int]string{4: `[func(x) { return x - 1 }, {lo: 0, hi: 2}, 4, "half_even"]`}}
+	m["fin.root"] = nativeProbeException{reason: finSolver, args: map[int]string{4: `[func(x) { return x - 1 }, {lo: 0, hi: 2}, 4, rounding.half_even]`}}
 	m["fin.brackets"] = nativeProbeException{reason: finSolver, args: map[int]string{2: `[func(x) { return x - 1 }, {lo: 0, hi: 2}]`}}
 	m["os.get_env"] = nativeProbeException{reason: "a variable the environment sets, which no probe text names", args: map[int]string{1: `["PATH"]`}}
 	return m
@@ -22519,7 +22722,7 @@ func probeEval(src string, names []string, vals []core.Value) (core.Value, error
 }
 
 // candidates answers the base candidates of a declared type: the probe values it holds as is, in order (`any`: the
-// int 1 first, then every probe value), then — for a type that holds a string — the vocabulary words
+// int 1 first, then every probe value; an enum: its elements — a rounding mode is one of rounding's), then — for a type that holds a string — the vocabulary words
 // (probeBaseVocabulary and the harvested ones).
 func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 	var out []core.Value
@@ -22529,6 +22732,10 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 	}
 	for _, m := range ts.Members {
 		text = text || m.Has(value.String)
+		if e := m.Enum(); e != nil {
+			out = append(out, e.Elements()...) // an enum's slot: its own elements, never another enum's
+			continue
+		}
 		for _, v := range p.values {
 			if m.Has(v.Type) {
 				out = append(out, v)
@@ -22546,7 +22753,6 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 // exception), never as type-probe cells: a cell asks about a type, and these are all strings. Each list comes from
 // the code's own table where one exists, so it cannot drift:
 //
-//   - the rounding modes — core's table, read from the refusal of an unknown mode by core.ScaleModeArgs, which lists it;
 //   - the day-count conventions — fin128's daycount.Names(), the table fin.ConventionArg reads;
 //   - the other "one of" vocabularies (fin's timing, frequency and banding rule, the end-of-month rule) are written
 //     inline in their readers; each is read here, before any native is probed, from the refusal of an unknown word by
@@ -22556,10 +22762,7 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 //   - layouts, texts and zone names are open grammars with no table: a date layout, a time layout, a date, a time and
 //     a number as text, and the zone "UTC", written here.
 func probeBaseVocabulary(t *testing.T) []core.Value {
-	_, _, err := core.ScaleModeArgs("probe", "n", []core.Value{core.IntValue(0), core.NewStringValue("?")}, 0)
-	modes := probeOneOf(err)
-	require.True(t, len(modes) >= 7, "the rounding modes are not listed by an unknown mode's refusal: %v", err)
-	words := append(modes, daycount.Names()...)
+	words := daycount.Names()
 	for _, src := range probeWordCalls {
 		_, err := probeEval(src, nil, nil)
 		w := probeOneOf(err)
@@ -22578,8 +22781,8 @@ func probeBaseVocabulary(t *testing.T) []core.Value {
 // vocabulary (probeBaseVocabulary): fin's frequency, timing and banding rule, and the end-of-month rule.
 var probeWordCalls = []string{
 	`import("fin").per_year("?")`,
-	`import("fin").annuity_factor_fv(0.01d, 1, "?", 2, "half_even")`,
-	`import("fin").tiered_rates("0:0.01").charge(1, "?", 2, "half_even")`,
+	`import("fin").annuity_factor_fv(0.01d, 1, "?", 2, rounding.half_even)`,
+	`import("fin").tiered_rates("0:0.01").charge(1, "?", 2, rounding.half_even)`,
 	`d"2026-01-31".add_months(1, "?")`,
 }
 
@@ -23350,7 +23553,29 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 			}
 		}
 	}
+	// the registered enums, both ways: every Kavun enum (not one a test registered) is a reference type listing its
+	// elements in declaration order, and every reference type with elements is a registered enum
+	for _, e := range core.RegisteredEnums() {
+		if testEnums[e.Name()] {
+			continue
+		}
+		typ, ok := set.Type(e.Name())
+		switch {
+		case !ok:
+			t.Errorf("enum %s: registered at runtime, not in the reference (no //kavun:enum directive?)", e.Name())
+		case !slices.Equal(typ.Elements, e.Names()):
+			t.Errorf("enum %s: elements %v at runtime, %v in the reference", e.Name(), e.Names(), typ.Elements)
+		}
+		checked++
+	}
 	for _, typ := range ref.Types {
+		if len(typ.Elements) > 0 {
+			refEntries++
+			if _, ok := core.LookupEnum(typ.Name); !ok {
+				t.Errorf("enum %s: in the reference, not registered at runtime", typ.Name)
+			}
+			continue
+		}
 		if typ.Name == refMatchModuleType {
 			if len(core.ModuleNames()) == 0 {
 				t.Errorf("type %s: in the reference, no module registered at runtime", typ.Name)
@@ -23395,6 +23620,9 @@ const refMatchModuleType = "module"
 
 // refMatchFunctionType is the reference type of every callable kind (refMatchFunctionKinds).
 const refMatchFunctionType = "function"
+
+// testEnums are the embedder enums the tests register (core.RegisterEnum): no reference declares them.
+var testEnums = map[string]bool{}
 
 // refMatchEnumType is the reference type of every script enum: one kind, one page, each enum's type_name its own.
 const refMatchEnumType = "enum"
@@ -23817,7 +24045,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableA/A51/int/floor`, `x := (5).floor()`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
 		{`tableA/A51/int/ceil property`, `x := (5).ceil`, errs.KindInvalidSelector, `an int is already whole: no rounding is needed`},
 		{`tableA/A51/int/trunc`, `x := (5).trunc()`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
-		{`tableA/A51/int/round`, `x := (5).round(0, "half_up")`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
+		{`tableA/A51/int/round`, `x := (5).round(0, rounding.half_up)`, errs.KindInvalidMethod, `an int is already whole: no rounding is needed`},
 		{`tableA/A50/error/message`, `x := error("e").message()`, errs.KindInvalidMethod, `use string() (the kind is kind())`},
 		{`tableA/A50/error/text`, `x := error("e").text()`, errs.KindInvalidMethod, `use string() (the kind is kind())`},
 		{`tableA/A52/regex/match`, `x := regex("a").match("ba")`, errs.KindInvalidMethod, `use has_match (a bool) or match_first (the match)`},
@@ -24443,7 +24671,7 @@ var situationalMistakes = []struct {
 	{"situational/float parameter, inf text has none", `x := (2.0).pow("inf")`, errs.KindInvalidArgumentType, ""},
 	{"situational/float parameter, a decimal has none", `x := (2.0).pow(1d)`, errs.KindInvalidArgumentType, ""},
 	{"situational/decimal parameter, text", `x := (1d).clamp(0, "0.5")`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
-	{"situational/decimal parameter, fin money as text", `x := import("fin").payment("0.005", 60, 25000, 0, "arrears", 2, "half_even")`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
+	{"situational/decimal parameter, fin money as text", `x := import("fin").payment("0.005", 60, 25000, 0, "arrears", 2, rounding.half_even)`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
 	{"situational/decimal parameter, a float has none", `x := (1d).clamp(0, 0.5)`, errs.KindInvalidArgumentType, ""},
 	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", "clamp")`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
 	{"situational/date parameter, epoch days", `x := import("fin").days_between(20454, d"2026-03-01", "ACT/360")`, errs.KindInvalidArgumentType, "convert explicitly: date(n)"},
@@ -24751,10 +24979,15 @@ var situationalMistakes = []struct {
 	// a module's miss: the default, the fallback, or the test asked first
 	{"situational/fin dated_rates before the first band", "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.at(d\"2025-12-31\")", errs.KindNotFound, "pass a fallback: dr.at(on, fallback)"},
 	{"situational/fin dated_charges before the first band", "fin := import(\"fin\")\ndc := fin.dated_charges(\"2026-01-01:25\")\nx := dc.at(d\"2025-12-31\")", errs.KindNotFound, "pass a fallback: dc.at(on, fallback)"},
-	{"situational/fin dated_rates apply before the first band", "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.apply(100, d\"2025-12-31\", 2, \"half_even\")", errs.KindInvalidValue, ""},
-	{"situational/fin.root, no root", "fin := import(\"fin\")\nf := x => x - 20\nx := fin.root(f, 10, \"half_even\")", errs.KindNotFound, "test first: fin.brackets(f)"},
-	{"situational/fin.root with a solver, no root", "fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := fin.root(f, solver, 10, \"half_even\")", errs.KindNotFound, "test first: fin.brackets(f, solver)"},
-	{"situational/fin.irr, no root", "fin := import(\"fin\")\nx := fin.irr([-100, -50, -25], 10, \"half_even\")", errs.KindNotFound, ""},
+	{"situational/fin dated_rates apply before the first band", "fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.apply(100, d\"2025-12-31\", 2, rounding.half_even)", errs.KindInvalidValue, ""},
+	// a rounding mode written as its name: the element, or the conversion of text read at run time
+	{"situational/rounding mode as text", `x := (1d).round(2, "half_even")`, errs.KindInvalidArgumentType, "pass an element of the enum rounding: rounding.half_even, or convert text: rounding(s)"},
+	{"situational/rounding mode as text, float", "x := 1.25.round(1, \"half_up\")", errs.KindInvalidArgumentType, "pass an element of the enum rounding: rounding.half_up, or convert text: rounding(s)"},
+	{"situational/rounding mode as text, fin", "fin := import(\"fin\")\nx := fin.year_fraction(1, 3).round(2, \"up\")", errs.KindInvalidArgumentType, "pass an element of the enum rounding: rounding.up, or convert text: rounding(s)"},
+	{"situational/rounding mode, an unknown name", `x := (1d).round(2, "bank")`, errs.KindInvalidArgumentType, ""},
+	{"situational/fin.root, no root", "fin := import(\"fin\")\nf := x => x - 20\nx := fin.root(f, 10, rounding.half_even)", errs.KindNotFound, "test first: fin.brackets(f)"},
+	{"situational/fin.root with a solver, no root", "fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := fin.root(f, solver, 10, rounding.half_even)", errs.KindNotFound, "test first: fin.brackets(f, solver)"},
+	{"situational/fin.irr, no root", "fin := import(\"fin\")\nx := fin.irr([-100, -50, -25], 10, rounding.half_even)", errs.KindNotFound, ""},
 	{"situational/os.get_env unset", `x := import("os").get_env("KAVUN_SURELY_UNSET_VARIABLE")`, errs.KindKeyNotFound, `pass a default: os.get_env("KAVUN_SURELY_UNSET_VARIABLE", default)`},
 	{"situational/os.get_env unset, a quote and a backslash in the key", `x := import("os").get_env("KAVUN_\"Q\\B")`, errs.KindKeyNotFound, `pass a default: os.get_env("KAVUN_\"Q\\B", default)`},
 	{"situational/exec.get_process, no such pid", `x := import("exec").get_process(1 << 30)`, errs.KindKeyNotFound, "pass a default: exec.get_process(1073741824, default)"},
@@ -25719,7 +25952,7 @@ func TestHintAdvice(t *testing.T) {
 		"B5":         `x := [(-1.5).abs(), (-2).abs()]`, // the math rows: a float AND an int (a float member: convert first)
 		"B5a":        `x := [(2.0).sqrt(), (2).float().sqrt()]`,
 		"B5b":        `x := [(2.0).pow(3.0), (2).float().pow(3)]`,
-		"B5c":        `n := 2; x := [(1.25).round(1, "half_up"), n]`, // an int is already whole: used as it is
+		"B5c":        `n := 2; x := [(1.25).round(1, rounding.half_up), n]`, // an int is already whole: used as it is
 		"B5d":        `x := [(2.0).ln(), (2.0).log2(), (2.0).log10(), (2).float().ln()]`,
 		"B5e":        `x := [(1.0).exp(), (1).float().exp()]`,
 		"B6":         `n := 2; x := [(1.5).round_floor(0), (1.5).round_ceiling(0), n]`, // an int is already whole: used as it is
@@ -25939,6 +26172,16 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`d := dict({a: 1}); x := d[?["a", "k"]]`, `x := [1, 2][?0..5]`, `a := [1, 2]; ks := [0, 5]; x := a[?ks]`,
 			`a := [1, 2]; ks := [0, 5]; x := a[1, ?ks]`, `m := import("math"); ks := ["pi", "zz"]; x := m[?ks]`,
 		},
+		"pass an element of the enum rounding: rounding.half_even, or convert text: rounding(s)": {
+			"x := (1d).round(2, rounding.half_even)", "s := \"half_even\"\nx := (1d).round(2, rounding(s))",
+		},
+		"pass an element of the enum rounding: rounding.half_up, or convert text: rounding(s)": {
+			"x := 1.25.round(1, rounding.half_up)", "s := \"half_up\"\nx := 1.25.round(1, rounding(s))",
+		},
+		"pass an element of the enum rounding: rounding.up, or convert text: rounding(s)": {
+			"fin := import(\"fin\")\nx := fin.year_fraction(1, 3).round(2, rounding.up)",
+			"fin := import(\"fin\")\ns := \"up\"\nx := fin.year_fraction(1, 3).round(2, rounding(s))",
+		},
 		"mark the list soft: x@(?ks)":   {`a := [1, 2]; ks := [0, 5]; x := a@(?ks)`},
 		"mark an optional name: ?age":   {`r := {name: "a"}; name, ?age := r`},
 		"mark an optional name: ?email": {`user := {name: "a"}; name, ?email := user`},
@@ -26000,7 +26243,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"convert explicitly: float(s)": {`x := import("math").cbrt(float("27")); require(x == 3.0, x)`},
 		"convert explicitly: decimal(s)": {
 			`x := (1d).clamp(0, decimal("0.5")); require(x == 0.5d, x)`,
-			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, "arrears", 2, "half_even"); require(x == -483.32d, x)`,
+			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, "arrears", 2, rounding.half_even); require(x == -483.32d, x)`,
 		},
 		"convert explicitly: date(s)": {
 			`x := d"2026-05-31".months_since(date("2026-01-31"), "clamp"); require(x == [4, 0], x)`,
@@ -26268,10 +26511,10 @@ func TestSituationalHintAdvice(t *testing.T) {
 		},
 		"pass a fallback: dr.at(on, fallback)": {"fin := import(\"fin\")\ndr := fin.dated_rates(\"2026-01-01:0.04\")\nx := dr.at(d\"2025-12-31\", 0.05d)\nrequire(x == 0.05d, x)"},
 		"pass a fallback: dc.at(on, fallback)": {"fin := import(\"fin\")\ndc := fin.dated_charges(\"2026-01-01:25\")\nx := dc.at(d\"2025-12-31\", 20)\nrequire(x == 20d, x)"},
-		"test first: fin.brackets(f)":          {"fin := import(\"fin\")\nf := x => x - 20\nx := if fin.brackets(f) then fin.root(f, 10, \"half_even\") else undefined\nrequire(x == undefined, x)"},
+		"test first: fin.brackets(f)":          {"fin := import(\"fin\")\nf := x => x - 20\nx := if fin.brackets(f) then fin.root(f, 10, rounding.half_even) else undefined\nrequire(x == undefined, x)"},
 		"test first: fin.brackets(f, solver)": {
-			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := if fin.brackets(f, solver) then fin.root(f, solver, 10, \"half_even\") else undefined\nrequire(x == undefined, x)",
-			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 50}\nx := if fin.brackets(f, solver) then fin.root(f, solver, 10, \"half_even\") else undefined\nrequire(x == 20d, x)",
+			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 5}\nx := if fin.brackets(f, solver) then fin.root(f, solver, 10, rounding.half_even) else undefined\nrequire(x == undefined, x)",
+			"fin := import(\"fin\")\nf := x => x - 20\nsolver := {hi: 50}\nx := if fin.brackets(f, solver) then fin.root(f, solver, 10, rounding.half_even) else undefined\nrequire(x == 20d, x)",
 		},
 		`pass a default: os.get_env("KAVUN_SURELY_UNSET_VARIABLE", default)`: {`x := import("os").get_env("KAVUN_SURELY_UNSET_VARIABLE", "")`},
 		`pass a default: os.get_env("KAVUN_\"Q\\B", default)`:                {`x := import("os").get_env("KAVUN_\"Q\\B", ""); require(x == "", x)`},

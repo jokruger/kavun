@@ -24,6 +24,8 @@ func init() {
 		modClamp,
 	)
 	m.Returns(members.Clamp, "int")
+	m.PureFn(members.Index, 4, "(level l)", modIndex)
+	m.Returns(members.Index, "int")
 	m.Const(gadget.MemberLabel, constLabel)
 	if err := m.Register(); err != nil {
 		panic(err)

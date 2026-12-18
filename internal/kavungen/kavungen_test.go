@@ -481,6 +481,42 @@ func TestStrictness(t *testing.T) {
 		{"two directives in one group", fixture("widget.go", "package core\n\n// W.\n//kavun:type widget\n//kavun:type gadget\n"),
 			"fx/widget.go:5: more than one //kavun: directive in one comment group"},
 
+		// an enum: a name, its elements, on a var without a value
+		{"enum without elements", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum level declares no element"},
+		{"enum element twice", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum level: element \"low\" is declared twice"},
+		{"enum element blank", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low _\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum level: \"_\" is no element name"},
+		{"enum element keyword", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low if\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum level: \"if\" is no element name"},
+		{"enum element not snake_case", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level Low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum level: \"Low\" is no element name"},
+		{"enum keyword name", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum if low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum if: \"if\" is a keyword: an enum takes a name of its own"},
+		{"enum named undefined", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum undefined low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum undefined: \"undefined\" is a keyword"},
+		{"enum named is", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum is low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum is: \"is\" is a keyword"},
+		{"enum named any", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum any a b\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum any: \"any\" is reserved: an enum takes a name of its own"},
+		{"enum named type", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum type a\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum type: \"type\" is"},
+		{"enum named like a builtin type", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum int a\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum int: \"int\" is a builtin type's name: an enum takes a name of its own"},
+		{"enum dotted name", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum fin.level low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: malformed directive: //kavun:enum fin.level: a dotted name is a module's enum"},
+		{"enum not on a var", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low\n"),
+			"fx/e.go:5: //kavun:enum level must be in the doc comment of the package-level var"},
+		{"enum var with a value", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low\nvar Level = mk()\n"),
+			"fx/e.go:5: //kavun:enum level is on a var with a value"},
+		{"enum on a const", fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum level low\nconst Level = 1\n"),
+			"fx/e.go:5: //kavun:enum level is on a Go const"},
+		{"enum named like a type", fixture("widget.go", "package core\n\n// W.\n//\n//kavun:type widget\n\n// E.\n//\n//kavun:enum widget low\nvar Widget *Enum\n"),
+			"type \"widget\" is declared twice"},
+		{"enum heading Elements", fixture("e.go", "package x\n\n// E.\n//\n// ## Elements\n//\n//kavun:enum level low\nvar Level *core.Enum\n"),
+			"fx/e.go:5: a `## Elements` heading in the //kavun:enum block"},
+
 		// removed kinds and keys; the result
 		{"section is not a kind", fixture("a.go", "package x\n\n//kavun:section Size\n"),
 			"fx/a.go:3: unknown directive kind \"section\""},
@@ -894,6 +930,37 @@ func TestLinkTargets(t *testing.T) {
 		_, errs := build(t, "// Text.\n// See [x]("+link+").\n//\n")
 		if err := errs.err(); err == nil || !strings.Contains(err.Error(), "fx/widget_members.go:8: link "+link+": "+msg) {
 			t.Errorf("%s: got %v, want %q", link, err, msg)
+		}
+	}
+}
+
+// TestEnumNameFree: the reference refuses an enum named like a builtin function or a module of the run, at the
+// enum's directive — a script's builtin or module name would hide it, and the registration refuses it at init.
+func TestEnumNameFree(t *testing.T) {
+	ctx := loadContext(t)
+	enum := func(name string) []sourceFile {
+		return fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum "+name+" a\nvar E *core.Enum\n")
+	}
+	for name, want := range map[string]string{
+		"len":  "fx/e.go:5: //kavun:enum len: the name is a builtin function's, which would hide the enum: an enum takes a name of its own",
+		"path": "fx/e.go:5: //kavun:enum path: the name is a module's: an enum takes a name of its own",
+		"lvl":  "",
+	} {
+		var models []*packageModel
+		for _, pkg := range [][]sourceFile{
+			fixture("b.go", builtinsHead+"// S.\n//\n//kavun:builtin len slot=0 pure func(any x) int\nfunc bLen"+nativeFunc),
+			fixture("p.go", moduleHead+joinFn),
+			enum(name),
+		} {
+			_, m, errs := generateSources(ctx, "fx", pkg)
+			if len(errs) > 0 {
+				t.Fatal(errs.err())
+			}
+			models = append(models, m)
+		}
+		_, errs := buildReference(models, "example.com/fixture", "0.0", "", false, nil)
+		if err := errs.err(); want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("enum %s: got %v, want %q", name, err, want)
 		}
 	}
 }
@@ -1609,6 +1676,9 @@ func TestReferenceMatchesSource(t *testing.T) {
 			if len(typ.Members) != len(tm.members) {
 				t.Errorf("type %s: %d members, %d directives", typ.Name, len(typ.Members), len(tm.members))
 			}
+			if !slices.Equal(typ.Elements, tm.decl.Elements) || tm.isEnum() != (len(typ.Elements) > 0) {
+				t.Errorf("type %s: elements %v, the directive declares %v", typ.Name, typ.Elements, tm.decl.Elements)
+			}
 			for _, d := range tm.members {
 				c, ok := typ.Member(d.Name)
 				callable(typ.Name+"."+d.Name, o, d, c, ok)
@@ -1754,8 +1824,11 @@ func TestEmbedder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ref.Origin != "example.com/kavunembed" || len(ref.Types) != 1 || len(ref.Modules) != 1 || len(ref.Modules[0].Constants) != 1 {
+	if ref.Origin != "example.com/kavunembed" || len(ref.Types) != 2 || len(ref.Modules) != 1 || len(ref.Modules[0].Constants) != 1 {
 		t.Fatalf("unexpected reference: %+v", ref)
+	}
+	if lv := ref.Types[1]; lv.Name != "level" || !slices.Equal(lv.Elements, []string{"low", "high"}) || len(lv.Members) != 0 {
+		t.Fatalf("the embedder's enum: %+v", lv)
 	}
 
 	kavunRef := filepath.Join(repoRoot(t), reference.FileName)
@@ -1771,6 +1844,7 @@ func TestEmbedder(t *testing.T) {
 	}
 	for page, want := range map[string]string{
 		"types/gadget.md":    "[`string`](" + kavun.Docs + "/reference/types/string.md)",
+		"types/level.md":     "- <a id=\"high\"></a>`level.high`",
 		"modules/mymod.md":   "[gadget](../types/gadget.md)",
 		"function_matrix.md": "(" + kavun.Docs + "/types.md#member-functions-are-values)",
 	} {

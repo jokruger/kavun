@@ -17,7 +17,7 @@ fin.year_fraction_between(d"2026-02-01", d"2026-03-01", "30E/360")        // => 
 fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT")        // => fin.year_fraction(184, 365, 182, 366) — split at the year end
 fin.year_fraction(31, 365)                 // stated directly: 31 counted days over a 365-day year
 fin.year_fraction()                        // => fin.year_fraction(0, 1) — the default; falsy
-fin.accrue_simple(10000, 0.05d, f, 2, "half_even")   // => 42.47d — interest for January
+fin.accrue_simple(10000, 0.05d, f, 2, rounding.half_even)   // => 42.47d — interest for January
 ```
 
 `fin.year_fraction(n1, d1[, n2, d2])` takes `int`s: numerators within `int32`, any sign; denominators **1…65535**
@@ -44,7 +44,7 @@ an array back, which `fin.year_fraction(v...)` rebuilds.
 - [`is_positive() bool`](#is_positive)
 - [`is_true() bool`](#is_true)
 - [`is_zero() bool`](#is_zero)
-- [`round(int n, string mode) decimal`](#round)
+- [`round(int n, rounding mode) decimal`](#round)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`string([string ?default]) string ?value`](#string)
 - [`terms() array`](#terms)
@@ -96,7 +96,7 @@ Report truthiness: `0/1` is falsy, every other fraction truthy.
 Report whether the fraction is zero.
 
 <a id="round"></a>
-### `round(int n, string mode) decimal`
+### `round(int n, rounding mode) decimal`
 
 Answer the decimal reading rounded to `n` fractional places — the only bridge to `decimal`.
 

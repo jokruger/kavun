@@ -10,7 +10,7 @@ nothing defaults.
 
 ```go
 fin := import("fin")
-fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // => -483.32d — a 60-month loan at 0.5% a month
+fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)   // => -483.32d — a 60-month loan at 0.5% a month
 ```
 
 **The argument contract**, shared by every function:
@@ -31,10 +31,10 @@ fin.days_between(date("2026-01-01"), d"2026-03-01", "ACT/360")   // => 59
 fin.days_between(date(20454), d"2026-03-01", "ACT/360")          // => 59 — epoch days, converted
 fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // Error: invalid_argument_type
 fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", "ACT/360")  // Error: invalid_argument_type
-fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, "half_even") // => -483.32d
-fin.payment("0.005", 60, 25000, 0, "arrears", 2, "half_even")     // Error: invalid_argument_type
-fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, "half_even")    // Error: invalid_argument_type
-fin.payment(0.005, 60, 25000, 0, "arrears", 2, "half_even")       // Error: invalid_argument_type
+fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, rounding.half_even) // => -483.32d
+fin.payment("0.005", 60, 25000, 0, "arrears", 2, rounding.half_even)     // Error: invalid_argument_type
+fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, rounding.half_even)    // Error: invalid_argument_type
+fin.payment(0.005, 60, 25000, 0, "arrears", 2, rounding.half_even)       // Error: invalid_argument_type
 ```
 
 Data read from text — a JSON document, a CSV row — carries its dates and amounts as text: convert each field once,
@@ -48,8 +48,8 @@ dr.at(d"2026-08-01")                                             // => 0.02d
 ```
 
 - Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read
-them: scale 0…19, mode one of `ceiling`, `floor`, `down`, `up`, `half_down`, `half_up`, `half_even`. There is no
-default scale or mode.
+them: scale 0…19, mode an element of [`rounding`](../types/rounding.md) (`rounding.half_even`, …; its name as
+a string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.
 - Enum arguments are **exact canonical names** (case-sensitive): `timing` is `"arrears"` (payments at period end)
 or `"advance"` (at period start); `frequency` is `"annual"`, `"semiannual"`, `"quarterly"`, `"monthly"`,
 `"weekly"` or `"daily"`. An unknown name raises and lists the accepted ones.
@@ -120,8 +120,8 @@ fin := import("fin")
 flows := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750},
           {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250},
           {date: d"2028-01-01", amount: 2750}]
-fin.xnpv(0.09d, flows, "ACT/365F", 2, "half_even")   // => 1706.87d
-fin.xirr(flows, "ACT/365F", 10, "half_even")         // => 0.2449124168d
+fin.xnpv(0.09d, flows, "ACT/365F", 2, rounding.half_even)   // => 1706.87d
+fin.xirr(flows, "ACT/365F", 10, rounding.half_even)         // => 0.2449124168d
 ```
 
 Each flow is a record or dict with exactly `date` (a date parameter: a `date` only) and `amount` (a decimal
@@ -144,11 +144,11 @@ fin := import("fin")
 flows := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750},
           {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250},
           {date: d"2028-01-01", amount: 2750}]
-fin.root(x => x * x - 2, 10, "half_even")                     // => 1.4142135624d
-fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, "half_even"), 10, "half_even")   // xirr, spelled out
+fin.root(x => x * x - 2, 10, rounding.half_even)                     // => 1.4142135624d
+fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, rounding.half_even), 10, rounding.half_even)   // xirr, spelled out
 fin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9
-fin.root(x => x - 20, 10, "half_even")                        // Error: not_found
-fin.root(x => x - 20, {hi: 50}, 10, "half_even")              // => 20.0000000000d
+fin.root(x => x - 20, 10, rounding.half_even)                        // Error: not_found
+fin.root(x => x - 20, {hi: 50}, 10, rounding.half_even)              // => 20.0000000000d
 ```
 
 The callback contract:
@@ -200,93 +200,93 @@ string back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, 
 
 ## Functions
 
-- [`accrue_compound(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, string mode) decimal`](#accrue_compound)
-- [`accrue_simple(decimal principal, decimal rate, fin.year_fraction f, int scale, string mode) decimal`](#accrue_simple)
-- [`annuity_factor_fv(decimal rate, int n, string timing, int scale, string mode) decimal`](#annuity_factor_fv)
-- [`annuity_factor_pv(decimal rate, int n, string timing, int scale, string mode) decimal`](#annuity_factor_pv)
-- [`apply_rate(decimal amount, decimal rate, int scale, string mode) decimal`](#apply_rate)
-- [`balance(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`](#balance)
+- [`accrue_compound(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, rounding mode) decimal`](#accrue_compound)
+- [`accrue_simple(decimal principal, decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`](#accrue_simple)
+- [`annuity_factor_fv(decimal rate, int n, string timing, int scale, rounding mode) decimal`](#annuity_factor_fv)
+- [`annuity_factor_pv(decimal rate, int n, string timing, int scale, rounding mode) decimal`](#annuity_factor_pv)
+- [`apply_rate(decimal amount, decimal rate, int scale, rounding mode) decimal`](#apply_rate)
+- [`balance(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`](#balance)
 - [`brackets(function f[, record | dict solver]) bool`](#brackets)
-- [`charge_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`](#charge_part)
-- [`compound_factor(decimal rate, int n, int scale, string mode) decimal`](#compound_factor)
-- [`compound_factor_for(decimal rate, fin.year_fraction f, int scale, string mode) decimal`](#compound_factor_for)
+- [`charge_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`](#charge_part)
+- [`compound_factor(decimal rate, int n, int scale, rounding mode) decimal`](#compound_factor)
+- [`compound_factor_for(decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`](#compound_factor_for)
 - [`conventions() array`](#conventions)
 - [`dated_charges([string | array table]) fin.dated_charges`](#dated_charges)
 - [`dated_rates([string | array table]) fin.dated_rates`](#dated_rates)
 - [`days_between(date start, date end, string convention) int`](#days_between)
 - [`days_between_final(date start, date end, string convention) int`](#days_between_final)
 - [`days_in_year(date on, string convention) int`](#days_in_year)
-- [`declining_balance(decimal book, decimal salvage, decimal rate, int scale, string mode) decimal`](#declining_balance)
-- [`declining_rate_from_factor(decimal factor, int life, int scale, string mode) decimal`](#declining_rate_from_factor)
-- [`declining_rate_from_salvage(decimal cost, decimal salvage, int life, int scale, string mode) decimal`](#declining_rate_from_salvage)
+- [`declining_balance(decimal book, decimal salvage, decimal rate, int scale, rounding mode) decimal`](#declining_balance)
+- [`declining_rate_from_factor(decimal factor, int life, int scale, rounding mode) decimal`](#declining_rate_from_factor)
+- [`declining_rate_from_salvage(decimal cost, decimal salvage, int life, int scale, rounding mode) decimal`](#declining_rate_from_salvage)
 - [`default_solver() record`](#default_solver)
-- [`discount_factor(decimal rate, int n, int scale, string mode) decimal`](#discount_factor)
-- [`discount_factor_for(decimal rate, fin.year_fraction f, int scale, string mode) decimal`](#discount_factor_for)
-- [`discount_price(decimal redemption, decimal rate, fin.year_fraction f, int scale, string mode) decimal`](#discount_price)
-- [`discount_rate(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode) decimal`](#discount_rate)
-- [`discount_yield(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode) decimal`](#discount_yield)
-- [`effective_to_nominal(decimal effective, int m, int scale, string mode) decimal`](#effective_to_nominal)
+- [`discount_factor(decimal rate, int n, int scale, rounding mode) decimal`](#discount_factor)
+- [`discount_factor_for(decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`](#discount_factor_for)
+- [`discount_price(decimal redemption, decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`](#discount_price)
+- [`discount_rate(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode) decimal`](#discount_rate)
+- [`discount_yield(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode) decimal`](#discount_yield)
+- [`effective_to_nominal(decimal effective, int m, int scale, rounding mode) decimal`](#effective_to_nominal)
 - [`exact_product(decimal a, decimal b) decimal`](#exact_product)
 - [`from_basis_points(decimal v) decimal`](#from_basis_points)
 - [`from_percent(decimal v) decimal`](#from_percent)
-- [`future_value(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, string mode) decimal`](#future_value)
-- [`irr(array cf, int scale, string mode) decimal` / `irr(array cf, record | dict solver, int scale, string mode) decimal`](#irr)
-- [`mirr(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode) decimal`](#mirr)
-- [`mul_div_round(decimal a, decimal b, int num, int den, int scale, string mode) decimal`](#mul_div_round)
-- [`nominal_to_effective(decimal nominal, int m, int scale, string mode) decimal`](#nominal_to_effective)
-- [`npv(decimal rate, array cf, int scale, string mode) decimal`](#npv)
-- [`payment(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`](#payment)
+- [`future_value(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, rounding mode) decimal`](#future_value)
+- [`irr(array cf, int scale, rounding mode) decimal` / `irr(array cf, record | dict solver, int scale, rounding mode) decimal`](#irr)
+- [`mirr(array cf, decimal finance_rate, decimal reinvest_rate, int scale, rounding mode) decimal`](#mirr)
+- [`mul_div_round(decimal a, decimal b, int num, int den, int scale, rounding mode) decimal`](#mul_div_round)
+- [`nominal_to_effective(decimal nominal, int m, int scale, rounding mode) decimal`](#nominal_to_effective)
+- [`npv(decimal rate, array cf, int scale, rounding mode) decimal`](#npv)
+- [`payment(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`](#payment)
 - [`per_year(string frequency) int`](#per_year)
-- [`periods(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) int whole, decimal remainder`](#periods)
-- [`present_value(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, string mode) decimal`](#present_value)
-- [`principal_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`](#principal_part)
-- [`rate(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) decimal` / `rate(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode) decimal`](#rate)
-- [`root(function f, int scale, string mode) decimal` / `root(function f, record | dict solver, int scale, string mode) decimal`](#root)
-- [`straight_line(decimal cost, decimal salvage, int life, int scale, string mode) decimal`](#straight_line)
-- [`sum_of_digits(decimal cost, decimal salvage, int life, int period, int scale, string mode) decimal`](#sum_of_digits)
+- [`periods(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) int whole, decimal remainder`](#periods)
+- [`present_value(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode) decimal`](#present_value)
+- [`principal_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`](#principal_part)
+- [`rate(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal` / `rate(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, rounding mode) decimal`](#rate)
+- [`root(function f, int scale, rounding mode) decimal` / `root(function f, record | dict solver, int scale, rounding mode) decimal`](#root)
+- [`straight_line(decimal cost, decimal salvage, int life, int scale, rounding mode) decimal`](#straight_line)
+- [`sum_of_digits(decimal cost, decimal salvage, int life, int period, int scale, rounding mode) decimal`](#sum_of_digits)
 - [`tiered_charges() fin.tiered_charges` / `tiered_charges(string table) fin.tiered_charges` / `tiered_charges(array bands, decimal min, decimal max) fin.tiered_charges`](#tiered_charges)
 - [`tiered_rates([string | array table]) fin.tiered_rates`](#tiered_rates)
 - [`to_basis_points(decimal v) decimal`](#to_basis_points)
 - [`to_percent(decimal v) decimal`](#to_percent)
-- [`xirr(array flows, string convention, int scale, string mode) decimal` / `xirr(array flows, string convention, record | dict solver, int scale, string mode) decimal`](#xirr)
-- [`xnpv(decimal rate, array flows, string convention, int scale, string mode) decimal`](#xnpv)
+- [`xirr(array flows, string convention, int scale, rounding mode) decimal` / `xirr(array flows, string convention, record | dict solver, int scale, rounding mode) decimal`](#xirr)
+- [`xnpv(decimal rate, array flows, string convention, int scale, rounding mode) decimal`](#xnpv)
 - [`year_fraction() fin.year_fraction` / `year_fraction(int n1, int d1[, int n2, int d2]) fin.year_fraction`](#year_fraction)
 - [`year_fraction_between(date start, date end, string convention) fin.year_fraction`](#year_fraction_between)
 - [`year_fraction_between_final(date start, date end, string convention) fin.year_fraction`](#year_fraction_between_final)
 
 <a id="accrue_compound"></a>
-### `accrue_compound(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, string mode) decimal`
+### `accrue_compound(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, rounding mode) decimal`
 
 Answer the compound interest on `principal` over a year fraction `f`, compounding `per_year` times a year.
 
 <a id="accrue_simple"></a>
-### `accrue_simple(decimal principal, decimal rate, fin.year_fraction f, int scale, string mode) decimal`
+### `accrue_simple(decimal principal, decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`
 
 Answer the simple interest on `principal` over a year fraction `f`.
 
 <a id="annuity_factor_fv"></a>
-### `annuity_factor_fv(decimal rate, int n, string timing, int scale, string mode) decimal`
+### `annuity_factor_fv(decimal rate, int n, string timing, int scale, rounding mode) decimal`
 
 Answer the future-value annuity factor.
 
 <a id="annuity_factor_pv"></a>
-### `annuity_factor_pv(decimal rate, int n, string timing, int scale, string mode) decimal`
+### `annuity_factor_pv(decimal rate, int n, string timing, int scale, rounding mode) decimal`
 
 Answer the present-value annuity factor.
 
 <a id="apply_rate"></a>
-### `apply_rate(decimal amount, decimal rate, int scale, string mode) decimal`
+### `apply_rate(decimal amount, decimal rate, int scale, rounding mode) decimal`
 
 Answer `amount` × `rate`, rounded once.
 
 <a id="balance"></a>
-### `balance(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`
+### `balance(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`
 
 Answer the balance owed after `period` (1…`n`).
 
 ```go
 fin := import("fin")
-fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, "half_even")         // => 20579.92d — owed after a year
+fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, rounding.half_even)         // => 20579.92d — owed after a year
 ```
 
 <a id="brackets"></a>
@@ -298,17 +298,17 @@ Report whether `f` changes sign across the solver bracket; see [The solver](#the
 as `f` (callable-dependent).
 
 <a id="charge_part"></a>
-### `charge_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`
+### `charge_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`
 
 Answer the interest part of the payment of `period` (`IPMT`); see [`balance`](#balance).
 
 <a id="compound_factor"></a>
-### `compound_factor(decimal rate, int n, int scale, string mode) decimal`
+### `compound_factor(decimal rate, int n, int scale, rounding mode) decimal`
 
 Answer the compound factor (1 + `rate`) ^ `n`.
 
 <a id="compound_factor_for"></a>
-### `compound_factor_for(decimal rate, fin.year_fraction f, int scale, string mode) decimal`
+### `compound_factor_for(decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`
 
 Answer the compound factor over a year fraction `f`.
 
@@ -343,17 +343,17 @@ Answer the convention's day count to `end` as the contract's termination date; s
 Answer the year length the `convention` uses on the date `on`.
 
 <a id="declining_balance"></a>
-### `declining_balance(decimal book, decimal salvage, decimal rate, int scale, string mode) decimal`
+### `declining_balance(decimal book, decimal salvage, decimal rate, int scale, rounding mode) decimal`
 
 Answer one period's declining-balance depreciation of `book`.
 
 <a id="declining_rate_from_factor"></a>
-### `declining_rate_from_factor(decimal factor, int life, int scale, string mode) decimal`
+### `declining_rate_from_factor(decimal factor, int life, int scale, rounding mode) decimal`
 
 Answer the declining-balance rate for a `factor` over `life`.
 
 <a id="declining_rate_from_salvage"></a>
-### `declining_rate_from_salvage(decimal cost, decimal salvage, int life, int scale, string mode) decimal`
+### `declining_rate_from_salvage(decimal cost, decimal salvage, int life, int scale, rounding mode) decimal`
 
 Answer the declining-balance rate that reaches `salvage` from `cost` over `life`.
 
@@ -363,32 +363,32 @@ Answer the declining-balance rate that reaches `salvage` from `cost` over `life`
 Answer the frozen default solver spec `{lo, hi, tolerance, max_iter}`.
 
 <a id="discount_factor"></a>
-### `discount_factor(decimal rate, int n, int scale, string mode) decimal`
+### `discount_factor(decimal rate, int n, int scale, rounding mode) decimal`
 
 Answer the discount factor 1 ÷ (1 + `rate`) ^ `n`.
 
 <a id="discount_factor_for"></a>
-### `discount_factor_for(decimal rate, fin.year_fraction f, int scale, string mode) decimal`
+### `discount_factor_for(decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`
 
 Answer the discount factor over a year fraction `f`.
 
 <a id="discount_price"></a>
-### `discount_price(decimal redemption, decimal rate, fin.year_fraction f, int scale, string mode) decimal`
+### `discount_price(decimal redemption, decimal rate, fin.year_fraction f, int scale, rounding mode) decimal`
 
 Answer the price of a discount instrument.
 
 <a id="discount_rate"></a>
-### `discount_rate(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode) decimal`
+### `discount_rate(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode) decimal`
 
 Answer the discount rate of a discount instrument.
 
 <a id="discount_yield"></a>
-### `discount_yield(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode) decimal`
+### `discount_yield(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode) decimal`
 
 Answer the yield of a discount instrument.
 
 <a id="effective_to_nominal"></a>
-### `effective_to_nominal(decimal effective, int m, int scale, string mode) decimal`
+### `effective_to_nominal(decimal effective, int m, int scale, rounding mode) decimal`
 
 Convert an effective annual rate to the nominal annual rate compounded `m` times a year.
 
@@ -408,42 +408,42 @@ Answer `v` ÷ 10000, exactly.
 Answer `v` ÷ 100, exactly.
 
 <a id="future_value"></a>
-### `future_value(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, string mode) decimal`
+### `future_value(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, rounding mode) decimal`
 
 Answer the future value of a payment stream (`FV`).
 
 <a id="irr"></a>
-### `irr(array cf, int scale, string mode) decimal` / `irr(array cf, record | dict solver, int scale, string mode) decimal`
+### `irr(array cf, int scale, rounding mode) decimal` / `irr(array cf, record | dict solver, int scale, rounding mode) decimal`
 
 Solve for the internal rate of return of the cashflows `cf`.
 
 ```go
 fin := import("fin")
-fin.irr([-1000, 300, 400, 500], 10, "half_even")                         // => 0.0889633947d
+fin.irr([-1000, 300, 400, 500], 10, rounding.half_even)                         // => 0.0889633947d
 ```
 
 <a id="mirr"></a>
-### `mirr(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode) decimal`
+### `mirr(array cf, decimal finance_rate, decimal reinvest_rate, int scale, rounding mode) decimal`
 
 Answer the modified internal rate of return of the cashflows `cf`.
 
 <a id="mul_div_round"></a>
-### `mul_div_round(decimal a, decimal b, int num, int den, int scale, string mode) decimal`
+### `mul_div_round(decimal a, decimal b, int num, int den, int scale, rounding mode) decimal`
 
 Answer `a` × `b` × `num` ÷ `den`, rounded once.
 
 <a id="nominal_to_effective"></a>
-### `nominal_to_effective(decimal nominal, int m, int scale, string mode) decimal`
+### `nominal_to_effective(decimal nominal, int m, int scale, rounding mode) decimal`
 
 Convert a nominal annual rate compounded `m` times a year to the effective annual rate.
 
 ```go
 fin := import("fin")
-fin.nominal_to_effective(0.12d, 12, 10, "half_even")                     // => 0.1268250301d
+fin.nominal_to_effective(0.12d, 12, 10, rounding.half_even)                     // => 0.1268250301d
 ```
 
 <a id="npv"></a>
-### `npv(decimal rate, array cf, int scale, string mode) decimal`
+### `npv(decimal rate, array cf, int scale, rounding mode) decimal`
 
 Answer the net present value of the cashflows `cf`, `cf[0]` at t = 0 and not discounted.
 
@@ -451,11 +451,11 @@ Answer the net present value of the cashflows `cf`, `cf[0]` at t = 0 and not dis
 
 ```go
 fin := import("fin")
-fin.npv(0.1d, [-1000, 300, 400, 500], 8, "half_even")                    // => -21.03681443d
+fin.npv(0.1d, [-1000, 300, 400, 500], 8, rounding.half_even)                    // => -21.03681443d
 ```
 
 <a id="payment"></a>
-### `payment(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`
+### `payment(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`
 
 Answer the periodic payment that takes `pv` to `fv` over `n` periods (`PMT`).
 
@@ -465,43 +465,43 @@ Answer the periodic payment that takes `pv` to `fv` over `n` periods (`PMT`).
 Answer how many periods a year a `frequency` name has.
 
 <a id="periods"></a>
-### `periods(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) int whole, decimal remainder`
+### `periods(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) int whole, decimal remainder`
 
 Answer the number of periods (`NPER`), split into whole periods and a remainder.
 
 ```go
 fin := import("fin")
-n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, "half_even")   // => [57, 0.679593d]
+n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, rounding.half_even)   // => [57, 0.679593d]
 ```
 
 <a id="present_value"></a>
-### `present_value(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, string mode) decimal`
+### `present_value(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode) decimal`
 
 Answer the present value of a payment stream (`PV`).
 
 ```go
 fin := import("fin")
-fin.present_value(0.005d, 60, -483.32d, 0, "arrears", 2, "half_even")   // => 25000.00d
+fin.present_value(0.005d, 60, -483.32d, 0, "arrears", 2, rounding.half_even)   // => 25000.00d
 ```
 
 <a id="principal_part"></a>
-### `principal_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal`
+### `principal_part(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal`
 
 Answer the principal part of the payment of `period` (`PPMT`); see [`balance`](#balance).
 
 <a id="rate"></a>
-### `rate(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) decimal` / `rate(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode) decimal`
+### `rate(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal` / `rate(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, rounding mode) decimal`
 
 Solve for the periodic rate (`RATE`), with an optional solver spec.
 
 ```go
 fin := import("fin")
-fin.rate(60, -483.32d, 25000, 0, "arrears", 10, "half_even")             // => 0.0049999973d
-fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, "half_even")    // a narrower bracket, same answer
+fin.rate(60, -483.32d, 25000, 0, "arrears", 10, rounding.half_even)             // => 0.0049999973d
+fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, rounding.half_even)    // a narrower bracket, same answer
 ```
 
 <a id="root"></a>
-### `root(function f, int scale, string mode) decimal` / `root(function f, record | dict solver, int scale, string mode) decimal`
+### `root(function f, int scale, rounding mode) decimal` / `root(function f, record | dict solver, int scale, rounding mode) decimal`
 
 Answer the `x` where the function `f` crosses zero; see [The solver](#the-solver-root-and-brackets).
 
@@ -509,17 +509,17 @@ Answer the `x` where the function `f` crosses zero; see [The solver](#the-solver
 `f` (callable-dependent).
 
 <a id="straight_line"></a>
-### `straight_line(decimal cost, decimal salvage, int life, int scale, string mode) decimal`
+### `straight_line(decimal cost, decimal salvage, int life, int scale, rounding mode) decimal`
 
 Answer the straight-line depreciation per period (`SLN`).
 
 ```go
 fin := import("fin")
-fin.straight_line(10000, 1000, 9, 2, "half_even")                        // => 1000.00d — a year
+fin.straight_line(10000, 1000, 9, 2, rounding.half_even)                        // => 1000.00d — a year
 ```
 
 <a id="sum_of_digits"></a>
-### `sum_of_digits(decimal cost, decimal salvage, int life, int period, int scale, string mode) decimal`
+### `sum_of_digits(decimal cost, decimal salvage, int life, int period, int scale, rounding mode) decimal`
 
 Answer the sum-of-years'-digits depreciation of `period` (`SYD`).
 
@@ -544,12 +544,12 @@ Answer `v` × 10000, exactly.
 Answer `v` × 100, exactly.
 
 <a id="xirr"></a>
-### `xirr(array flows, string convention, int scale, string mode) decimal` / `xirr(array flows, string convention, record | dict solver, int scale, string mode) decimal`
+### `xirr(array flows, string convention, int scale, rounding mode) decimal` / `xirr(array flows, string convention, record | dict solver, int scale, rounding mode) decimal`
 
 Solve for the internal rate of return of dated cashflows.
 
 <a id="xnpv"></a>
-### `xnpv(decimal rate, array flows, string convention, int scale, string mode) decimal`
+### `xnpv(decimal rate, array flows, string convention, int scale, rounding mode) decimal`
 
 Answer the net present value of dated cashflows.
 

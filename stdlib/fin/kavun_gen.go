@@ -59,16 +59,16 @@ var datedRatesMethods = []core.Method{
 	).WithResult("decimal"),
 	members.Bands: core.NewPureMethod("()", datedRatesBands).WithResult("array"),
 	members.Apply: core.NewPureMethod(
-		"(decimal amount, date on, int scale, string mode) | "+
-			"(decimal amount, date on, decimal fallback, int scale, string mode)",
+		"(decimal amount, date on, int scale, rounding mode) | "+
+			"(decimal amount, date on, decimal fallback, int scale, rounding mode)",
 		datedRatesApply,
 	).WithResult("decimal"),
 	members.AccrueBetween: core.NewPureMethod(
-		"(decimal principal, date start, date end, string convention, int scale, string mode)",
+		"(decimal principal, date start, date end, string convention, int scale, rounding mode)",
 		datedRatesAccrueBetween,
 	).WithResult("decimal"),
 	members.AccruePartsBetween: core.NewPureMethod(
-		"(decimal principal, date start, date end, string convention, int scale, string mode)",
+		"(decimal principal, date start, date end, string convention, int scale, rounding mode)",
 		datedRatesAccruePartsBetween,
 	).WithResult("array"),
 }
@@ -94,11 +94,11 @@ var tieredChargesMethods = []core.Method{
 	).WithResult("array ?value"),
 	members.Bands: core.NewPureMethod("()", tieredChargesBands).WithResult("array"),
 	members.Charge: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, string mode)",
+		"(decimal amount, string rule, int scale, rounding mode)",
 		tieredChargesCharge,
 	).WithResult("decimal"),
 	members.ChargeParts: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, string mode)",
+		"(decimal amount, string rule, int scale, rounding mode)",
 		tieredChargesChargeParts,
 	).WithResult("array"),
 	members.Bounds: core.NewPureMethod("()", tieredChargesBounds).WithResult("record"),
@@ -129,19 +129,19 @@ var tieredRatesMethods = []core.Method{
 	).WithResult("array ?value"),
 	members.Bands: core.NewPureMethod("()", tieredRatesBands).WithResult("array"),
 	members.Rate: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, string mode)",
+		"(decimal amount, string rule, int scale, rounding mode)",
 		tieredRatesRate,
 	).WithResult("decimal"),
 	members.Charge: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, string mode)",
+		"(decimal amount, string rule, int scale, rounding mode)",
 		tieredRatesCharge,
 	).WithResult("decimal"),
 	members.ChargeParts: core.NewPureMethod(
-		"(decimal amount, string rule, int scale, string mode)",
+		"(decimal amount, string rule, int scale, rounding mode)",
 		tieredRatesChargeParts,
 	).WithResult("array"),
 	members.Accrue: core.NewPureMethod(
-		"(decimal principal, fin.year_fraction f, string rule, int scale, string mode)",
+		"(decimal principal, fin.year_fraction f, string rule, int scale, rounding mode)",
 		tieredRatesAccrue,
 	).WithResult("decimal"),
 	members.Band: core.NewPureMethod(
@@ -173,7 +173,7 @@ var yearFractionMethods = []core.Method{
 	members.IsPositive: core.NewPureMethod("()", yearFractionIsPositive).WithResult("bool"),
 	members.IsNegative: core.NewPureMethod("()", yearFractionIsNegative).WithResult("bool"),
 	members.Round: core.NewPureMethod(
-		"(int n, string mode)",
+		"(int n, rounding mode)",
 		yearFractionRound,
 	).WithResult("decimal"),
 	members.Terms: core.NewPureMethod("()", yearFractionTerms).WithResult("array"),
@@ -192,7 +192,7 @@ func init() {
 	m.Returns(members.FromBasisPoints, "decimal")
 	m.PureFn(
 		members.ApplyRate, 4,
-		"(decimal amount, decimal rate, int scale, string mode)",
+		"(decimal amount, decimal rate, int scale, rounding mode)",
 		finApplyRate,
 	)
 	m.Returns(members.ApplyRate, "decimal")
@@ -200,19 +200,19 @@ func init() {
 	m.Returns(members.ExactProduct, "decimal")
 	m.PureFn(
 		members.MulDivRound, 6,
-		"(decimal a, decimal b, int num, int den, int scale, string mode)",
+		"(decimal a, decimal b, int num, int den, int scale, rounding mode)",
 		finMulDivRound,
 	)
 	m.Returns(members.MulDivRound, "decimal")
 	m.PureFn(
 		members.NominalToEffective, 7,
-		"(decimal nominal, int m, int scale, string mode)",
+		"(decimal nominal, int m, int scale, rounding mode)",
 		finNominalToEffective,
 	)
 	m.Returns(members.NominalToEffective, "decimal")
 	m.PureFn(
 		members.EffectiveToNominal, 8,
-		"(decimal effective, int m, int scale, string mode)",
+		"(decimal effective, int m, int scale, rounding mode)",
 		finEffectiveToNominal,
 	)
 	m.Returns(members.EffectiveToNominal, "decimal")
@@ -220,118 +220,119 @@ func init() {
 	m.Returns(members.PerYear, "int")
 	m.PureFn(
 		members.CompoundFactor, 10,
-		"(decimal rate, int n, int scale, string mode)",
+		"(decimal rate, int n, int scale, rounding mode)",
 		finCompoundFactor,
 	)
 	m.Returns(members.CompoundFactor, "decimal")
 	m.PureFn(
 		members.DiscountFactor, 11,
-		"(decimal rate, int n, int scale, string mode)",
+		"(decimal rate, int n, int scale, rounding mode)",
 		finDiscountFactor,
 	)
 	m.Returns(members.DiscountFactor, "decimal")
 	m.PureFn(
 		members.AnnuityFactorFv, 12,
-		"(decimal rate, int n, string timing, int scale, string mode)",
+		"(decimal rate, int n, string timing, int scale, rounding mode)",
 		finAnnuityFactorFV,
 	)
 	m.Returns(members.AnnuityFactorFv, "decimal")
 	m.PureFn(
 		members.AnnuityFactorPv, 13,
-		"(decimal rate, int n, string timing, int scale, string mode)",
+		"(decimal rate, int n, string timing, int scale, rounding mode)",
 		finAnnuityFactorPV,
 	)
 	m.Returns(members.AnnuityFactorPv, "decimal")
 	m.PureFn(
 		members.Payment, 14,
-		"(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
+		"(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
 		finPayment,
 	)
 	m.Returns(members.Payment, "decimal")
 	m.PureFn(
 		members.PresentValue, 15,
-		"(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, string mode)",
+		"(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode)",
 		finPresentValue,
 	)
 	m.Returns(members.PresentValue, "decimal")
 	m.PureFn(
 		members.FutureValue, 16,
-		"(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, string mode)",
+		"(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, rounding mode)",
 		finFutureValue,
 	)
 	m.Returns(members.FutureValue, "decimal")
 	m.PureFn(
 		members.Periods, 17,
-		"(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode)",
+		"(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode)",
 		finPeriods,
 	)
 	m.Returns(members.Periods, "int whole, decimal remainder")
 	m.PureFn(
 		members.Rate, 18,
-		"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) | "+
-			"(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode)",
+		"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) | "+
+			"(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, "+
+			"rounding mode)",
 		finRate,
 	)
 	m.Returns(members.Rate, "decimal")
 	m.PureFn(
 		members.Balance, 19,
-		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
 		finBalance,
 	)
 	m.Returns(members.Balance, "decimal")
 	m.PureFn(
 		members.ChargePart, 20,
-		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
 		finChargePart,
 	)
 	m.Returns(members.ChargePart, "decimal")
 	m.PureFn(
 		members.PrincipalPart, 21,
-		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode)",
+		"(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode)",
 		finPrincipalPart,
 	)
 	m.Returns(members.PrincipalPart, "decimal")
-	m.PureFn(members.Npv, 22, "(decimal rate, array cf, int scale, string mode)", finNPV)
+	m.PureFn(members.Npv, 22, "(decimal rate, array cf, int scale, rounding mode)", finNPV)
 	m.Returns(members.Npv, "decimal")
 	m.PureFn(
 		members.Irr, 23,
-		"(array cf, int scale, string mode) | (array cf, record | dict solver, int scale, string mode)",
+		"(array cf, int scale, rounding mode) | (array cf, record | dict solver, int scale, rounding mode)",
 		finIRR,
 	)
 	m.Returns(members.Irr, "decimal")
 	m.PureFn(
 		members.Mirr, 24,
-		"(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode)",
+		"(array cf, decimal finance_rate, decimal reinvest_rate, int scale, rounding mode)",
 		finMIRR,
 	)
 	m.Returns(members.Mirr, "decimal")
 	m.PureFn(
 		members.StraightLine, 25,
-		"(decimal cost, decimal salvage, int life, int scale, string mode)",
+		"(decimal cost, decimal salvage, int life, int scale, rounding mode)",
 		finStraightLine,
 	)
 	m.Returns(members.StraightLine, "decimal")
 	m.PureFn(
 		members.SumOfDigits, 26,
-		"(decimal cost, decimal salvage, int life, int period, int scale, string mode)",
+		"(decimal cost, decimal salvage, int life, int period, int scale, rounding mode)",
 		finSumOfDigits,
 	)
 	m.Returns(members.SumOfDigits, "decimal")
 	m.PureFn(
 		members.DecliningBalance, 27,
-		"(decimal book, decimal salvage, decimal rate, int scale, string mode)",
+		"(decimal book, decimal salvage, decimal rate, int scale, rounding mode)",
 		finDecliningBalance,
 	)
 	m.Returns(members.DecliningBalance, "decimal")
 	m.PureFn(
 		members.DecliningRateFromFactor, 28,
-		"(decimal factor, int life, int scale, string mode)",
+		"(decimal factor, int life, int scale, rounding mode)",
 		finDecliningRateFromFactor,
 	)
 	m.Returns(members.DecliningRateFromFactor, "decimal")
 	m.PureFn(
 		members.DecliningRateFromSalvage, 29,
-		"(decimal cost, decimal salvage, int life, int scale, string mode)",
+		"(decimal cost, decimal salvage, int life, int scale, rounding mode)",
 		finDecliningRateFromSalvage,
 	)
 	m.Returns(members.DecliningRateFromSalvage, "decimal")
@@ -365,56 +366,56 @@ func init() {
 	m.Returns(members.Conventions, "array")
 	m.PureFn(
 		members.CompoundFactorFor, 39,
-		"(decimal rate, fin.year_fraction f, int scale, string mode)",
+		"(decimal rate, fin.year_fraction f, int scale, rounding mode)",
 		finCompoundFactorFor,
 	)
 	m.Returns(members.CompoundFactorFor, "decimal")
 	m.PureFn(
 		members.DiscountFactorFor, 40,
-		"(decimal rate, fin.year_fraction f, int scale, string mode)",
+		"(decimal rate, fin.year_fraction f, int scale, rounding mode)",
 		finDiscountFactorFor,
 	)
 	m.Returns(members.DiscountFactorFor, "decimal")
 	m.PureFn(
 		members.AccrueSimple, 41,
-		"(decimal principal, decimal rate, fin.year_fraction f, int scale, string mode)",
+		"(decimal principal, decimal rate, fin.year_fraction f, int scale, rounding mode)",
 		finAccrueSimple,
 	)
 	m.Returns(members.AccrueSimple, "decimal")
 	m.PureFn(
 		members.AccrueCompound, 42,
-		"(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, string mode)",
+		"(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, rounding mode)",
 		finAccrueCompound,
 	)
 	m.Returns(members.AccrueCompound, "decimal")
 	m.PureFn(
 		members.DiscountPrice, 43,
-		"(decimal redemption, decimal rate, fin.year_fraction f, int scale, string mode)",
+		"(decimal redemption, decimal rate, fin.year_fraction f, int scale, rounding mode)",
 		finDiscountPrice,
 	)
 	m.Returns(members.DiscountPrice, "decimal")
 	m.PureFn(
 		members.DiscountRate, 44,
-		"(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode)",
+		"(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode)",
 		finDiscountRate,
 	)
 	m.Returns(members.DiscountRate, "decimal")
 	m.PureFn(
 		members.DiscountYield, 45,
-		"(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode)",
+		"(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode)",
 		finDiscountYield,
 	)
 	m.Returns(members.DiscountYield, "decimal")
 	m.PureFn(
 		members.Xnpv, 46,
-		"(decimal rate, array flows, string convention, int scale, string mode)",
+		"(decimal rate, array flows, string convention, int scale, rounding mode)",
 		finXNPV,
 	)
 	m.Returns(members.Xnpv, "decimal")
 	m.PureFn(
 		members.Xirr, 47,
-		"(array flows, string convention, int scale, string mode) | "+
-			"(array flows, string convention, record | dict solver, int scale, string mode)",
+		"(array flows, string convention, int scale, rounding mode) | "+
+			"(array flows, string convention, record | dict solver, int scale, rounding mode)",
 		finXIRR,
 	)
 	m.Returns(members.Xirr, "decimal")
@@ -432,7 +433,7 @@ func init() {
 	m.Returns(members.DatedCharges, "fin.dated_charges")
 	m.PureFn(
 		members.Root, 56,
-		"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)",
+		"(function f, int scale, rounding mode) | (function f, record | dict solver, int scale, rounding mode)",
 		finRoot,
 	)
 	m.Returns(members.Root, "decimal")

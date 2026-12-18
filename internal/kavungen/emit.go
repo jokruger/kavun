@@ -75,6 +75,30 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		body.WriteString("\treturn true\n}()\n")
 	}
 
+	if enums := m.enums(); len(enums) > 0 {
+		if q != "" {
+			imports[importCore] = true
+		}
+		register := q + "MustRegisterEnum" // an embedder's enum: an extension (core.HasExtensions)
+		if q == "" {
+			register = "mustRegisterBuiltinEnum" // Kavun's own
+		}
+		body.WriteString("\n// init registers the enums declared by the //kavun:enum directives.\n")
+		body.WriteString("func init() {\n")
+		for _, t := range enums {
+			args := []string{strconv.Quote(t.decl.Name)}
+			for _, e := range t.decl.Elements {
+				args = append(args, strconv.Quote(e))
+			}
+			line := fmt.Sprintf("\t%s = %s(%s)\n", t.decl.GoVar, register, strings.Join(args, ", "))
+			if tooLong(line) {
+				line = fmt.Sprintf("\t%s = %s(\n\t\t%s,\n\t)\n", t.decl.GoVar, register, strings.Join(args, ",\n\t\t"))
+			}
+			body.WriteString(line)
+		}
+		body.WriteString("}\n")
+	}
+
 	for _, t := range m.types {
 		if !t.hasMembers {
 			continue // a members-less type (record): its page only, no table
@@ -119,6 +143,9 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		}
 		body.WriteString("\t}\n\n")
 		fmt.Fprintf(&body, `	for i, fn := range fns {
+		if _, ok := %[1]sLookupEnum(fn.Name); ok { // an enum registered first would be unreachable: refuse loudly
+			panic("builtin " + fn.Name + ": the name is a registered enum's")
+		}
 		id := uint64(%[1]sGlobalSlotBase) + i
 		%[1]sBuiltinFunctions[id] = fn
 		BuiltinFunctions[fn.Name] = %[1]sBuiltinFunctionValue(id)
@@ -274,9 +301,10 @@ func withResult(d Directive) string {
 
 // quoteWrapped answers the template t as a Go string literal for a line indented by indent: one literal when it fits
 // maxLine, else literals joined by `+` over several lines, each cut after a `) | ` between readings (or, for a reading
-// still too long, after a `, ` between parameters) — the same string, which gofmt keeps.
+// still too long, after a `, ` between parameters) — the same string, which gofmt keeps. gofmt indents the
+// continuation lines one tab deeper than the first, so every part is measured at that depth.
 func quoteWrapped(t, indent string) string {
-	width := maxLine - len(strings.ReplaceAll(indent, "\t", "    ")) - len(` +`)
+	width := maxLine - len(strings.ReplaceAll(indent+"\t", "\t", "    ")) - len(` +`)
 	if len(strconv.Quote(t)) <= width {
 		return strconv.Quote(t)
 	}

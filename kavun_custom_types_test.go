@@ -172,9 +172,16 @@ func NewPanickerValue() core.Value {
 
 type Panicker struct{}
 
+// hostLevel is the embedder enum the tests register.
+var hostLevel *core.Enum
+
 func init() {
 	// an embedder with its own types sets its host version beside registering them (bytecode codec, docs/embedding.md)
 	core.SetHostVersion(1, 0)
+
+	// an embedder's enum: named globally, as rounding is (TestRegisteredEnums)
+	hostLevel = core.MustRegisterEnum("host_level", "low", "mid", "high")
+	testEnums["host_level"] = true
 
 	member.Define(memberScaled, "scaled")
 	member.Define(memberLabel, "label")

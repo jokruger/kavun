@@ -9,7 +9,8 @@ import (
 	"github.com/jokruger/kavun/internal/kavundocs"
 )
 
-// typeModel is one `//kavun:type` with the members of its members file.
+// typeModel is one `//kavun:type` with the members of its members file, or one `//kavun:enum` (decl.Kind KindEnum:
+// a registered enum, a page and a registration, no members of its own).
 type typeModel struct {
 	decl    Directive
 	stem    string      // the root file's name without ".go": "array", "int_range"
@@ -63,8 +64,22 @@ func (m *packageModel) emptyGo() bool {
 			return false
 		}
 	}
-	return m.builtins == nil && m.module == nil && m.names == nil
+	return m.builtins == nil && m.module == nil && m.names == nil && len(m.enums()) == 0
 }
+
+// enums answers the package's //kavun:enum declarations, sorted by name.
+func (m *packageModel) enums() []*typeModel {
+	var out []*typeModel
+	for _, t := range m.types {
+		if t.isEnum() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// isEnum reports whether the type is a registered enum's (//kavun:enum).
+func (t *typeModel) isEnum() bool { return t.decl.Kind == KindEnum }
 
 // buildModel applies the rules that span directives: the type ↔ members file pairing, names and slots. Source
 // order carries no meaning: a page lists its entries alphabetically.
@@ -110,6 +125,13 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 					typesByStem[stem], typeNames[d.Name] = t, true
 					m.types = append(m.types, t)
 				}
+			case KindEnum:
+				if typeNames[d.Name] {
+					errs.add(d.Pos, "type %q is declared twice", d.Name)
+					continue
+				}
+				typeNames[d.Name] = true
+				m.types = append(m.types, &typeModel{decl: *d})
 			case KindBuiltins:
 				if m.builtins != nil {
 					errs.add(d.Pos, "a second //kavun:builtins (the first is at %s)", where(m.builtins.Pos))
@@ -244,6 +266,9 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 		}
 		if t.hasMembers {
 			checkOwnHeading(t.decl, kavundocs.MembersHeading, &errs)
+		}
+		if t.isEnum() {
+			checkOwnHeading(t.decl, kavundocs.ElementsHeading, &errs)
 		}
 	}
 	if m.builtins != nil {

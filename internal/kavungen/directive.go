@@ -9,6 +9,9 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
+	ktoken "github.com/jokruger/kavun/core/token"
+	ktokens "github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/core/value"
 	kparser "github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
 	"github.com/jokruger/kavun/signature"
@@ -31,6 +34,7 @@ const (
 	KindFn       Kind = "fn"
 	KindConst    Kind = "const"
 	KindNames    Kind = "names"
+	KindEnum     Kind = "enum"
 )
 
 // attachedToFunc reports whether a kind must sit directly above the Go function it declares (in that function's doc
@@ -42,13 +46,13 @@ func (k Kind) attachedToFunc() bool {
 // attachedToVar reports whether a kind must sit directly above the package-level Go variable it declares (in that
 // variable's doc comment).
 func (k Kind) attachedToVar() bool {
-	return k == KindConst || k == KindNames
+	return k == KindConst || k == KindNames || k == KindEnum
 }
 
 // isPageRoot reports whether a kind's doc block heads a generated page, the only place a `#` or `##` heading may
 // appear (an entry's heading is a generated `###`; its body uses `###` and deeper, nesting under it).
 func (k Kind) isPageRoot() bool {
-	return k == KindType || k == KindModule || k == KindBuiltins
+	return k == KindType || k == KindModule || k == KindBuiltins || k == KindEnum
 }
 
 // needsSummary reports whether a kind's doc block must open with a summary sentence.
@@ -75,12 +79,14 @@ type Directive struct {
 	TypeNames []string
 	Slot      int    // builtin, fn
 	GoFunc    string // the Go function to call: the attached body
-	GoVar     string // const: the Go variable holding the value; names: the Go variable holding the map
+	GoVar     string // const: the Go variable holding the value; names: the Go variable holding the map; enum: the *core.Enum variable the generated code sets
 	// ModuleID is a module's type id, the Go expression of its id= field: an identifier of the package
 	// ("myModule") or a core/value constant ("value.ModuleMath").
 	ModuleID string
 	// Names is what a //kavun:names declares: one member name per key of its map literal, in source order.
 	Names []NameDecl
+	// Elements is what a //kavun:enum declares: its element names, in declaration order.
+	Elements []string
 
 	Doc Doc
 
@@ -202,6 +208,12 @@ func parseDirective(text string) (Directive, error) {
 			return d, err
 		}
 
+	case KindEnum:
+		// //kavun:enum <name> <element> <element> …
+		if err := d.setEnum(rest); err != nil {
+			return d, err
+		}
+
 	case "":
 		return d, fmt.Errorf("malformed directive: missing kind after `//kavun:`")
 	default:
@@ -246,6 +258,54 @@ func (d *Directive) setConst(decl string) error {
 	d.Result = te.String()
 	d.TypeNames = appendTypeNames(nil, te)
 	return nil
+}
+
+// setEnum fills and checks an enum's name and elements from decl, `<name> <element> <element> …`: a name and
+// element names ([a-z_][a-z0-9_]*, no keyword, `_` never), at least one element, each once. A dotted name — a
+// module's enum — is refused: no module declares one yet.
+func (d *Directive) setEnum(decl string) error {
+	const want = "want `//kavun:enum <name> <element> <element> …` (the element names in declaration order)"
+	fields := strings.Fields(decl)
+	if len(fields) == 0 {
+		return fmt.Errorf("malformed directive: %s", want)
+	}
+	switch name := fields[0]; {
+	case strings.Contains(name, ".") && typeNamePattern.MatchString(name):
+		return fmt.Errorf("malformed directive: //kavun:enum %s: a dotted name is a module's enum, which no module declares yet", name)
+	case !namePattern.MatchString(name):
+		return fmt.Errorf("malformed directive: %s", want)
+	case isKeyword(name):
+		return fmt.Errorf("malformed directive: //kavun:enum %s: %q is a keyword: an enum takes a name of its own", name, name)
+	case value.IsBuiltinTypeName(name):
+		return fmt.Errorf("malformed directive: //kavun:enum %s: %q is a builtin type's name: an enum takes a name of its own", name, name)
+	case reservedEnumNames[name]:
+		return fmt.Errorf("malformed directive: //kavun:enum %s: %q is reserved: an enum takes a name of its own", name, name)
+	}
+	d.Name = fields[0]
+	if len(fields) == 1 {
+		return fmt.Errorf("malformed directive: //kavun:enum %s declares no element: %s", d.Name, want)
+	}
+	seen := map[string]bool{}
+	for _, e := range fields[1:] {
+		switch {
+		case e == "_" || !namePattern.MatchString(e) || isKeyword(e):
+			return fmt.Errorf("malformed directive: //kavun:enum %s: %q is no element name ([a-z_][a-z0-9_]*, no keyword, not _)", d.Name, e)
+		case seen[e]:
+			return fmt.Errorf("malformed directive: //kavun:enum %s: element %q is declared twice", d.Name, e)
+		}
+		seen[e] = true
+		d.Elements = append(d.Elements, e)
+	}
+	return nil
+}
+
+// reservedEnumNames are the snake_case names core's type registry reserves although they name no type (core's
+// reservedTypeNames: `any`, `var`), and `type`, the statement's word: a registration would refuse them at init.
+var reservedEnumNames = map[string]bool{"any": true, "var": true, "type": true}
+
+// isKeyword reports whether word is a keyword of the language: no name a script writes.
+func isKeyword(word string) bool {
+	return ktoken.Lookup(word) != ktokens.Ident
 }
 
 // keyPattern matches a `key=value` word, which no function-declaring directive takes.

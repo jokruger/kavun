@@ -2,6 +2,8 @@
 package mymod
 
 import (
+	"slices"
+
 	"example.com/kavunembed/gadget"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
@@ -87,6 +89,23 @@ func modClamp(_ core.VM, args []core.Value) (core.Value, error) {
 		n = min(n, b[2])
 	}
 	return core.IntValue(n), nil
+}
+
+// Answer the position of a [level](kavun:type/level) element in its declaration.
+//
+// ```go
+// import("mymod").index(level.high)   // => 1
+// import("mymod").index("high")       // Error: invalid_argument_type
+// ```
+//
+//kavun:fn index slot=4 pure func(level l) int
+func modIndex(_ core.VM, args []core.Value) (core.Value, error) {
+	e, ok := core.EnumOf(args[0])
+	if !ok || e != gadget.Level {
+		return core.Undefined, errs.NewParameterTypeError("mymod.index", "l", "level", core.DeclaredTypeName(args[0]))
+	}
+	name, _ := core.EnumElementName(args[0])
+	return core.IntValue(int64(slices.Index(e.Names(), name))), nil
 }
 
 // The module's label, a [`string`](kavun:type/string).

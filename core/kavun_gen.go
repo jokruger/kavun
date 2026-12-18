@@ -4,6 +4,20 @@ package core
 
 import "github.com/jokruger/kavun/core/member/members"
 
+// init registers the enums declared by the //kavun:enum directives.
+func init() {
+	Rounding = mustRegisterBuiltinEnum(
+		"rounding",
+		"ceiling",
+		"floor",
+		"down",
+		"up",
+		"half_down",
+		"half_up",
+		"half_even",
+	)
+}
+
 // arrayMethods is the array type's member table,
 // generated from the directives in array_members.go.
 var arrayMethods = []Method{
@@ -555,7 +569,7 @@ var decimalMethods = []Method{
 	members.Sqrt:          NewPureMethod("()", decimalSqrt).WithResult("decimal"),
 	members.Pow:           NewPureMethod("(int exponent)", decimalPow).WithResult("decimal"),
 	members.CopySign:      NewPureMethod("(decimal y)", decimalCopySign).WithResult("decimal"),
-	members.Round:         NewPureMethod("(int n, string mode)", decimalRound).WithResult("decimal"),
+	members.Round:         NewPureMethod("(int n, rounding mode)", decimalRound).WithResult("decimal"),
 	members.RoundHalfEven: NewPureMethod("(int n)", decimalRoundHalfEven).WithResult("decimal"),
 	members.RoundHalfUp:   NewPureMethod("(int n)", decimalRoundHalfUp).WithResult("decimal"),
 	members.RoundHalfDown: NewPureMethod("(int n)", decimalRoundHalfDown).WithResult("decimal"),
@@ -564,11 +578,11 @@ var decimalMethods = []Method{
 	members.RoundCeiling:  NewPureMethod("(int n)", decimalRoundCeiling).WithResult("decimal"),
 	members.RoundFloor:    NewPureMethod("(int n)", decimalRoundFloor).WithResult("decimal"),
 	members.RoundSignificant: NewPureMethod(
-		"(int k, string mode)",
+		"(int k, rounding mode)",
 		decimalRoundSignificant,
 	).WithResult("decimal"),
 	members.RoundToMultiple: NewPureMethod(
-		"(decimal m, string mode)",
+		"(decimal m, rounding mode)",
 		decimalRoundToMultiple,
 	).WithResult("decimal"),
 	members.Rescale:           NewPureMethod("(int n)", decimalRescale).WithResult("decimal"),
@@ -587,54 +601,57 @@ var decimalMethods = []Method{
 		decimalQuoRem,
 	).WithResult("decimal quotient, decimal remainder"),
 	members.DivRound: NewPureMethod(
-		"(decimal y, int n, string mode)",
+		"(decimal y, int n, rounding mode)",
 		decimalDivRound,
 	).WithResult("decimal"),
 	members.MulRound: NewPureMethod(
-		"(decimal y, int n, string mode)",
+		"(decimal y, int n, rounding mode)",
 		decimalMulRound,
 	).WithResult("decimal"),
 	members.MulAddRound: NewPureMethod(
-		"(decimal b, decimal c, int n, string mode)",
+		"(decimal b, decimal c, int n, rounding mode)",
 		decimalMulAddRound,
 	).WithResult("decimal"),
 	members.MulDivRound: NewPureMethod(
-		"(decimal b, decimal c, int n, string mode)",
+		"(decimal b, decimal c, int n, rounding mode)",
 		decimalMulDivRound,
 	).WithResult("decimal"),
 	members.MulPercentRound: NewPureMethod(
-		"(decimal r, int n, string mode)",
+		"(decimal r, int n, rounding mode)",
 		decimalMulPercentRound,
 	).WithResult("decimal"),
 	members.PowRound: NewPureMethod(
-		"(int k, int n, string mode)",
+		"(int k, int n, rounding mode)",
 		decimalPowRound,
 	).WithResult("decimal"),
 	members.PowRationalRound: NewPureMethod(
-		"(int p, int q, int n, string mode)",
+		"(int p, int q, int n, rounding mode)",
 		decimalPowRationalRound,
 	).WithResult("decimal"),
 	members.SqrtRound: NewPureMethod(
-		"(int n, string mode)",
+		"(int n, rounding mode)",
 		decimalSqrtRound,
 	).WithResult("decimal"),
 	members.NthRootRound: NewPureMethod(
-		"(int k, int n, string mode)",
+		"(int k, int n, rounding mode)",
 		decimalNthRootRound,
 	).WithResult("decimal"),
-	members.ExpRound: NewPureMethod("(int n, string mode)", decimalExpRound).WithResult("decimal"),
-	members.LnRound:  NewPureMethod("(int n, string mode)", decimalLnRound).WithResult("decimal"),
+	members.ExpRound: NewPureMethod(
+		"(int n, rounding mode)",
+		decimalExpRound,
+	).WithResult("decimal"),
+	members.LnRound: NewPureMethod("(int n, rounding mode)", decimalLnRound).WithResult("decimal"),
 	members.Log2Round: NewPureMethod(
-		"(int n, string mode)",
+		"(int n, rounding mode)",
 		decimalLog2Round,
 	).WithResult("decimal"),
 	members.Log10Round: NewPureMethod(
-		"(int n, string mode)",
+		"(int n, rounding mode)",
 		decimalLog10Round,
 	).WithResult("decimal"),
 	members.Allocate: NewPureMethod("(array ratios, int n)", decimalAllocate).WithResult("array"),
 	members.AllocateResidual: NewPureMethod(
-		"(array ratios, int n, int index, string mode)",
+		"(array ratios, int n, int index, rounding mode)",
 		decimalAllocateResidual,
 	).WithResult("array"),
 	members.ErrorDetails: NewPureMethod("()", decimalErrorDetails).WithResult("error ?details"),
@@ -643,7 +660,7 @@ var decimalMethods = []Method{
 		decimalAllocateEqual,
 	).WithResult("array"),
 	members.AllocateEqualResidual: NewPureMethod(
-		"(int k, int n, int index, string mode)",
+		"(int k, int n, int index, rounding mode)",
 		decimalAllocateEqualResidual,
 	).WithResult("array"),
 }
@@ -783,7 +800,7 @@ var floatMethods = []Method{
 	members.Sqrt:       NewPureMethod("()", floatSqrt).WithResult("float"),
 	members.Pow:        NewPureMethod("(float exponent)", floatPow).WithResult("float"),
 	members.CopySign:   NewPureMethod("(float y)", floatCopySign).WithResult("float"),
-	members.Round:      NewPureMethod("(int n, string mode)", floatRound).WithResult("float"),
+	members.Round:      NewPureMethod("(int n, rounding mode)", floatRound).WithResult("float"),
 	members.Ln:         NewPureMethod("()", floatLn).WithResult("float"),
 	members.Nanoseconds: NewPureMethod(
 		"([int ?default])",
@@ -804,11 +821,11 @@ var floatMethods = []Method{
 	members.RoundCeiling:  NewPureMethod("(int n)", floatRoundCeiling).WithResult("float"),
 	members.RoundFloor:    NewPureMethod("(int n)", floatRoundFloor).WithResult("float"),
 	members.RoundSignificant: NewPureMethod(
-		"(int k, string mode)",
+		"(int k, rounding mode)",
 		floatRoundSignificant,
 	).WithResult("float"),
 	members.RoundToMultiple: NewPureMethod(
-		"(float m, string mode)",
+		"(float m, rounding mode)",
 		floatRoundToMultiple,
 	).WithResult("float"),
 	members.IsInteger: NewPureMethod("()", floatIsInteger).WithResult("bool"),

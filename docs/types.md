@@ -22,7 +22,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
 | [uuid](reference/types/uuid.md) | a 128-bit identifier (RFC 9562): 16 octets, one canonical rendering, ordered by its octets |
 | [regex](reference/types/regex.md) | a compiled regular expression (RE2: linear time), written `re"…"`; equal by its source; results follow the subject's text type |
-| [enum](reference/types/enum.md) | the elements of a script's own enum types (`type status = enum { … }`): named, immutable, equal only to themselves, ordered by declaration; `type_name` is the enum's name |
+| [enum](reference/types/enum.md) | the elements of the enum types — a script's own (`type status = enum { … }`) and the builtin ones (`rounding`): named, immutable, equal only to themselves, ordered by declaration; `type_name` is the enum's name |
 | [error](reference/types/error.md) | a wrapped payload plus classification (`kind`, and the category predicates `is_runtime`/`is_user`/`is_requirement`); always truthy |
 | [string](reference/types/string.md) | immutable Unicode text in compact UTF-8; element = the symbol (rune) |
 | [runes](reference/types/runes.md) | mutable Unicode text as a materialized symbol array; element = the rune |
@@ -49,7 +49,7 @@ Every type belongs to exactly one family; the family decides which member blocks
 with no elements: no `len()`, no iteration, no indexing (an index or a field of `undefined` is a missing part and raises, as on any
 value, and so does a strict slice of it; a soft read or a soft slice bound answers `undefined` — see its page). Their surface is conversions plus domain members (numeric predicates and
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
-string rounding mode, the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
+`rounding` mode (`rounding.half_even`, a builtin enum), the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
 exactly; calendar accessors on `time`; `version` on `uuid`; the matching members on `regex`;
 `kind`/`value`/`is_runtime`/`is_user`/`is_requirement` on `error`; nothing but the universal set on an `enum`
 element, [§ Enums](#enums)). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
@@ -699,6 +699,11 @@ is its name only when asked: `string(e)`, f-strings, `format`, `join`, `json.enc
 the universal ones only — `string`, `format`, `array`, `copy`, `freeze`, `is_true`. The type name `enum` (every
 enum's elements) appears only in the builtin declarations; a script names the enum it declares. Whether a value is
 an element of an enum is the type test, by identity: `x is status`.
+
+A **builtin enum** — Kavun's [`rounding`](reference/types/rounding.md), one a host registers — is the same kind,
+declared once per process and named globally ([language.md § Builtin enums](language.md#builtin-enums)). A native
+parameter declared with it takes its elements only: `x.round(2, rounding.half_even)`; the name as a string is
+refused (`invalid_argument_type`), `rounding(s)` converts text read at run time.
 
 ## Equality across types
 

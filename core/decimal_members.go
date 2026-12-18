@@ -478,7 +478,7 @@ func decimalSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // rate := 0.00416667d                                 // 5% APR, monthly
 // (1d + rate).pow(360)                                // => 4.4677496530564605163d
 // (250000.00d) * rate * (1d + rate).pow(360)          // => 4653.9096117251905848629d
-// (1d + rate).pow_round(360, 10, "half_even")         // => 4.4677496531d — guard digits, one rounding
+// (1d + rate).pow_round(360, 10, rounding.half_even) // => 4.4677496531d — guard digits, one rounding
 // ```
 //
 //kavun:member pow pure func(int exponent) decimal
@@ -503,20 +503,21 @@ func decimalPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // `round(Decimal, n)` answers. A negative `n` rounds to tens, hundreds, … and answers a whole number:
 //
 // ```go
-// rule := "half_even"                    // typically read from configuration
+// rule := rounding.half_even
 // (2.345d).round(2, rule)                // => 2.34d
 // (1.5d).round(2, rule).format("s")      // => "1.50" — exactly two places, padded
 // (1234.5d).round(-2, rule)              // => 1200d
-// (2.5d).round(-1, "half_up")            // => 0d
-// (1d).round(20, "up")                   // Error: invalid_value: (round) places must be between -38 and 19
+// (2.5d).round(-1, rounding.half_up)     // => 0d
+// (1d).round(20, rounding.up)            // Error: invalid_value: (round) places must be between -38 and 19
+// (1d).round(2, "half_even")             // Error: invalid_argument_type: (round) argument mode expects type rounding, got string
 // ```
 //
 // Each mode also has a **twin** that spells it in the name, for the common case where the rule is fixed:
 // `round_ceiling(n)`, `round_floor(n)`, `round_down(n)`, `round_up(n)`, `round_half_down(n)`, `round_half_up(n)`,
-// `round_half_even(n)`. A twin answers exactly what `round(n, "<mode>")` answers:
+// `round_half_even(n)`. A twin answers exactly what `round(n, rounding.<mode>)` answers:
 //
 // ```go
-// (2.345d).round_half_up(2)     // => 2.35d — same as (2.345d).round(2, "half_up")
+// (2.345d).round_half_up(2)     // => 2.35d — same as (2.345d).round(2, rounding.half_up)
 // (2.4d).round_ceiling(0)       // => 3d — a direction applies to any fraction, not just ties
 // (-2.9d).round_down(0)         // => -2d — toward zero
 // ```
@@ -524,7 +525,7 @@ func decimalPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // There is **no plain `round()` with a default mode, no `floor()`, `ceil()` or `trunc()`**: every rounding states
 // its mode. Floor is `round_floor(0)`, ceiling `round_ceiling(0)`, truncation `round_down(n)`.
 //
-//kavun:member round pure func(int n, string mode) decimal
+//kavun:member round pure func(int n, rounding mode) decimal
 func decimalRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -605,12 +606,12 @@ func decimalRoundFixed(v Value, id member.ID, args []Value, mode string) (Value,
 // Round to a multiple of `m` with the rounding `mode`.
 //
 // ```go
-// (2.37d).round_to_multiple(0.05d, "half_up")    // => 2.35d — Swiss/Swedish cash rounding; the result has m's scale
-// (183.47d).round_to_multiple(10, "ceiling")     // => 190d — "the next whole 10"
-// (2.37d).round_to_multiple(0, "half_up")        // Error: invalid_value: (round_to_multiple) the multiple must be positive, got 0
+// (2.37d).round_to_multiple(0.05d, rounding.half_up)    // => 2.35d — Swiss/Swedish cash rounding; the result has m's scale
+// (183.47d).round_to_multiple(10, rounding.ceiling)     // => 190d — "the next whole 10"
+// (2.37d).round_to_multiple(0, rounding.half_up)        // Error: invalid_value: (round_to_multiple) the multiple must be positive, got 0
 // ```
 //
-//kavun:member round_to_multiple pure func(decimal m, string mode) decimal
+//kavun:member round_to_multiple pure func(decimal m, rounding mode) decimal
 func decimalRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -631,11 +632,11 @@ func decimalRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, e
 // Round to at most `k` significant digits with the rounding `mode`.
 //
 // ```go
-// (1.09875d).round_significant(5, "half_even")   // => 1.0988d — at most 5 significant digits, an FX quote
-// (9.99d).round_significant(2, "half_up")        // => 10.0d — the carry adds a digit no scale can drop
+// (1.09875d).round_significant(5, rounding.half_even)   // => 1.0988d — at most 5 significant digits, an FX quote
+// (9.99d).round_significant(2, rounding.half_up)        // => 10.0d — the carry adds a digit no scale can drop
 // ```
 //
-//kavun:member round_significant pure func(int k, string mode) decimal
+//kavun:member round_significant pure func(int k, rounding mode) decimal
 func decimalRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -653,7 +654,7 @@ func decimalRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, 
 // Divide by `y`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member div_round pure func(decimal y, int n, string mode) decimal
+//kavun:member div_round pure func(decimal y, int n, rounding mode) decimal
 func decimalDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -671,7 +672,7 @@ func decimalDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Multiply by `y`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_round pure func(decimal y, int n, string mode) decimal
+//kavun:member mul_round pure func(decimal y, int n, rounding mode) decimal
 func decimalMulRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -689,7 +690,7 @@ func decimalMulRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer `x * r / 100`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_percent_round pure func(decimal r, int n, string mode) decimal
+//kavun:member mul_percent_round pure func(decimal r, int n, rounding mode) decimal
 func decimalMulPercentRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -707,7 +708,7 @@ func decimalMulPercentRound(_ VM, v Value, id member.ID, args []Value) (Value, e
 // Answer `x * b + c`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_add_round pure func(decimal b, decimal c, int n, string mode) decimal
+//kavun:member mul_add_round pure func(decimal b, decimal c, int n, rounding mode) decimal
 func decimalMulAddRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -729,7 +730,7 @@ func decimalMulAddRound(_ VM, v Value, id member.ID, args []Value) (Value, error
 // Answer `x * b / c`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member mul_div_round pure func(decimal b, decimal c, int n, string mode) decimal
+//kavun:member mul_div_round pure func(decimal b, decimal c, int n, rounding mode) decimal
 func decimalMulDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -751,7 +752,7 @@ func decimalMulDivRound(_ VM, v Value, id member.ID, args []Value) (Value, error
 // Answer the square root, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member sqrt_round pure func(int n, string mode) decimal
+//kavun:member sqrt_round pure func(int n, rounding mode) decimal
 func decimalSqrtRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -765,7 +766,7 @@ func decimalSqrtRound(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // Answer *e* raised to the value, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member exp_round pure func(int n, string mode) decimal
+//kavun:member exp_round pure func(int n, rounding mode) decimal
 func decimalExpRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -782,7 +783,7 @@ func decimalExpRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the natural logarithm, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member ln_round pure func(int n, string mode) decimal
+//kavun:member ln_round pure func(int n, rounding mode) decimal
 func decimalLnRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -796,7 +797,7 @@ func decimalLnRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the base-10 logarithm, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member log10_round pure func(int n, string mode) decimal
+//kavun:member log10_round pure func(int n, rounding mode) decimal
 func decimalLog10Round(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -810,7 +811,7 @@ func decimalLog10Round(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // Answer the base-2 logarithm, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member log2_round pure func(int n, string mode) decimal
+//kavun:member log2_round pure func(int n, rounding mode) decimal
 func decimalLog2Round(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -824,7 +825,7 @@ func decimalLog2Round(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // Raise the value to the integer `k`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member pow_round pure func(int k, int n, string mode) decimal
+//kavun:member pow_round pure func(int k, int n, rounding mode) decimal
 func decimalPowRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -842,7 +843,7 @@ func decimalPowRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer the `k`-th root, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member nth_root_round pure func(int k, int n, string mode) decimal
+//kavun:member nth_root_round pure func(int k, int n, rounding mode) decimal
 func decimalNthRootRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -863,7 +864,7 @@ func decimalNthRootRound(_ VM, v Value, id member.ID, args []Value) (Value, erro
 // Raise the value to `p/q`, rounding once to scale `n` with `mode`; see [the `*_round`
 // members](#arithmetic-straight-to-a-scale--the-_round-members).
 //
-//kavun:member pow_rational_round pure func(int p, int q, int n, string mode) decimal
+//kavun:member pow_rational_round pure func(int p, int q, int n, rounding mode) decimal
 func decimalPowRationalRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1070,7 +1071,7 @@ func decimalAllocateEqual(_ VM, v Value, id member.ID, args []Value) (Value, err
 // Allocate into `k` equal shares rounded with `mode`, the share at `index` taking what is left; see [Allocating an
 // amount](#allocating-an-amount).
 //
-//kavun:member allocate_equal_residual pure func(int k, int n, int index, string mode) array
+//kavun:member allocate_equal_residual pure func(int k, int n, int index, rounding mode) array
 func decimalAllocateEqualResidual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
@@ -1116,7 +1117,7 @@ func decimalAllocate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Allocate proportionally to `ratios`, each share rounded with `mode` and the one at `index` taking what is left; see
 // [Allocating an amount](#allocating-an-amount).
 //
-//kavun:member allocate_residual pure func(array ratios, int n, int index, string mode) array
+//kavun:member allocate_residual pure func(array ratios, int n, int index, rounding mode) array
 func decimalAllocateResidual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)

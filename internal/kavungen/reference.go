@@ -68,12 +68,13 @@ func buildReference(models []*packageModel, origin, coreVersion, docsURL string,
 			doc, found := o.absoluteDoc(t.decl.Doc)
 			links = append(links, found...)
 			ref.Types = append(ref.Types, reference.Type{
-				Name:    t.decl.Name,
-				Module:  owner,
-				Summary: doc.Summary,
-				Doc:     docBlocks(doc),
-				Pos:     refPos(m, t.decl.Pos),
-				Members: refCallables(m, o, &links),
+				Name:     t.decl.Name,
+				Module:   owner,
+				Summary:  doc.Summary,
+				Doc:      docBlocks(doc),
+				Pos:      refPos(m, t.decl.Pos),
+				Members:  refCallables(m, o, &links),
+				Elements: t.decl.Elements,
 			})
 		}
 		if m.builtins != nil {
@@ -116,6 +117,7 @@ func buildReference(models []*packageModel, origin, coreVersion, docsURL string,
 	}
 	checkLoaded(origin, types, modules, builtinFuncs, loaded, &errs)
 	checkTypeNames(models, types, loaded, partial, &errs)
+	checkEnumNames(types, modules, builtinFuncs, loaded, &errs)
 	if len(errs) == 0 {
 		checkTargets(ref, loaded, links, partial, &errs)
 	}
@@ -161,6 +163,28 @@ func checkTypeNames(models []*packageModel, types map[string]Directive, loaded [
 		check(m.builtinFuncs)
 		check(m.moduleFuncs)
 		check(m.moduleConsts)
+	}
+}
+
+// checkEnumNames refuses an enum (//kavun:enum) named like a builtin function or a module the run or a loaded
+// reference declares: a script's builtin or module name hides it, so the registration refuses it at init.
+func checkEnumNames(types, modules, builtins map[string]Directive, loaded []*reference.Reference, errs *errorList) {
+	for name, d := range types {
+		if d.Kind != KindEnum {
+			continue
+		}
+		_, isModule := modules[name]
+		_, isBuiltin := builtins[name]
+		for _, r := range loaded {
+			isModule = isModule || slices.ContainsFunc(r.Modules, func(m reference.Module) bool { return m.Name == name })
+			isBuiltin = isBuiltin || r.Builtins != nil && slices.ContainsFunc(r.Builtins.Functions, func(f reference.Callable) bool { return f.Name == name })
+		}
+		switch {
+		case isBuiltin:
+			errs.add(d.Pos, "//kavun:enum %s: the name is a builtin function's, which would hide the enum: an enum takes a name of its own", name)
+		case isModule:
+			errs.add(d.Pos, "//kavun:enum %s: the name is a module's: an enum takes a name of its own", name)
+		}
 	}
 }
 

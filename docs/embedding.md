@@ -372,6 +372,44 @@ type's hooks before `Register`. `core.UnregisterModule(typeID)` removes an embed
 (teardown, tests); `kavun.ModuleNames()` lists every registered module. The standard modules are built the same
 way, one package each under `stdlib/` — `stdlib/fs` is a compact example of a module with an owned type.
 
+### Enums
+
+A host declares an enum of its own with `core.RegisterEnum(name, elements...)` (or `core.MustRegisterEnum`, which
+panics on a refusal), in an `init()` before the first script is compiled. It is a builtin enum, as Kavun's
+`rounding` is ([language.md § Builtin enums](language.md#builtin-enums)): named globally in every script, in every
+type position and every namespace form (`level.high`, `level(s)`, `keys(level)`, `for name, e in level`), its
+elements ordered by declaration, its text and dict key the element's name. One descriptor exists per process, so
+an element is the same value in every script, every VM and every decoded program:
+
+```go
+var Level *core.Enum
+
+func init() {
+    core.SetHostVersion(1, 0) // an enum is an extension: see "Bytecode" below
+    Level = core.MustRegisterEnum("level", "low", "high")
+}
+```
+
+The name must be free — no type, module-owned type, other enum, builtin function (`len`, `keys`, …) or module (`fin`,
+`json`, an embedder's) has it, and it is not `type` — and undotted (a module or builtin registered after the enum
+refuses its name in turn); the elements are distinct
+lowercase snake_case names, not `_`. A native reads a parameter of the enum with `core.EnumOf(v)` (the enum, by
+identity: `e == Level`) and `core.EnumElementName(v)`, refusing anything else with
+`errs.NewParameterTypeError(fn, param, "level", core.DeclaredTypeName(v))`, and declares the parameter `level` in its `//kavun:fn` /
+`//kavun:member` header. `core.LookupEnum(name)` answers a registered enum, `core.RegisteredEnums()` all of them,
+`(*core.Enum).Elements()` / `Names()` an enum's elements and their names; `core.UnregisterEnum(name)` removes a host's (teardown, tests). Like the type registry, the enum registry is not
+synchronized: register and unregister only while no script compiles, decodes or runs.
+
+The same registration can be generated: `//kavun:enum level low high`, ending the doc comment of a package-level
+`var Level *core.Enum` with no value, makes `kavun-gen` write the `MustRegisterEnum` call into the package's
+`kavun_gen.go` and a reference page for the type, its elements listed
+([conventions.md § Declaring native functions](conventions.md#declaring-native-functions-directives-and-kavun-gen)).
+
+Bytecode names a registered enum and its elements instead of carrying it: decoding resolves the name to this
+process's descriptor, and a blob naming an enum the process does not register, or registers with other elements,
+is refused with `vm.ErrIncompatible` (wrapping `core.ErrUnknownEnum`). Removing an enum or changing its elements
+is a host **major** bump; adding one, a minor.
+
 ### Checking your doc examples
 
 The fenced ```` ```go ```` examples of your `//kavun:` doc comments are tests, as Kavun's own are
@@ -583,10 +621,10 @@ func (s ed25519Signer) Verify(data, tag []byte) error {
 **Versions tell whether a trusted blob still means the same thing.** Every blob carries two: the engine's
 (`vm.CoreVersion()`) and yours (`core.SetHostVersion(major, minor)`). `Decode` runs a blob iff, for each, the
 major is equal and the blob's minor is not above the running one; otherwise `vm.ErrIncompatible` — recompile from
-source. Your version is **mandatory once you register types or modules** (`Encode` and `Decode` refuse with
+source. Your version is **mandatory once you register types, modules or enums** (`Encode` and `Decode` refuse with
 `vm.ErrHostVersionUnset` until it is set), and keeping it right is your duty — a stale version is undetectable:
 
-- bump the **minor** when you add — a type, a module, a function in a free slot, a wider default grant;
+- bump the **minor** when you add — a type, a module, an enum, a function in a free slot, a wider default grant;
 - bump the **major** when something that exists changes meaning — you move `myFunc` from slot 3 to slot 4, and
   put `otherFunc` in slot 3: old bytecode calling slot 3 would now call `otherFunc`;
 - a behaviour fix bumps nothing.

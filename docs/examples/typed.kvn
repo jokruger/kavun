@@ -9,7 +9,7 @@ io := import("io")
 // `?` lets the caller have no value, the default is what the parameter holds then
 fee := func(decimal amount, int ?tier = 1) decimal {
   rate := if tier >= 3 then 0.005d else if tier == 2 then 0.01d else 0.015d
-  return (amount * rate).round(2, "half_even")
+  return (amount * rate).round(2, rounding.half_even)
 }
 
 // several results, named and typed: the end of the body answers [count, total]

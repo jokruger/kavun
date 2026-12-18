@@ -18,22 +18,22 @@ rate).
 
 ## Members
 
-- [`accrue(decimal principal, fin.year_fraction f, string rule, int scale, string mode) decimal`](#accrue)
+- [`accrue(decimal principal, fin.year_fraction f, string rule, int scale, rounding mode) decimal`](#accrue)
 - [`array([array ?default]) array ?value`](#array)
 - [`band(decimal amount[, record ?default]) record ?band`](#band)
 - [`bands() array`](#bands)
-- [`charge(decimal amount, string rule, int scale, string mode) decimal`](#charge)
-- [`charge_parts(decimal amount, string rule, int scale, string mode) array`](#charge_parts)
+- [`charge(decimal amount, string rule, int scale, rounding mode) decimal`](#charge)
+- [`charge_parts(decimal amount, string rule, int scale, rounding mode) array`](#charge_parts)
 - [`copy() fin.tiered_rates`](#copy)
 - [`format([string spec]) string`](#format)
 - [`freeze() fin.tiered_rates`](#freeze)
 - [`is_true() bool`](#is_true)
-- [`rate(decimal amount, string rule, int scale, string mode) decimal`](#rate)
+- [`rate(decimal amount, string rule, int scale, rounding mode) decimal`](#rate)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`string([string ?default]) string ?value`](#string)
 
 <a id="accrue"></a>
-### `accrue(decimal principal, fin.year_fraction f, string rule, int scale, string mode) decimal`
+### `accrue(decimal principal, fin.year_fraction f, string rule, int scale, rounding mode) decimal`
 
 Answer the interest on `principal` over a year fraction `f`.
 
@@ -70,19 +70,19 @@ tc.band(-1, undefined)            // => undefined
 Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.tiered_rates(t.bands()) == t`.
 
 <a id="charge"></a>
-### `charge(decimal amount, string rule, int scale, string mode) decimal`
+### `charge(decimal amount, string rule, int scale, rounding mode) decimal`
 
 Answer the charge on `amount` under `rule`, rounded once.
 
 ```go
 fin := import("fin")
 tr := fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009")
-tr.charge(15000, "whole", 2, "half_even")       // => 135.00d — all of it at the 10000 band's rate
-tr.charge(15000, "marginal", 2, "half_even")    // => 113.00d — 5.00 + 63.00 + 45.00
+tr.charge(15000, "whole", 2, rounding.half_even)       // => 135.00d — all of it at the 10000 band's rate
+tr.charge(15000, "marginal", 2, rounding.half_even)    // => 113.00d — 5.00 + 63.00 + 45.00
 ```
 
 <a id="charge_parts"></a>
-### `charge_parts(decimal amount, string rule, int scale, string mode) array`
+### `charge_parts(decimal amount, string rule, int scale, rounding mode) array`
 
 Answer each band's slice of the charge, as `[{from, to, rate, fixed, amount}]`; see [`charge`](#charge).
 
@@ -107,7 +107,7 @@ Answer the table itself; see [`copy`](#copy).
 Report truthiness: the zero-rate table is falsy.
 
 <a id="rate"></a>
-### `rate(decimal amount, string rule, int scale, string mode) decimal`
+### `rate(decimal amount, string rule, int scale, rounding mode) decimal`
 
 Answer the applied rate (blended under `"marginal"`) — for statements, not postings.
 

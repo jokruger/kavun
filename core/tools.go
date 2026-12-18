@@ -1745,12 +1745,12 @@ func keyTypeError(name string, recv Value, k Value) error {
 	return e
 }
 
-// roundingMode is one of the seven rounding modes a script names. The names are Python's `decimal` module's,
-// lowercased and without the ROUND_ prefix, because that is the reference a reader brings: `down` is toward zero
-// and `up` away from it, while `floor` / `ceiling` are the directions toward −∞ / +∞. A mode is a string argument
-// because in a real application it is configuration, not code; the round_<mode>(n) twins spell the same names as
-// suffixes for the common case where it is fixed. decimal rounds with dec128 (roundingMode.dec128); float rounds
-// its shortest decimal text with roundsUp — one table, two engines, the same seven readings.
+// roundingMode is one of the seven rounding modes, the elements of the enum rounding (core/rounding.go), keyed by
+// their names. The names are Python's `decimal` module's, lowercased and without the ROUND_ prefix, because that is
+// the reference a reader brings: `down` is toward zero and `up` away from it, while `floor` / `ceiling` are the
+// directions toward −∞ / +∞. The round_<mode>(n) twins spell the same names as suffixes. decimal rounds with dec128
+// (roundingMode.dec128); float rounds its shortest decimal text with roundsUp — one table, two engines, the same
+// seven readings.
 type roundingMode uint8
 
 const (
@@ -1772,9 +1772,6 @@ var roundingModes = map[string]roundingMode{
 	"half_up":   roundHalfUp,
 	"half_even": roundHalfEven,
 }
-
-// roundingModeNames lists the accepted names in the order the docs present them, for the error message.
-const roundingModeNames = "ceiling, floor, down, up, half_down, half_up, half_even"
 
 // dec128 answers the dec128 mode with the same reading. dec128's ROUND_NAN has no name on purpose: refusing a loss
 // is rescale(n)'s job, and it is meaningless for the division-shaped operations, which lose digits by nature.
@@ -1817,22 +1814,6 @@ func (m roundingMode) roundsUp(negative, odd bool, half int) bool {
 	default: // half_even
 		return half > 0 || (half == 0 && odd)
 	}
-}
-
-// roundingModeArg reads a rounding-mode argument: a string naming one of the seven modes, exactly. An unknown name
-// raises and lists the valid ones — a mode read from configuration must fail loudly, never fall back to a default.
-//
-// PURE by contract.
-func roundingModeArg(name, pos string, a Value) (roundingMode, error) {
-	s, err := TextArg(name, pos, a)
-	if err != nil {
-		return 0, withoutHint(err) // a number's text is no mode
-	}
-	mode, ok := roundingModes[s]
-	if !ok {
-		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) unknown rounding mode %q, expected one of: %s", name, s, roundingModeNames))
-	}
-	return mode, nil
 }
 
 // RenderFormat is format() for a value whose render is its String hook: the generic spec over the render, and

@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -943,6 +944,128 @@ if mode == 2 { status("Shipped") }
 			require.Equal(t, "status", e.Name())
 		}
 	}
+}
+
+// An enum declared in Go (rounding, an embedder's) travels in bytecode by reference: a decoded program's elements
+// are the registered descriptor's, the same across decodes and equal to the host's; bytecode naming an enum this
+// process does not register — or registers with other elements — is refused as incompatible.
+func TestCompiledEncodeRegisteredEnums(t *testing.T) {
+	src := `
+f := func(rounding m) rounding { return m }
+out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, rounding.half_up).format("v"), keys(host_level)]
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+		var firsts []core.Value
+		for range 2 {
+			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			out := d.MustGet("out")
+			require.Equal(t, `[rounding.half_even, host_level.mid, rounding.up, "2.35d", ["low", "mid", "high"]]`, out.String())
+			first, _ := out.AsArray()
+			e, ok := core.EnumOf(first[0])
+			require.True(t, ok && e == core.Rounding, "%v", e)
+			e, ok = core.EnumOf(first[1])
+			require.True(t, ok && e == hostLevel, "%v", e)
+			firsts = append(firsts, first[0])
+		}
+		require.True(t, firsts[0].Equal(firsts[1]))
+	}
+
+	// an enum registered only while the script is compiled: its bytecode is refused once it is gone, and when a
+	// later registration of the name declares other elements
+	_, err := core.RegisterEnum("encode_probe", "a", "b")
+	require.NoError(t, err)
+	c, err := kavun.NewScript([]byte(`out = encode_probe.b`), "out").Compile()
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	require.NoError(t, c.Encode(&buf, nil))
+	data := buf.Bytes()
+	d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+	require.NoError(t, err)
+	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.Equal(t, "encode_probe.b", d.MustGet("out").String())
+
+	require.NoError(t, core.UnregisterEnum("encode_probe"))
+	_, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
+	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
+	require.True(t, errors.Is(err, core.ErrUnknownEnum), "%v", err)
+	_, err = kavun.NewScript([]byte(`out = encode_probe.b`), "out").Compile()
+	require.Error(t, err)
+
+	_, err = core.RegisterEnum("encode_probe", "a", "c")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("encode_probe")) })
+	_, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
+	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
+
+	// a registration is refused whole: a taken or malformed name, no element, a malformed or repeated element
+	for _, bad := range []struct {
+		name  string
+		elems []string
+		want  string
+	}{
+		{"rounding", []string{"a"}, "the name is a type's already"},
+		{"int", []string{"a"}, "enum \"int\""},
+		{"fin.level", []string{"a"}, "a dotted name is a module's"},
+		{"Level", []string{"a"}, "enum \"Level\""},
+		{"level_probe", nil, "0 elements"},
+		{"level_probe", []string{"a", "a"}, "element \"a\" is declared twice"},
+		{"level_probe", []string{"_"}, "element \"_\" is no element name"},
+		{"level_probe", []string{"Low"}, "element \"Low\" is no element name"},
+		// a name a script's builtin or module would hide: unreachable, so refused
+		{"len", []string{"a"}, "the name is a builtin function's"},
+		{"keys", []string{"a"}, "the name is a builtin function's"},
+		{"recover", []string{"a"}, "the name is a builtin function's"},
+		{"fin", []string{"a"}, "the name is a module's"},
+		{"json", []string{"a"}, "the name is a module's"},
+		{"type", []string{"a"}, "enum \"type\""},
+		{"any", []string{"a"}, "reserved"},
+	} {
+		_, err := core.RegisterEnum(bad.name, bad.elems...)
+		require.True(t, err != nil && strings.Contains(err.Error(), bad.want), "%s %v: %v", bad.name, bad.elems, err)
+		_, ok := core.LookupEnum("level_probe")
+		require.True(t, !ok)
+	}
+
+	// two registrations of one name are two types: a refusal names each by its registration
+	_, err = core.RegisterEnum("serial_probe", "a")
+	require.NoError(t, err)
+	held, err := kavun.NewScript([]byte(`out = x`), "serial_probe ?x", "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, core.UnregisterEnum("serial_probe"))
+	_, err = core.RegisterEnum("serial_probe", "a")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("serial_probe")) })
+	maker, err := kavun.NewScript([]byte(`out = serial_probe.a`), "out").Compile()
+	require.NoError(t, err)
+	require.NoError(t, maker.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	err = held.Set("x", maker.MustGet("out"))
+	require.Error(t, err)
+	m := regexp.MustCompile(`\(x\) expects type serial_probe \(registered by the host, #(\d+)\), got serial_probe \(registered by the host, #(\d+)\)$`).FindStringSubmatch(err.Error())
+	require.True(t, m != nil && m[1] != m[2], "%v", err)
+
+	// an embedder module's name, and the other way round: a module named like a registered enum
+	require.NoError(t, core.NewModule(251, "enum_probe_mod", true).Register())
+	t.Cleanup(func() { require.NoError(t, core.UnregisterModule(251)) })
+	_, err = core.RegisterEnum("enum_probe_mod", "a")
+	require.True(t, err != nil && strings.Contains(err.Error(), "the name is a module's"), "%v", err)
+	_, err = core.RegisterEnum("mod_probe_enum", "a")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("mod_probe_enum")) })
+	err = core.NewModule(252, "mod_probe_enum", true).Register()
+	require.True(t, err != nil && strings.Contains(err.Error(), "the name is a registered enum's"), "%v", err)
+
+	// Kavun's own enums are not the host's to remove
+	require.Error(t, core.UnregisterEnum("rounding"))
+	require.Error(t, core.UnregisterEnum("no_such_enum"))
 }
 
 // The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and

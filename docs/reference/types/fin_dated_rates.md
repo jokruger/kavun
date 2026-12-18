@@ -18,9 +18,9 @@ a `time` raise (see [the argument contract](../modules/fin.md)).
 
 ## Members
 
-- [`accrue_between(decimal principal, date start, date end, string convention, int scale, string mode) decimal`](#accrue_between)
-- [`accrue_parts_between(decimal principal, date start, date end, string convention, int scale, string mode) array`](#accrue_parts_between)
-- [`apply(decimal amount, date on, int scale, string mode) decimal` / `apply(decimal amount, date on, decimal fallback, int scale, string mode) decimal`](#apply)
+- [`accrue_between(decimal principal, date start, date end, string convention, int scale, rounding mode) decimal`](#accrue_between)
+- [`accrue_parts_between(decimal principal, date start, date end, string convention, int scale, rounding mode) array`](#accrue_parts_between)
+- [`apply(decimal amount, date on, int scale, rounding mode) decimal` / `apply(decimal amount, date on, decimal fallback, int scale, rounding mode) decimal`](#apply)
 - [`array([array ?default]) array ?value`](#array)
 - [`at(date on[, decimal fallback]) decimal`](#at)
 - [`bands() array`](#bands)
@@ -32,23 +32,23 @@ a `time` raise (see [the argument contract](../modules/fin.md)).
 - [`string([string ?default]) string ?value`](#string)
 
 <a id="accrue_between"></a>
-### `accrue_between(decimal principal, date start, date end, string convention, int scale, string mode) decimal`
+### `accrue_between(decimal principal, date start, date end, string convention, int scale, rounding mode) decimal`
 
 Answer the interest on `principal` from `start` to `end`, the rate changing at band dates.
 
 ```go
 fin := import("fin")
 dr := fin.dated_rates("2026-01-01:0.04, 2026-07-01:0.02")
-dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, "half_even")   // => 299.18d — 198.36 + 100.82
+dr.accrue_between(10000, d"2026-01-01", d"2027-01-01", "ACT/365F", 2, rounding.half_even)   // => 299.18d — 198.36 + 100.82
 ```
 
 <a id="accrue_parts_between"></a>
-### `accrue_parts_between(decimal principal, date start, date end, string convention, int scale, string mode) array`
+### `accrue_parts_between(decimal principal, date start, date end, string convention, int scale, rounding mode) array`
 
 Answer each stretch of the accrual, as `[{start, end, rate, amount}]`; see [`accrue_between`](#accrue_between).
 
 <a id="apply"></a>
-### `apply(decimal amount, date on, int scale, string mode) decimal` / `apply(decimal amount, date on, decimal fallback, int scale, string mode) decimal`
+### `apply(decimal amount, date on, int scale, rounding mode) decimal` / `apply(decimal amount, date on, decimal fallback, int scale, rounding mode) decimal`
 
 Answer `amount` × the rate in force on `on`, rounded once.
 

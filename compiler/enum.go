@@ -73,15 +73,28 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 	return nil
 }
 
-// enumNamed answers the enum symbol e names — an identifier resolving to an enum declaration — and nil for any
-// other expression.
+// enumNamed answers the enum symbol e names — an identifier resolving to an enum declaration, or to a registered
+// enum (rounding) no scope hides — and nil for any other expression.
 func (c *Compiler) enumNamed(e ast.Expression) *Symbol {
 	id, ok := e.(*expression.Identifier)
 	if !ok {
 		return nil
 	}
-	if sym, _, ok := c.symbolTable.Lookup(id.Name); ok && sym.Scope == ScopeAlias && sym.Enum != nil {
-		return sym
+	return c.enumSymbol(id.Name)
+}
+
+// enumSymbol answers the enum symbol name resolves to in value position: an enum declaration's, or — where no scope
+// defines the name — a registered enum's (core.LookupEnum: a symbol of no scope's, made here), nil for anything else.
+// A variable or an alias of the name hides a registered enum, as it hides a builtin function.
+func (c *Compiler) enumSymbol(name string) *Symbol {
+	if sym, _, ok := c.symbolTable.Lookup(name); ok {
+		if sym.Scope == ScopeAlias && sym.Enum != nil {
+			return sym
+		}
+		return nil
+	}
+	if e, ok := core.LookupEnum(name); ok {
+		return &Symbol{Name: name, Scope: ScopeAlias, Index: -1, Alias: []string{name}, Enum: e}
 	}
 	return nil
 }

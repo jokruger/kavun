@@ -24,6 +24,9 @@ func init() {
 	}
 
 	for i, fn := range fns {
+		if _, ok := core.LookupEnum(fn.Name); ok { // an enum registered first would be unreachable: refuse loudly
+			panic("builtin " + fn.Name + ": the name is a registered enum's")
+		}
 		id := uint64(core.GlobalSlotBase) + i
 		core.BuiltinFunctions[id] = fn
 		BuiltinFunctions[fn.Name] = core.BuiltinFunctionValue(id)

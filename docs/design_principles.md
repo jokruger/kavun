@@ -547,7 +547,7 @@ reader could not tell which.
 ```go
 [1, 2].index(9, -1)                              // -1
 9 in [1, 2]                                      // false — the test asked first
-import("fin").root(x => x - 20, 10, "half_even") // raises not_found; hint: test first: fin.brackets(f)
+import("fin").root(x => x - 20, 10, rounding.half_even) // raises not_found; hint: test first: fin.brackets(f)
 "ab".index_if(c => c > 'x')                      // raises not_found; hint: pass a default: index_if(fn, default), …
 ```
 

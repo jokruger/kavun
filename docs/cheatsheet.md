@@ -75,6 +75,7 @@ status st = status.pending            // a typed slot holds this enum's elements
 st = status("shipped")                // text -> element by exact name; anything else raises conversion
 // status names a type and its elements, never a value: x := status, f(status) are compile errors;
 // for name, e in status { }, len(status), "pending" in status, keys(status), values(status) are its forms
+rounding r = rounding.half_even       // a builtin enum: named globally, every form above; rounding modes take it only
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)
@@ -546,15 +547,15 @@ rand := import("rand");   g := rand.generator(1); g.draw_int(1, 7); [1, 2, 3].sh
 fs := import("fs");       fs.read_file("./data.txt")  // fs.open/create answer an fs.file
 exec := import("exec");   exec.exec("echo", "hi").output()
 path := import("path");   path.join("a", "b.txt")
-fin := import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")  // -483.32
+fin := import("fin");     fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)  // -483.32
 v7, v8 := import("uuid"); v7(rand.generator(1), clock.now())   // v1/v4/v6/v7 take a generator; os.uuid_v4()/os.uuid_v7(): CSPRNG
 ```
 
-`fin` money/rates are `decimal|int` (a float or text raises: `decimal(s)`), counts an `int`, dates a `date` (`date(s)` for text), every rounding is the trailing `(scale, mode)`, enum names
-are exact (`"arrears"`/`"advance"`), and `npv`'s first flow is at t = 0 (undiscounted, unlike a spreadsheet).
+`fin` money/rates are `decimal|int` (a float or text raises: `decimal(s)`), counts an `int`, dates a `date` (`date(s)` for text), every rounding is the trailing `(scale, mode)` with `mode` a
+`rounding` element, option names are exact (`"arrears"`/`"advance"`), and `npv`'s first flow is at t = 0 (undiscounted, unlike a spreadsheet).
 Interest over a period takes an exact year fraction: `fin.accrue_simple(p, rate,
-fin.year_fraction_between(start, end, "ACT/365F"), 2, "half_even")`. Product tables are built once from their text form:
-`fin.tiered_rates("0:0.005, 1000:0.007").charge(15000, "marginal", 2, "half_even")`.
+fin.year_fraction_between(start, end, "ACT/365F"), 2, rounding.half_even)`. Product tables are built once from their text form:
+`fin.tiered_rates("0:0.005, 1000:0.007").charge(15000, "marginal", 2, rounding.half_even)`.
 
 ## Strings, f-strings & format
 
@@ -801,11 +802,12 @@ re.date.match_all("2026-01-31, 2026-02-28").len() // 2 -- unanchored, no \b; is_
 
 ## Decimal money math
 
-Compute wide, round once at the boundary. A rounding mode is a **string** (it is usually configuration) with
+Compute wide, round once at the boundary. A rounding mode is an element of the builtin enum `rounding`, with
 Python's names: `ceiling` `floor` `down` (toward zero) `up` (away from zero) `half_down` `half_up` `half_even`.
+A mode's name as a string is refused; text from configuration converts with `rounding(s)`.
 
 ```go
-rule := "half_even"
+rule := rounding.half_even               // rounding(config.mode) when the name is read at run time
 (2.345d).round(2, rule)                  // 2.34d  -- EXACTLY n places: (1.5d).round(2, rule) is 1.50d
 (2.345d).round_half_up(2)                // 2.35d  -- the fixed-mode twin: round_<mode>(n)
 (1234.5d).round(-2, rule)                // 1200d  -- negative n: tens, hundreds, ...
@@ -813,9 +815,9 @@ rule := "half_even"
 (10d).div_round(4, 2, rule)              // 2.50d  -- every (scale, mode) member ends in _round, one rounding each
 (1000d).mul_div_round(31, 365, 2, rule)  // 84.93d -- x*b/c, e.g. a day count
 (100.00d).mul_percent_round(7.5d, 2, rule)   // 7.50d
-(2.37d).round_to_multiple(0.05d, "half_up")  // 2.35d -- cash rounding
+(2.37d).round_to_multiple(0.05d, rounding.half_up)  // 2.35d -- cash rounding
 (1000.00d).allocate_equal(7, 2)          // 5 x 142.86d, 2 x 142.85d -- shares sum to EXACTLY the amount
-(1000.00d).allocate_equal_residual(7, 2, -1, "half_up")  // 6 x 142.86d, then 142.84d -- the last share absorbs it
+(1000.00d).allocate_equal_residual(7, 2, -1, rounding.half_up)  // 6 x 142.86d, then 142.84d -- the last share absorbs it
 q, r := (-7.5d).quo_rem(2)               // -3d, -1.5d -- truncated toward zero
 ```
 

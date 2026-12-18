@@ -547,11 +547,23 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 		stored, serr := ts.Store(v, site)
 		if serr != nil {
 			if c.checksLiterals() {
+				if e, isErr := serr.(*errs.Error); isErr && e.Hint == nil {
+					if el := enumElementNamed(ts, v); el != "" {
+						e.Hint = func() string { return hint.Fit("write the element " + el) }
+					}
+				}
 				return false, c.storeError(node, serr)
 			}
 			return false, nil
 		}
 		return stored.Type == v.Type && stored.Data == v.Data && stored.Ptr == v.Ptr, nil
+	}
+	// a source of known enum types the slot lists none of: `rounding r = st.up`, `int n = rounding.up`
+	if st, ok := c.staticType(e); ok && core.EnumStoreRefused(ts, st) {
+		if c.checksLiterals() {
+			return false, c.errorf(node, "%s", core.EnumStoreError(site, ts, st).Message)
+		}
+		return false, nil
 	}
 	src, soft, srcName, ok := c.staticTypes(e)
 	if !ok {
@@ -583,6 +595,27 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 		return false, nil
 	}
 	return isExact && len(ids) > 0, nil
+}
+
+// enumElementNamed answers the element `e.name` of the one enum the slot declared ts lists when the text constant v
+// names one of its elements, "" otherwise: the spelling a refused text store means.
+func enumElementNamed(ts core.TypeSet, v core.Value) string {
+	if v.Type != value.String {
+		return ""
+	}
+	text, _ := v.AsString()
+	found := ""
+	for _, m := range ts.Members {
+		if en := m.Enum(); en != nil {
+			if _, ok := en.Lookup(text); ok {
+				if found != "" {
+					return "" // two enums name it: no one spelling
+				}
+				found = en.Name() + "." + text
+			}
+		}
+	}
+	return found
 }
 
 // staticRestStore is what the compiler knows of storing the value of e into the typed rest variable sym (its
@@ -771,7 +804,7 @@ func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) string {
 	if found == nil {
 		return ""
 	}
-	if sym, _, ok := c.symbolTable.Lookup(found.Name()); !ok || sym.Scope != ScopeAlias || sym.Enum != found {
+	if sym := c.enumSymbol(found.Name()); sym == nil || sym.Enum != found {
 		return ""
 	}
 	return found.Name() + "." + lit.Value

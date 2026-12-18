@@ -16,8 +16,8 @@ subtotal := cart
   .reduce(0d, (acc, x) => acc + x)
 
 tax_rate := 0.07d
-rounding := "half_even"                           // the tax rule; in practice read from configuration
-tax      := subtotal.mul_round(tax_rate, 2, rounding)   // one rounding, at the boundary, to cents
+rule     := rounding("half_even")                 // the tax rule; in practice its name is read from configuration
+tax      := subtotal.mul_round(tax_rate, 2, rule)       // one rounding, at the boundary, to cents
 total    := subtotal + tax
 
 io.print(f"subtotal: {subtotal}")

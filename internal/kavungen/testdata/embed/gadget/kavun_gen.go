@@ -18,6 +18,11 @@ var _ = func() bool {
 	return true
 }()
 
+// init registers the enums declared by the //kavun:enum directives.
+func init() {
+	Level = core.MustRegisterEnum("level", "low", "high")
+}
+
 // gadgetMethods is the gadget type's member table,
 // generated from the directives in gadget_members.go.
 var gadgetMethods = []core.Method{

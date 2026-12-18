@@ -40,7 +40,7 @@ import (
 //
 // ```go
 // fin := import("fin")
-// fin.payment(0.005d, 60, 25000, 0, "arrears", 2, "half_even")   // => -483.32d — a 60-month loan at 0.5% a month
+// fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)   // => -483.32d — a 60-month loan at 0.5% a month
 // ```
 //
 // **The argument contract**, shared by every function:
@@ -61,10 +61,10 @@ import (
 // fin.days_between(date(20454), d"2026-03-01", "ACT/360")          // => 59 — epoch days, converted
 // fin.days_between("2026-01-01", d"2026-03-01", "ACT/360")         // Error: invalid_argument_type
 // fin.days_between(time("2026-01-01T00:00:00Z"), d"2026-03-01", "ACT/360")  // Error: invalid_argument_type
-// fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, "half_even") // => -483.32d
-// fin.payment("0.005", 60, 25000, 0, "arrears", 2, "half_even")     // Error: invalid_argument_type
-// fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, "half_even")    // Error: invalid_argument_type
-// fin.payment(0.005, 60, 25000, 0, "arrears", 2, "half_even")       // Error: invalid_argument_type
+// fin.payment(decimal("0.005"), int("60"), decimal("25000"), 0, "arrears", 2, rounding.half_even) // => -483.32d
+// fin.payment("0.005", 60, 25000, 0, "arrears", 2, rounding.half_even)     // Error: invalid_argument_type
+// fin.payment(0.005d, 60.0, 25000, 0, "arrears", 2, rounding.half_even)    // Error: invalid_argument_type
+// fin.payment(0.005, 60, 25000, 0, "arrears", 2, rounding.half_even)       // Error: invalid_argument_type
 // ```
 //
 // Data read from text — a JSON document, a CSV row — carries its dates and amounts as text: convert each field once,
@@ -78,8 +78,8 @@ import (
 // ```
 //
 // - Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read
-// them: scale 0…19, mode one of `ceiling`, `floor`, `down`, `up`, `half_down`, `half_up`, `half_even`. There is no
-// default scale or mode.
+// them: scale 0…19, mode an element of [`rounding`](kavun:type/rounding) (`rounding.half_even`, …; its name as
+// a string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.
 // - Enum arguments are **exact canonical names** (case-sensitive): `timing` is `"arrears"` (payments at period end)
 // or `"advance"` (at period start); `frequency` is `"annual"`, `"semiannual"`, `"quarterly"`, `"monthly"`,
 // `"weekly"` or `"daily"`. An unknown name raises and lists the accepted ones.
@@ -151,8 +151,8 @@ import (
 //	flows := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750},
 //	          {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250},
 //	          {date: d"2028-01-01", amount: 2750}]
-//	fin.xnpv(0.09d, flows, "ACT/365F", 2, "half_even")   // => 1706.87d
-//	fin.xirr(flows, "ACT/365F", 10, "half_even")         // => 0.2449124168d
+//	fin.xnpv(0.09d, flows, "ACT/365F", 2, rounding.half_even)   // => 1706.87d
+//	fin.xirr(flows, "ACT/365F", 10, rounding.half_even)         // => 0.2449124168d
 //
 // ```
 //
@@ -176,11 +176,11 @@ import (
 //	flows := [{date: d"2026-01-01", amount: -10000}, {date: d"2026-06-30", amount: 2750},
 //	          {date: d"2027-01-01", amount: 4250}, {date: d"2027-06-30", amount: 3250},
 //	          {date: d"2028-01-01", amount: 2750}]
-//	fin.root(x => x * x - 2, 10, "half_even")                     // => 1.4142135624d
-//	fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, "half_even"), 10, "half_even")   // xirr, spelled out
+//	fin.root(x => x * x - 2, 10, rounding.half_even)                     // => 1.4142135624d
+//	fin.root(r => fin.xnpv(r, flows, "ACT/365F", 12, rounding.half_even), 10, rounding.half_even)   // xirr, spelled out
 //	fin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9
-//	fin.root(x => x - 20, 10, "half_even")                        // Error: not_found
-//	fin.root(x => x - 20, {hi: 50}, 10, "half_even")              // => 20.0000000000d
+//	fin.root(x => x - 20, 10, rounding.half_even)                        // Error: not_found
+//	fin.root(x => x - 20, {hi: 50}, 10, rounding.half_even)              // => 20.0000000000d
 // ```
 //
 // The callback contract:
@@ -528,7 +528,7 @@ func finFromBasisPoints(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer `amount` × `rate`, rounded once.
 //
-//kavun:fn apply_rate slot=4 pure func(decimal amount, decimal rate, int scale, string mode) decimal
+//kavun:fn apply_rate slot=4 pure func(decimal amount, decimal rate, int scale, rounding mode) decimal
 func finApplyRate(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("apply_rate", args)
 	amount, rate, out := a.dec(0, "amount"), a.dec(1, "rate"), a.rounding(2)
@@ -554,7 +554,7 @@ func finExactProduct(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer `a` × `b` × `num` ÷ `den`, rounded once.
 //
-//kavun:fn mul_div_round slot=6 pure func(decimal a, decimal b, int num, int den, int scale, string mode) decimal
+//kavun:fn mul_div_round slot=6 pure func(decimal a, decimal b, int num, int den, int scale, rounding mode) decimal
 func finMulDivRound(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("mul_div_round", args)
 	x, y, num, den, out := a.dec(0, "a"), a.dec(1, "b"), a.int(2, "num"), a.int(3, "den"), a.rounding(4)
@@ -572,10 +572,10 @@ func finMulDivRound(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.nominal_to_effective(0.12d, 12, 10, "half_even")                     // => 0.1268250301d
+// fin.nominal_to_effective(0.12d, 12, 10, rounding.half_even)                     // => 0.1268250301d
 // ```
 //
-//kavun:fn nominal_to_effective slot=7 pure func(decimal nominal, int m, int scale, string mode) decimal
+//kavun:fn nominal_to_effective slot=7 pure func(decimal nominal, int m, int scale, rounding mode) decimal
 func finNominalToEffective(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("nominal_to_effective", args)
 	r, m, out := a.dec(0, "nominal"), a.int32(1, "m"), a.rounding(2)
@@ -588,7 +588,7 @@ func finNominalToEffective(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Convert an effective annual rate to the nominal annual rate compounded `m` times a year.
 //
-//kavun:fn effective_to_nominal slot=8 pure func(decimal effective, int m, int scale, string mode) decimal
+//kavun:fn effective_to_nominal slot=8 pure func(decimal effective, int m, int scale, rounding mode) decimal
 func finEffectiveToNominal(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("effective_to_nominal", args)
 	r, m, out := a.dec(0, "effective"), a.int32(1, "m"), a.rounding(2)
@@ -616,7 +616,7 @@ func finPerYear(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the compound factor (1 + `rate`) ^ `n`.
 //
-//kavun:fn compound_factor slot=10 pure func(decimal rate, int n, int scale, string mode) decimal
+//kavun:fn compound_factor slot=10 pure func(decimal rate, int n, int scale, rounding mode) decimal
 func finCompoundFactor(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("compound_factor", args)
 	rate, n, out := a.dec(0, "rate"), a.int(1, "n"), a.rounding(2)
@@ -629,7 +629,7 @@ func finCompoundFactor(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the discount factor 1 ÷ (1 + `rate`) ^ `n`.
 //
-//kavun:fn discount_factor slot=11 pure func(decimal rate, int n, int scale, string mode) decimal
+//kavun:fn discount_factor slot=11 pure func(decimal rate, int n, int scale, rounding mode) decimal
 func finDiscountFactor(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("discount_factor", args)
 	rate, n, out := a.dec(0, "rate"), a.int(1, "n"), a.rounding(2)
@@ -645,7 +645,7 @@ func finDiscountFactor(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the future-value annuity factor.
 //
-//kavun:fn annuity_factor_fv slot=12 pure func(decimal rate, int n, string timing, int scale, string mode) decimal
+//kavun:fn annuity_factor_fv slot=12 pure func(decimal rate, int n, string timing, int scale, rounding mode) decimal
 func finAnnuityFactorFV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("annuity_factor_fv", args)
 	rate, n, t, out := a.dec(0, "rate"), a.int(1, "n"), a.timing(2), a.rounding(3)
@@ -658,7 +658,7 @@ func finAnnuityFactorFV(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the present-value annuity factor.
 //
-//kavun:fn annuity_factor_pv slot=13 pure func(decimal rate, int n, string timing, int scale, string mode) decimal
+//kavun:fn annuity_factor_pv slot=13 pure func(decimal rate, int n, string timing, int scale, rounding mode) decimal
 func finAnnuityFactorPV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("annuity_factor_pv", args)
 	rate, n, t, out := a.dec(0, "rate"), a.int(1, "n"), a.timing(2), a.rounding(3)
@@ -671,7 +671,7 @@ func finAnnuityFactorPV(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the periodic payment that takes `pv` to `fv` over `n` periods (`PMT`).
 //
-//kavun:fn payment slot=14 pure func(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal
+//kavun:fn payment slot=14 pure func(decimal rate, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
 func finPayment(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("payment", args)
 	rate, n, pv, fv, t, out := a.dec(0, "rate"), a.int(1, "n"), a.dec(2, "pv"), a.dec(3, "fv"), a.timing(4), a.rounding(5)
@@ -686,10 +686,10 @@ func finPayment(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.present_value(0.005d, 60, -483.32d, 0, "arrears", 2, "half_even")   // => 25000.00d
+// fin.present_value(0.005d, 60, -483.32d, 0, "arrears", 2, rounding.half_even)   // => 25000.00d
 // ```
 //
-//kavun:fn present_value slot=15 pure func(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, string mode) decimal
+//kavun:fn present_value slot=15 pure func(decimal rate, int n, decimal pmt, decimal fv, string timing, int scale, rounding mode) decimal
 func finPresentValue(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("present_value", args)
 	rate, n, pmt, fv, t, out := a.dec(0, "rate"), a.int(1, "n"), a.dec(2, "pmt"), a.dec(3, "fv"), a.timing(4), a.rounding(5)
@@ -702,7 +702,7 @@ func finPresentValue(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the future value of a payment stream (`FV`).
 //
-//kavun:fn future_value slot=16 pure func(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, string mode) decimal
+//kavun:fn future_value slot=16 pure func(decimal rate, int n, decimal pmt, decimal pv, string timing, int scale, rounding mode) decimal
 func finFutureValue(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("future_value", args)
 	rate, n, pmt, pv, t, out := a.dec(0, "rate"), a.int(1, "n"), a.dec(2, "pmt"), a.dec(3, "pv"), a.timing(4), a.rounding(5)
@@ -717,10 +717,10 @@ func finFutureValue(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, "half_even")   // => [57, 0.679593d]
+// n, rest := fin.periods(0.005d, -500, 25000, 0, "arrears", 6, rounding.half_even)   // => [57, 0.679593d]
 // ```
 //
-//kavun:fn periods slot=17 pure func(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) int whole, decimal remainder
+//kavun:fn periods slot=17 pure func(decimal rate, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) int whole, decimal remainder
 func finPeriods(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("periods", args)
 	rate, pmt, pv, fv, t, out := a.dec(0, "rate"), a.dec(1, "pmt"), a.dec(2, "pv"), a.dec(3, "fv"), a.timing(4), a.rounding(5)
@@ -742,11 +742,11 @@ func finPeriods(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.rate(60, -483.32d, 25000, 0, "arrears", 10, "half_even")             // => 0.0049999973d
-// fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, "half_even")    // a narrower bracket, same answer
+// fin.rate(60, -483.32d, 25000, 0, "arrears", 10, rounding.half_even)             // => 0.0049999973d
+// fin.rate(60, -483.32d, 25000, 0, "arrears", {hi: 1}, 10, rounding.half_even)    // a narrower bracket, same answer
 // ```
 //
-//kavun:fn rate slot=18 pure func(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) | func(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode) decimal
+//kavun:fn rate slot=18 pure func(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) | func(int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, rounding mode) decimal
 func finRate(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("rate", args, 7, 8)
 	spec := len(args) == 8
@@ -777,24 +777,24 @@ func finSchedule(name string, args []core.Value, f func(rate dec128.Dec128, peri
 //
 // ```go
 // fin := import("fin")
-// fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, "half_even")         // => 20579.92d — owed after a year
+// fin.balance(0.005d, 12, 60, 25000, 0, "arrears", 2, rounding.half_even)         // => 20579.92d — owed after a year
 // ```
 //
-//kavun:fn balance slot=19 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal
+//kavun:fn balance slot=19 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
 func finBalance(_ core.VM, args []core.Value) (core.Value, error) {
 	return finSchedule("balance", args, fin128.Balance)
 }
 
 // Answer the interest part of the payment of `period` (`IPMT`); see [`balance`](#balance).
 //
-//kavun:fn charge_part slot=20 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal
+//kavun:fn charge_part slot=20 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
 func finChargePart(_ core.VM, args []core.Value) (core.Value, error) {
 	return finSchedule("charge_part", args, fin128.ChargePart)
 }
 
 // Answer the principal part of the payment of `period` (`PPMT`); see [`balance`](#balance).
 //
-//kavun:fn principal_part slot=21 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, string mode) decimal
+//kavun:fn principal_part slot=21 pure func(decimal rate, int period, int n, decimal pv, decimal fv, string timing, int scale, rounding mode) decimal
 func finPrincipalPart(_ core.VM, args []core.Value) (core.Value, error) {
 	return finSchedule("principal_part", args, fin128.PrincipalPart)
 }
@@ -808,10 +808,10 @@ func finPrincipalPart(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.npv(0.1d, [-1000, 300, 400, 500], 8, "half_even")                    // => -21.03681443d
+// fin.npv(0.1d, [-1000, 300, 400, 500], 8, rounding.half_even)                    // => -21.03681443d
 // ```
 //
-//kavun:fn npv slot=22 pure func(decimal rate, array cf, int scale, string mode) decimal
+//kavun:fn npv slot=22 pure func(decimal rate, array cf, int scale, rounding mode) decimal
 func finNPV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("npv", args)
 	rate, cf, out := a.dec(0, "rate"), a.flows(1, "cf"), a.rounding(2)
@@ -826,10 +826,10 @@ func finNPV(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.irr([-1000, 300, 400, 500], 10, "half_even")                         // => 0.0889633947d
+// fin.irr([-1000, 300, 400, 500], 10, rounding.half_even)                         // => 0.0889633947d
 // ```
 //
-//kavun:fn irr slot=23 pure func(array cf, int scale, string mode) | func(array cf, record | dict solver, int scale, string mode) decimal
+//kavun:fn irr slot=23 pure func(array cf, int scale, rounding mode) | func(array cf, record | dict solver, int scale, rounding mode) decimal
 func finIRR(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("irr", args, 3, 4)
 	cf := a.flows(0, "cf")
@@ -844,7 +844,7 @@ func finIRR(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the modified internal rate of return of the cashflows `cf`.
 //
-//kavun:fn mirr slot=24 pure func(array cf, decimal finance_rate, decimal reinvest_rate, int scale, string mode) decimal
+//kavun:fn mirr slot=24 pure func(array cf, decimal finance_rate, decimal reinvest_rate, int scale, rounding mode) decimal
 func finMIRR(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("mirr", args)
 	cf, finance, reinvest, out := a.flows(0, "cf"), a.dec(1, "finance_rate"), a.dec(2, "reinvest_rate"), a.rounding(3)
@@ -862,10 +862,10 @@ func finMIRR(_ core.VM, args []core.Value) (core.Value, error) {
 //
 // ```go
 // fin := import("fin")
-// fin.straight_line(10000, 1000, 9, 2, "half_even")                        // => 1000.00d — a year
+// fin.straight_line(10000, 1000, 9, 2, rounding.half_even)                        // => 1000.00d — a year
 // ```
 //
-//kavun:fn straight_line slot=25 pure func(decimal cost, decimal salvage, int life, int scale, string mode) decimal
+//kavun:fn straight_line slot=25 pure func(decimal cost, decimal salvage, int life, int scale, rounding mode) decimal
 func finStraightLine(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("straight_line", args)
 	cost, salvage, life, out := a.dec(0, "cost"), a.dec(1, "salvage"), a.int(2, "life"), a.rounding(3)
@@ -878,7 +878,7 @@ func finStraightLine(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the sum-of-years'-digits depreciation of `period` (`SYD`).
 //
-//kavun:fn sum_of_digits slot=26 pure func(decimal cost, decimal salvage, int life, int period, int scale, string mode) decimal
+//kavun:fn sum_of_digits slot=26 pure func(decimal cost, decimal salvage, int life, int period, int scale, rounding mode) decimal
 func finSumOfDigits(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("sum_of_digits", args)
 	cost, salvage, life, period, out := a.dec(0, "cost"), a.dec(1, "salvage"), a.int(2, "life"), a.int(3, "period"), a.rounding(4)
@@ -891,7 +891,7 @@ func finSumOfDigits(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer one period's declining-balance depreciation of `book`.
 //
-//kavun:fn declining_balance slot=27 pure func(decimal book, decimal salvage, decimal rate, int scale, string mode) decimal
+//kavun:fn declining_balance slot=27 pure func(decimal book, decimal salvage, decimal rate, int scale, rounding mode) decimal
 func finDecliningBalance(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("declining_balance", args)
 	book, salvage, rate, out := a.dec(0, "book"), a.dec(1, "salvage"), a.dec(2, "rate"), a.rounding(3)
@@ -904,7 +904,7 @@ func finDecliningBalance(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the declining-balance rate for a `factor` over `life`.
 //
-//kavun:fn declining_rate_from_factor slot=28 pure func(decimal factor, int life, int scale, string mode) decimal
+//kavun:fn declining_rate_from_factor slot=28 pure func(decimal factor, int life, int scale, rounding mode) decimal
 func finDecliningRateFromFactor(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("declining_rate_from_factor", args)
 	factor, life, out := a.dec(0, "factor"), a.int(1, "life"), a.rounding(2)
@@ -917,7 +917,7 @@ func finDecliningRateFromFactor(_ core.VM, args []core.Value) (core.Value, error
 
 // Answer the declining-balance rate that reaches `salvage` from `cost` over `life`.
 //
-//kavun:fn declining_rate_from_salvage slot=29 pure func(decimal cost, decimal salvage, int life, int scale, string mode) decimal
+//kavun:fn declining_rate_from_salvage slot=29 pure func(decimal cost, decimal salvage, int life, int scale, rounding mode) decimal
 func finDecliningRateFromSalvage(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("declining_rate_from_salvage", args)
 	cost, salvage, life, out := a.dec(0, "cost"), a.dec(1, "salvage"), a.int(2, "life"), a.rounding(3)
@@ -1066,21 +1066,21 @@ func finRateFraction(name string, args []core.Value, f func(rate dec128.Dec128, 
 
 // Answer the compound factor over a year fraction `f`.
 //
-//kavun:fn compound_factor_for slot=39 pure func(decimal rate, fin.year_fraction f, int scale, string mode) decimal
+//kavun:fn compound_factor_for slot=39 pure func(decimal rate, fin.year_fraction f, int scale, rounding mode) decimal
 func finCompoundFactorFor(_ core.VM, args []core.Value) (core.Value, error) {
 	return finRateFraction("compound_factor_for", args, fin128.CompoundFactorFor)
 }
 
 // Answer the discount factor over a year fraction `f`.
 //
-//kavun:fn discount_factor_for slot=40 pure func(decimal rate, fin.year_fraction f, int scale, string mode) decimal
+//kavun:fn discount_factor_for slot=40 pure func(decimal rate, fin.year_fraction f, int scale, rounding mode) decimal
 func finDiscountFactorFor(_ core.VM, args []core.Value) (core.Value, error) {
 	return finRateFraction("discount_factor_for", args, fin128.DiscountFactorFor)
 }
 
 // Answer the simple interest on `principal` over a year fraction `f`.
 //
-//kavun:fn accrue_simple slot=41 pure func(decimal principal, decimal rate, fin.year_fraction f, int scale, string mode) decimal
+//kavun:fn accrue_simple slot=41 pure func(decimal principal, decimal rate, fin.year_fraction f, int scale, rounding mode) decimal
 func finAccrueSimple(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("accrue_simple", args)
 	p, rate, yf, out := a.dec(0, "principal"), a.dec(1, "rate"), a.fraction(2, "f"), a.rounding(3)
@@ -1093,7 +1093,7 @@ func finAccrueSimple(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Answer the compound interest on `principal` over a year fraction `f`, compounding `per_year` times a year.
 //
-//kavun:fn accrue_compound slot=42 pure func(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, string mode) decimal
+//kavun:fn accrue_compound slot=42 pure func(decimal principal, decimal rate, fin.year_fraction f, int per_year, int scale, rounding mode) decimal
 func finAccrueCompound(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("accrue_compound", args)
 	p, rate, yf, perYear, out := a.dec(0, "principal"), a.dec(1, "rate"), a.fraction(2, "f"), a.int32(3, "per_year"), a.rounding(4)
@@ -1116,21 +1116,21 @@ func finDiscount(name, first, second string, args []core.Value, f func(x, y dec1
 
 // Answer the price of a discount instrument.
 //
-//kavun:fn discount_price slot=43 pure func(decimal redemption, decimal rate, fin.year_fraction f, int scale, string mode) decimal
+//kavun:fn discount_price slot=43 pure func(decimal redemption, decimal rate, fin.year_fraction f, int scale, rounding mode) decimal
 func finDiscountPrice(_ core.VM, args []core.Value) (core.Value, error) {
 	return finDiscount("discount_price", "redemption", "rate", args, fin128.DiscountPrice)
 }
 
 // Answer the discount rate of a discount instrument.
 //
-//kavun:fn discount_rate slot=44 pure func(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode) decimal
+//kavun:fn discount_rate slot=44 pure func(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode) decimal
 func finDiscountRate(_ core.VM, args []core.Value) (core.Value, error) {
 	return finDiscount("discount_rate", "price", "redemption", args, fin128.DiscountRate)
 }
 
 // Answer the yield of a discount instrument.
 //
-//kavun:fn discount_yield slot=45 pure func(decimal price, decimal redemption, fin.year_fraction f, int scale, string mode) decimal
+//kavun:fn discount_yield slot=45 pure func(decimal price, decimal redemption, fin.year_fraction f, int scale, rounding mode) decimal
 func finDiscountYield(_ core.VM, args []core.Value) (core.Value, error) {
 	return finDiscount("discount_yield", "price", "redemption", args, fin128.DiscountYield)
 }
@@ -1194,7 +1194,7 @@ func (a *finArgs) cashflows(i int, pos string) []fin128.Cashflow {
 
 // Answer the net present value of dated cashflows.
 //
-//kavun:fn xnpv slot=46 pure func(decimal rate, array flows, string convention, int scale, string mode) decimal
+//kavun:fn xnpv slot=46 pure func(decimal rate, array flows, string convention, int scale, rounding mode) decimal
 func finXNPV(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("xnpv", args)
 	rate, cf, c, out := a.dec(0, "rate"), a.cashflows(1, "flows"), a.convention(2), a.rounding(3)
@@ -1207,7 +1207,7 @@ func finXNPV(_ core.VM, args []core.Value) (core.Value, error) {
 
 // Solve for the internal rate of return of dated cashflows.
 //
-//kavun:fn xirr slot=47 pure func(array flows, string convention, int scale, string mode) | func(array flows, string convention, record | dict solver, int scale, string mode) decimal
+//kavun:fn xirr slot=47 pure func(array flows, string convention, int scale, rounding mode) | func(array flows, string convention, record | dict solver, int scale, rounding mode) decimal
 func finXIRR(_ core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("xirr", args, 4, 5)
 	cf, c := a.cashflows(0, "flows"), a.convention(1)
@@ -1337,7 +1337,7 @@ func (c *finCallback) eval(x dec128.Dec128) dec128.Dec128 {
 // `f` is any callable that accepts one argument: it gets the `decimal` `x`. Pure as `map` is: the call is as pure as
 // `f` (callable-dependent).
 //
-//kavun:fn root slot=56 pure func(function f, int scale, string mode) | func(function f, record | dict solver, int scale, string mode) decimal
+//kavun:fn root slot=56 pure func(function f, int scale, rounding mode) | func(function f, record | dict solver, int scale, rounding mode) decimal
 func finRoot(vm core.VM, args []core.Value) (core.Value, error) {
 	a := newFinArgs("root", args, 3, 4)
 	if a.err != nil {

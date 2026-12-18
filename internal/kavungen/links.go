@@ -39,7 +39,7 @@ type linkOwner struct {
 func newLinkOwner(root Directive, entries []Directive) *linkOwner {
 	o := &linkOwner{root: root, members: entries, entries: map[string]bool{}, headings: map[string]bool{}}
 	switch root.Kind {
-	case KindType:
+	case KindType, KindEnum:
 		o.desc, o.link, o.entry = "type "+root.Name, reference.LinkScheme+"type/"+root.Name, reference.LinkScheme+"type/"+root.Name+"/"
 	case KindModule:
 		o.desc, o.link, o.entry = "module "+root.Name, reference.LinkScheme+"module/"+root.Name, reference.LinkScheme+"module/"+root.Name+"/"

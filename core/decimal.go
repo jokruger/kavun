@@ -257,28 +257,18 @@ func NewDecimalValue(d dec128.Dec128) Value {
 //
 // ## Rounding modes
 //
-// Every member that rounds takes the **mode as a string**, because in a real application the rounding rule is
-// configuration, not code. The seven names are Python's `decimal` modes, lowercased and without the `ROUND_`
-// prefix — so `down` means *toward zero*, as it does in Python, and the directions toward −∞ / +∞ are `floor` /
-// `ceiling`:
-//
-// | mode | rule | `2.5d` → 0 | `-2.5d` → 0 | `2.345d` → 2 | `-2.345d` → 2 | Python |
-// | --- | --- | --- | --- | --- | --- | --- |
-// | `"ceiling"` | toward +∞ | `3d` | `-2d` | `2.35d` | `-2.34d` | `ROUND_CEILING` |
-// | `"floor"` | toward −∞ | `2d` | `-3d` | `2.34d` | `-2.35d` | `ROUND_FLOOR` |
-// | `"down"` | toward zero (truncate) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_DOWN` |
-// | `"up"` | away from zero | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_UP` |
-// | `"half_down"` | nearest, ties toward zero | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_DOWN` |
-// | `"half_up"` | nearest, ties away from zero ("schoolbook") | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_HALF_UP` |
-// | `"half_even"` | nearest, ties to even (banker's) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_EVEN` |
-//
-// The name must match exactly — lowercase, no prefix. Anything else raises and lists the valid names; there is no
+// Every member that rounds takes the mode as an element of the builtin enum
+// [`rounding`](kavun:type/rounding) — `rounding.half_even`, `rounding.half_up`, `rounding.down`, … — whose page
+// states the seven rules. A mode is an element only: its name as a string is refused, and text read from
+// configuration is converted explicitly with `rounding(s)`, which raises for a name it does not know — there is no
 // fallback mode:
 //
 // ```go
-// (1d).round(2, "bank")               // Error: invalid_value: (round) unknown rounding mode "bank", expected one of: ceiling, floor, down, up, half_down, half_up, half_even
-// (1d).round(2, "ROUND_HALF_EVEN")    // Error: invalid_value: (round) unknown rounding mode "ROUND_HALF_EVEN", …
-// (1d).round(2, 3)                    // Error: invalid_argument_type: (round) argument mode expects type string, got int
+// (2.345d).round(2, rounding.half_even)          // => 2.34d
+// (2.345d).round(2, rounding("half_up"))         // => 2.35d
+// (1d).round(2, "half_even")                     // Error: invalid_argument_type: (round) argument mode expects type rounding, got string
+// rounding("bank")                               // Error: conversion
+// (1d).round(2, 3)                               // Error: invalid_argument_type: (round) argument mode expects type rounding, got int
 // ```
 //
 // ## Arithmetic straight to a scale — the `*_round` members
@@ -304,19 +294,19 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // | `log10_round(n, mode)`, `log2_round(n, mode)` | `log₁₀ x`, `log₂ x` | |
 //
 // ```go
-// (10d).div_round(4d, 2, "half_even")                 // => 2.50d — a money result carrying its cents
+// (10d).div_round(4d, 2, rounding.half_even)                 // => 2.50d — a money result carrying its cents
 // 10d / 4d                                            // => 2.5d — the operator keeps the natural scale
-// (7d).div_round(3, 2, "up")                          // => 2.34d
-// (100.00d).mul_percent_round(7.5d, 2, "half_even")   // => 7.50d
-// (250000.00d).mul_add_round(0.0425d, 12.345d, 2, "half_even")   // => 10637.34d — 10637.345 is an exact tie
-// (1000d).mul_div_round(31, 365, 2, "half_up")        // => 84.93d — one rounding on the exact numerator
-// (2d).sqrt_round(4, "half_even")                     // => 1.4142d
-// (1.000164383561643836d).pow_round(3650, 19, "half_up")   // => 1.8220289545384488980d — ten years of daily rests
-// (1.126825d).nth_root_round(12, 10, "half_up")       // => 1.0099999977d
-// (1.06d).pow_rational_round(5, 12, 19, "half_up")    // => 1.0245758393924285985d
-// (-8d).pow_rational_round(2, 6, 0, "half_up")        // => -2d — 2/6 is reduced to 1/3 first
-// (1d).exp_round(10, "half_even")                     // => 2.7182818285d
-// (1000d).log10_round(4, "half_even")                 // => 3.0000d — an exact power of the base is exact
+// (7d).div_round(3, 2, rounding.up)                          // => 2.34d
+// (100.00d).mul_percent_round(7.5d, 2, rounding.half_even)   // => 7.50d
+// (250000.00d).mul_add_round(0.0425d, 12.345d, 2, rounding.half_even)   // => 10637.34d — 10637.345 is an exact tie
+// (1000d).mul_div_round(31, 365, 2, rounding.half_up)        // => 84.93d — one rounding on the exact numerator
+// (2d).sqrt_round(4, rounding.half_even)                     // => 1.4142d
+// (1.000164383561643836d).pow_round(3650, 19, rounding.half_up)   // => 1.8220289545384488980d — ten years of daily rests
+// (1.126825d).nth_root_round(12, 10, rounding.half_up)       // => 1.0099999977d
+// (1.06d).pow_rational_round(5, 12, 19, rounding.half_up)    // => 1.0245758393924285985d
+// (-8d).pow_rational_round(2, 6, 0, rounding.half_up)        // => -2d — 2/6 is reduced to 1/3 first
+// (1d).exp_round(10, rounding.half_even)                     // => 2.7182818285d
+// (1000d).log10_round(4, rounding.half_even)                 // => 3.0000d — an exact power of the base is exact
 // ```
 //
 // `mul_div_round` is the one of these that cannot be composed at all: scaling by a ratio whose decimal expansion
@@ -329,15 +319,15 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // All of them raise rather than answering a sentinel:
 //
 // ```go
-// (1d).div_round(0d, 2, "up")                  // Error: division_by_zero
-// (1d).mul_div_round(1, 0, 2, "up")            // Error: division_by_zero
-// (0d).pow_round(-1, 4, "half_up")             // Error: division_by_zero
-// (-2d).sqrt_round(2, "half_even")             // Error: invalid_value: (sqrt_round) square root of negative number
-// (0d).ln_round(4, "half_even")                // Error: invalid_value: (ln_round) argument outside the domain of the function
-// (-4d).nth_root_round(2, 2, "half_up")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
-// (4d).nth_root_round(16385, 2, "half_up")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
-// (1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float
-// (1d).div_round(3d, 20, "up")                 // Error: invalid_value: (div_round) scale must be between 0 and 19
+// (1d).div_round(0d, 2, rounding.up)                  // Error: division_by_zero
+// (1d).mul_div_round(1, 0, 2, rounding.up)            // Error: division_by_zero
+// (0d).pow_round(-1, 4, rounding.half_up)             // Error: division_by_zero
+// (-2d).sqrt_round(2, rounding.half_even)             // Error: invalid_value: (sqrt_round) square root of negative number
+// (0d).ln_round(4, rounding.half_even)                // Error: invalid_value: (ln_round) argument outside the domain of the function
+// (-4d).nth_root_round(2, 2, rounding.half_up)        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
+// (4d).nth_root_round(16385, 2, rounding.half_up)     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
+// (1d).div_round(3.0, 2, rounding.up)                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float
+// (1d).div_round(3d, 20, rounding.up)                 // Error: invalid_value: (div_round) scale must be between 0 and 19
 // ```
 //
 // The degree limit (and the same limit on a reduced `p` or `q` of `pow_rational_round`) is a cost ceiling: 16384
@@ -362,10 +352,10 @@ func NewDecimalValue(d dec128.Dec128) Value {
 // ```go
 // (1000.00d).allocate_equal(7, 2)
 // // [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.85d, 142.85d]
-// (1000.00d).allocate_equal_residual(7, 2, -1, "half_up")
+// (1000.00d).allocate_equal_residual(7, 2, -1, rounding.half_up)
 // // [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.84d]
 // (100.00d).allocate([1, 1, 1], 2)                  // => [33.34d, 33.33d, 33.33d]
-// (100.00d).allocate_residual([1, 1, 1], 2, -1, "half_up")   // => [33.33d, 33.33d, 33.34d]
+// (100.00d).allocate_residual([1, 1, 1], 2, -1, rounding.half_up)   // => [33.33d, 33.33d, 33.34d]
 // (0.05d).allocate_equal(3, 2)                      // => [0.02d, 0.02d, 0.01d]
 // (1000.00d).allocate_equal(7, 2).sum() == 1000.00d // => true
 // ```
@@ -375,9 +365,9 @@ func NewDecimalValue(d dec128.Dec128) Value {
 //
 // ```go
 // (1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3
-// (1.005d).round(2, "half_even").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
+// (1.005d).round(2, rounding.half_even).allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
 // (1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument k must be positive, got 0
-// (1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
+// (1000.00d).allocate_equal_residual(7, 2, 7, rounding.half_up) // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
 // (100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative
 // (100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero
 // (100d).allocate([1, 1.5], 2)                       // Error: invalid_value: (allocate) argument ratios[1] expects type decimal, got float

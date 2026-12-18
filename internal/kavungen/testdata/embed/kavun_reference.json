@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "example.com/kavunembed",
-  "core_version": "12.0",
+  "core_version": "13.0",
   "types": [
     {
       "name": "gadget",
@@ -84,6 +84,26 @@
           }
         }
       ]
+    },
+    {
+      "name": "level",
+      "summary": "How much of a [gadget](kavun:type/gadget) a host lets a script use: an embedder's enum, named globally like a builtin type.",
+      "doc": [
+        {
+          "kind": "example",
+          "code": "level.high > level.low   // => true\nlevel(\"low\")             // => level.low\ntype_name(level.high)    // => \"level\"",
+          "line": 9
+        }
+      ],
+      "pos": {
+        "file": "gadget/level.go",
+        "line": 14
+      },
+      "members": [],
+      "elements": [
+        "low",
+        "high"
+      ]
     }
   ],
   "modules": [
@@ -94,7 +114,7 @@
       "doc": [],
       "pos": {
         "file": "mymod/mymod.go",
-        "line": 16
+        "line": 18
       },
       "functions": [
         {
@@ -126,12 +146,12 @@
             {
               "kind": "example",
               "code": "m := import(\"mymod\")\nm.abs(m.gadget(-3))   // => 3",
-              "line": 53
+              "line": 55
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 57
+            "line": 59
           }
         },
         {
@@ -187,7 +207,7 @@
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 75
+            "line": 77
           }
         },
         {
@@ -219,12 +239,12 @@
             {
               "kind": "example",
               "code": "m := import(\"mymod\")\nm.double(4)   // => 8\nm.double(\"x\")   // Error: invalid_argument_type",
-              "line": 21
+              "line": 23
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 26
+            "line": 28
           }
         },
         {
@@ -256,12 +276,49 @@
             {
               "kind": "example",
               "code": "import(\"mymod\").gadget(3)   // => gadget(3)",
-              "line": 38
+              "line": 40
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 41
+            "line": 43
+          }
+        },
+        {
+          "name": "index",
+          "pure": true,
+          "signature": {
+            "template": "(level l)",
+            "arity": 1,
+            "variadic": false,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "l",
+                    "type": "level"
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "int",
+          "results": [
+            {
+              "type": "int"
+            }
+          ],
+          "summary": "Answer the position of a [level](kavun:type/level) element in its declaration.",
+          "doc": [
+            {
+              "kind": "example",
+              "code": "import(\"mymod\").index(level.high)   // => 1\nimport(\"mymod\").index(\"high\")       // Error: invalid_argument_type",
+              "line": 97
+            }
+          ],
+          "pos": {
+            "file": "mymod/mymod.go",
+            "line": 101
           }
         }
       ],
@@ -274,12 +331,12 @@
             {
               "kind": "example",
               "code": "import(\"mymod\").label   // => \"embedded\"",
-              "line": 95
+              "line": 114
             }
           ],
           "pos": {
             "file": "mymod/mymod.go",
-            "line": 98
+            "line": 117
           }
         }
       ]

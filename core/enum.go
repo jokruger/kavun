@@ -3,10 +3,13 @@ package core
 import (
 	"bytes"
 	"encoding/gob"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/token"
@@ -36,7 +39,8 @@ const enumTypeOrdinal = math.MaxUint64
 // with the same name and elements, and an element is `Value{Type: value.Enum, Data: its position, Ptr: the
 // descriptor}`. The compiler makes one per declaration (a declaration in a function body too: one type per
 // program, not per call); bytecode carries it in its static pool (Static.Enums), decoded once per decode, so the
-// identity holds within one decoded program.
+// identity holds within one decoded program. An enum declared in Go (RegisterEnum, Kavun's own `rounding`) is one
+// descriptor per process: bytecode carries it by reference, so its identity holds across decodes.
 type Enum struct {
 	name   string
 	at     Loc // where the enum is declared (its name): what tells two enums of one name apart in a refusal
@@ -44,6 +48,12 @@ type Enum struct {
 	index  map[string]int
 	elems  []Value
 	byName map[string]Value // the elements by name, for the namespace's iterator
+
+	// registered marks an enum declared in Go (RegisterEnum): one descriptor per process, named globally, carried in
+	// bytecode by its name and resolved to that descriptor on decode (Static.LinkEnums).
+	registered bool
+	embedder   bool // registered by an embedder (RegisterEnum), not by Kavun: an extension (HasExtensions)
+	serial     int  // the registration's number in this process: what names one of two host enums of one name
 }
 
 // NewEnum answers a new enum type named name with the elements names, in declaration order, declared nowhere in
@@ -75,7 +85,13 @@ func (e *Enum) Declared() Loc { return e.at }
 // qualifiedName is the enum's name with where it is declared, `status (declared at q.kvn:2:6)`: a refusal names
 // both sides so when an element of another enum of the same name is refused.
 func (e *Enum) qualifiedName() string {
-	if !e.at.IsValid() {
+	switch {
+	case e.registered && !e.embedder:
+		return e.name + " (builtin)"
+	case e.registered:
+		// a host may unregister an enum and register the name again: the two are told apart by registration
+		return fmt.Sprintf("%s (registered by the host, #%d)", e.name, e.serial)
+	case !e.at.IsValid():
 		return e.name
 	}
 	return e.name + " (declared at " + e.at.String() + ")"
@@ -137,23 +153,28 @@ func (e *Enum) Convert(x Value) (Value, error) {
 	return Undefined, err
 }
 
-// enumGob is an enum as the static pool carries it.
+// enumGob is an enum as the static pool carries it. A registered enum is carried by reference: its name and its
+// element names, which the decode resolves to the one registered descriptor (Static.LinkEnums) and checks.
 type enumGob struct {
-	Name  string
-	At    Loc
-	Names []string
+	Name       string
+	At         Loc
+	Names      []string
+	Registered bool
 }
 
-// GobEncode writes a static pool entry as its name, its declaration's location and its element names.
+// GobEncode writes a static pool entry as its name, its declaration's location and its element names — and, for a
+// registered enum, the mark that it is one.
 func (e *Enum) GobEncode() ([]byte, error) {
 	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(enumGob{Name: e.name, At: e.at, Names: e.names}); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(enumGob{Name: e.name, At: e.at, Names: e.names, Registered: e.registered}); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
 }
 
 // GobDecode builds the enum GobEncode wrote: one new type per pool entry, so a decoded program's enums are its own.
+// A registered enum's entry is a reference: a placeholder that Static.LinkEnums replaces by the registered
+// descriptor, so identity holds across an encode and a decode.
 func (e *Enum) GobDecode(data []byte) error {
 	var g enumGob
 	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&g); err != nil {
@@ -161,6 +182,10 @@ func (e *Enum) GobDecode(data []byte) error {
 	}
 	if g.Name == "" || len(g.Names) < 1 || len(g.Names) > MaxEnumElements {
 		return fmt.Errorf("enum %q: %d elements", g.Name, len(g.Names))
+	}
+	if g.Registered {
+		*e = Enum{name: g.Name, names: g.Names, registered: true}
+		return nil
 	}
 	*e = *NewEnumAt(g.Name, g.At, g.Names)
 	// the elements point at the descriptor NewEnum built: point them at e, the pool's own
@@ -194,7 +219,7 @@ func IsEnumTypeValue(v Value) bool {
 	return v.Type == value.Enum && v.Ptr != nil && v.Data == enumTypeOrdinal
 }
 
-// A script's own closed set of named values, declared by a type statement.
+// A closed set of named values: a script's own, declared by a type statement, or a builtin one such as rounding.
 //
 // ```go
 // type status = enum { pending, shipped, delivered, canceled }
@@ -209,6 +234,10 @@ func IsEnumTypeValue(v Value) bool {
 // `"status"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations
 // of the builtin functions and members (a dict key is `string | enum`); a script never writes it — it names the
 // enum it declares.
+//
+// A builtin enum — Kavun's [`rounding`](kavun:type/rounding), one the host registers — is declared once per
+// process and named globally, with no declaration in the script; it is the same kind and answers everything this
+// page says ([Builtin enums](kavun:doc/language#builtin-enums)).
 //
 // The elements are identifiers, separated by commas; a trailing comma and line breaks are allowed. An enum has at
 // least one element and at most 65536, each named once, `_` never. An element is immutable and has no zero value:
@@ -538,4 +567,158 @@ func enumTypeContains(v Value, x Value) (bool, error) {
 		err.Hint = func() string { return h }
 	}
 	return false, err
+}
+
+// The registered enums: enums declared in Go — by Kavun itself (rounding) or by an embedder (RegisterEnum) — each
+// named globally, as a builtin type is: its name stands in every type position (rounding r), it is the namespace of
+// its elements in every script (rounding.half_even, rounding(s), for-in, len / keys / values), a script variable of
+// its name hides it there (not in type position), and bytecode carries it by reference. A registered name is a type
+// name (LookupTypeName answers the kind's id for it; NewTypeSet the enum by identity).
+var registeredEnums = map[string]*Enum{}
+
+// ErrUnknownEnum is the refusal of decoded bytecode naming a registered enum this process has not registered, or
+// one whose elements differ from the registered ones: a decode refuses it as incompatible (recompile from source).
+var ErrUnknownEnum = errors.New("unknown registered enum")
+
+// RegisterEnum registers an embedder's enum named name with the elements names, in declaration order, and answers
+// its descriptor: the one type its elements are of, in every script and every decoded bytecode of this process. It
+// refuses a name that is no writable type name (lowercase snake_case, no dot, no keyword), a name a type, another
+// enum, a builtin function or a module holds (a module or builtin registered later refuses the enum's name in
+// turn), no element, more than MaxEnumElements, an element that is no identifier, `_` or one named twice. An
+// embedder's enum is an extension (HasExtensions): encoding and decoding bytecode then needs a host version. Call it
+// at init, before any script compiles; a kavun_gen.go generated from a //kavun:enum directive does. The registry is
+// not synchronized, as the type registry is not: it must not run while any script compiles, decodes or runs.
+func RegisterEnum(name string, names ...string) (*Enum, error) {
+	e, err := registerEnum(name, names)
+	if err != nil {
+		return nil, err
+	}
+	e.embedder = true
+	return e, nil
+}
+
+// UnregisterEnum removes an embedder's enum (RegisterEnum) and its type name. For host teardown and test harnesses:
+// bytecode naming it no longer decodes, and a script naming it no longer compiles. Kavun's own enums are refused.
+// The registry is not synchronized, as the type registry is not: it must not run while any script compiles,
+// decodes or runs (a compiled program keeps the descriptor; one compiled after a re-registration has another).
+func UnregisterEnum(name string) error {
+	e, ok := registeredEnums[name]
+	if !ok {
+		return errs.NewHostError(fmt.Sprintf("(UnregisterEnum) no enum named %q", name))
+	}
+	if !e.embedder {
+		return errs.NewHostError(fmt.Sprintf("(UnregisterEnum) cannot unregister builtin enum %q", name))
+	}
+	delete(registeredEnums, name)
+	delete(typeNames, name)
+	return nil
+}
+
+// hasEmbedderEnums reports whether an embedder's enum is registered.
+func hasEmbedderEnums() bool {
+	for _, e := range registeredEnums {
+		if e.embedder {
+			return true
+		}
+	}
+	return false
+}
+
+// MustRegisterEnum is RegisterEnum that panics on a refusal: for the generated registration at init.
+func MustRegisterEnum(name string, names ...string) *Enum {
+	e, err := RegisterEnum(name, names...)
+	if err != nil {
+		panic(err)
+	}
+	return e
+}
+
+// mustRegisterBuiltinEnum registers one of Kavun's own enums (core's kavun_gen.go): no extension.
+func mustRegisterBuiltinEnum(name string, names ...string) *Enum {
+	e, err := registerEnum(name, names)
+	if err != nil {
+		panic(err)
+	}
+	return e
+}
+
+// registerEnum checks and registers an enum declared in Go.
+func registerEnum(name string, names []string) (*Enum, error) {
+	if strings.Contains(name, ".") {
+		return nil, fmt.Errorf("enum %q: a dotted name is a module's, which no module declares yet: name it without a dot", name)
+	}
+	if err := checkTypeName(value.Enum, name); err != nil {
+		return nil, fmt.Errorf("enum %q: %w", name, err)
+	}
+	// a builtin function's or a module's name hides the enum in every script (a builtin is a global symbol, a module
+	// is named so by import): refused, as a module or builtin registered after the enum refuses its name
+	if name == "type" { // the type statement's word: `type.a` would start a type statement
+		return nil, fmt.Errorf("enum %q: the name is the type statement's word", name)
+	}
+	if IsBuiltinFunction(name) {
+		return nil, fmt.Errorf("enum %q: the name is a builtin function's, which would hide the enum", name)
+	}
+	if _, ok := moduleByName[name]; ok {
+		return nil, fmt.Errorf("enum %q: the name is a module's", name)
+	}
+	if _, ok := typeNames[name]; ok {
+		return nil, fmt.Errorf("enum %q: the name is a type's already", name)
+	}
+	if len(names) == 0 || len(names) > MaxEnumElements {
+		return nil, fmt.Errorf("enum %q: %d elements (an enum has 1 to %d)", name, len(names), MaxEnumElements)
+	}
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		switch {
+		case n == "_" || !writableTypeName(n) || strings.Contains(n, "."):
+			return nil, fmt.Errorf("enum %q: element %q is no element name (a lowercase snake_case identifier, not _)", name, n)
+		case seen[n]:
+			return nil, fmt.Errorf("enum %q: element %q is declared twice", name, n)
+		}
+		seen[n] = true
+	}
+	e := NewEnum(name, names)
+	e.registered = true
+	enumRegistrations++
+	e.serial = enumRegistrations
+	registeredEnums[name] = e
+	typeNames[name] = TypeIDsOf(value.Enum)
+	return e, nil
+}
+
+// enumRegistrations counts the enums registered in this process (Enum.serial).
+var enumRegistrations int
+
+// LookupEnum answers the registered enum named name (RegisterEnum, or one of Kavun's own), false when none is.
+func LookupEnum(name string) (*Enum, bool) {
+	e, ok := registeredEnums[name]
+	return e, ok
+}
+
+// RegisteredEnums answers every registered enum, sorted by name.
+func RegisteredEnums() []*Enum {
+	out := make([]*Enum, 0, len(registeredEnums))
+	for _, name := range slices.Sorted(maps.Keys(registeredEnums)) {
+		out = append(out, registeredEnums[name])
+	}
+	return out
+}
+
+// IsRegistered reports whether the enum is declared in Go (RegisterEnum): named globally and carried in bytecode by
+// reference.
+func (e *Enum) IsRegistered() bool { return e.registered }
+
+// resolveRegistered answers the registered descriptor a decoded pool entry refers to (GobDecode's placeholder),
+// refusing a name this process has not registered and elements that differ from the registered ones: an element is
+// loaded by its position, so the two lists must agree.
+func resolveRegistered(e *Enum) (*Enum, error) {
+	reg, ok := registeredEnums[e.name]
+	if !ok {
+		return nil, fmt.Errorf("%w %q: this application registers none of that name", ErrUnknownEnum, e.name)
+	}
+	if !slices.Equal(reg.names, e.names) {
+		return nil, fmt.Errorf("%w %q: its elements are %s here, %s in the bytecode", ErrUnknownEnum, e.name,
+			strings.Join(reg.names, ", "), strings.Join(e.names, ", "))
+	}
+	return reg, nil
 }

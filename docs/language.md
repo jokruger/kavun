@@ -25,7 +25,8 @@ Scalar types:
 - [`uuid`](reference/types/uuid.md)
 - [`regex`](reference/types/regex.md)
 - [`error`](reference/types/error.md)
-- [`enum`](reference/types/enum.md) — the elements of a script's own enum types ([§ Enums](#enums))
+- [`enum`](reference/types/enum.md) — the elements of the enum types: a script's own and the builtin ones
+  ([§ Enums](#enums))
 
 Container types:
 
@@ -452,7 +453,7 @@ there are no element types, no shapes, no function signatures. An array is decla
 | `bool int float decimal byte rune string runes bytes array dict record range date time uuid regex error function module` | the builtin types, spelled as `type_name` answers them |
 | `fs.file`, `rand.generator`, `fin.year_fraction`, … | a type a builtin module owns, by its full name — whether or not the script imports the module, and whatever name it imports it under |
 | a host type's name | a type the embedding host registered, under its one name ([extending_types.md](extending_types.md)) |
-| an enum's name | an enum the script declared, `type status = enum { … }` ([§ Enums](#enums)): its elements only |
+| an enum's name | an enum the script declared, `type status = enum { … }`, or a builtin one (`rounding`, a host's) ([§ Enums](#enums)): its elements only |
 | `any` | no contract: any value, `undefined` included; nothing is converted. It takes no other type (`any \| int` is a compile error) |
 | `undefined` | only as a function's whole result declaration: it returns no value ([§ Results](#results)). Never listed with other types, never the type of a variable or a parameter |
 
@@ -615,7 +616,8 @@ error with a did-you-mean hint; `status()` is a compile error too — an enum ha
   error (an enum lists its elements), and so is `enum` as a type (`enum x`, `func(enum e)`): the builtins'
   declarations write it for every enum's elements (a dict key is `string | enum`), a script names its own enum.
 - **Encoding.** The binary value codec refuses an element (encode
-  `string(e)`, read it back with `status(name)`); the bytecode carries every enum the program declares.
+  `string(e)`, read it back with `status(name)`); the bytecode carries every enum the program declares, and names
+  each builtin one it uses.
 
 ```go
 type status = enum { pending, shipped }
@@ -628,6 +630,34 @@ e == color.pending                   // false -- e is untyped: decided at run ti
 status.pending < color.red           // Error: invalid_binary_operator
 if status.pending { }                // Error: invalid_value
 ```
+
+#### Builtin enums
+
+A few enums are declared by Kavun itself, and a host may declare its own ([embedding.md](embedding.md#enums)). Such an
+enum is named globally, as a builtin type is: no `import` and no declaration, in every type position and with every
+form above (`rounding.half_even`, `rounding(s)`, `for name, e in rounding`, `len(rounding)`, `keys(rounding)`), its
+elements behaving as every enum's do. One exists per process, so its elements are the same in every script and
+every decoded program; the bytecode names it, and a program naming one this process does not declare is refused when
+decoded. Kavun's own:
+
+| enum | elements | what takes it |
+| --- | --- | --- |
+| [`rounding`](reference/types/rounding.md) | `ceiling` `floor` `down` `up` `half_down` `half_up` `half_even` | every rounding-mode parameter: `x.round(n, mode)`, the `_round` members, `fin`'s `(scale, mode)` |
+
+A parameter declared with such an enum takes its elements only: its name as a string is refused, and the hint
+writes the element (`rounding.half_even`) or the conversion of text read at run time (`rounding(s)`), which refuses
+a name that is no element.
+
+```go
+(2.345d).round(2, rounding.half_up)          // 2.35d
+(2.345d).round(2, rounding(config_mode))     // a name read at run time, converted where it enters
+(2.345d).round(2, "half_up")                 // Error: invalid_argument_type (hint: pass an element of the enum rounding: …)
+rounding r = rounding.floor                  // a typed slot, as for a script's enum
+```
+
+The name is a type's, so no type statement takes it (`type rounding = …` is a compile error). A variable, a
+parameter or a host binding of the name hides the enum's forms in its scope — `rounding := 5` makes `rounding.up` a
+read of the variable — while the name in a type position (`rounding r`, `func(rounding m)`) is always the enum.
 
 ### Conditional assignment (`?=`)
 

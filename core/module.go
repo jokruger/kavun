@@ -235,6 +235,9 @@ func (b *ModuleBuilder) Register() error {
 	if _, ok := moduleByName[name]; ok {
 		return errs.NewHostError(fmt.Sprintf("(module %s) name already registered", name))
 	}
+	if _, ok := registeredEnums[name]; ok {
+		return errs.NewHostError(fmt.Sprintf("(module %s) the name is a registered enum's", name))
+	}
 	if t >= value.FirstUserDefinedType && (typeOwners[t] != nil || embedderTypes[t]) {
 		return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is already a registered type", name, t))
 	}

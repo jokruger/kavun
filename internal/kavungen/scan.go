@@ -190,16 +190,25 @@ func scanPackage(dir string, files []sourceFile) (*scannedPackage, errorList) {
 				continue
 			case d.Kind.attachedToVar() && !onValue:
 				what := "holding its value"
-				if d.Kind == KindNames {
+				switch d.Kind {
+				case KindNames:
 					what = "holding the names"
+				case KindEnum:
+					what = "the generated code sets to the enum (var X *core.Enum)"
 				}
 				errs.add(d.Pos, "%s must be in the doc comment of the package-level var %s (no blank line between them)", d.label(), what)
 				continue
 			case d.Kind == KindNames && vd.tok == token.CONST:
 				errs.add(d.Pos, "//kavun:names is on a Go const: put it on the package-level var holding the map[member.ID]string literal")
 				continue
+			case d.Kind == KindEnum && vd.tok == token.CONST:
+				errs.add(d.Pos, "//kavun:enum %s is on a Go const: put it on a package-level var of type *core.Enum, which the generated code sets", d.Name)
+				continue
 			case d.Kind.attachedToVar() && vd.tok == token.CONST:
 				errs.add(d.Pos, "//kavun:%s %s is on a Go const: the value is a core.Value, which a Go const cannot hold; declare it with var", d.Kind, d.Name)
+				continue
+			case d.Kind == KindEnum && len(vd.values) > 0:
+				errs.add(d.Pos, "//kavun:enum %s is on a var with a value: declare it without one (var X *core.Enum); the generated code registers the enum and sets it", d.Name)
 				continue
 			case d.Kind.attachedToVar() && len(vd.names) != 1:
 				errs.add(d.Pos, "%s is on a var declaring %d names (%s): one var, one name", d.label(), len(vd.names), strings.Join(vd.names, ", "))

@@ -31,7 +31,7 @@ var (
 // SetHostVersion sets the embedder's own compatibility version, which travels in every bytecode this process
 // encodes and is checked on every decode beside the engine's (vm.CoreVersion). Call it at init, beside the
 // registration of the embedder's types and modules, and bump it by Version's rules whenever they change. 0.0 means
-// unset: legal only while no embedder type or module is registered (HasExtensions), and then the bytecode is
+// unset: legal only while no embedder type, module or enum is registered (HasExtensions), and then the bytecode is
 // readable by every application, since it can reference only what the engine itself provides.
 func SetHostVersion(major, minor uint16) {
 	hostVersion = Version{Major: major, Minor: minor}
@@ -42,8 +42,9 @@ func HostVersion() Version {
 	return hostVersion
 }
 
-// HasExtensions reports whether an embedder type or module (type id 192–255) is registered in this process.
-// Bytecode produced with extensions can reference them, so encoding and decoding it requires a host version.
+// HasExtensions reports whether an embedder type or module (type id 192–255), or an embedder enum (RegisterEnum), is
+// registered in this process. Bytecode produced with extensions can reference them, so encoding and decoding it
+// requires a host version.
 func HasExtensions() bool {
-	return slices.Contains(embedderTypes[:], true)
+	return hasEmbedderEnums() || slices.Contains(embedderTypes[:], true)
 }

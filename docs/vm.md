@@ -245,9 +245,9 @@ little-endian:
   as it did —, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 12.0.
+  This engine's core version is 13.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
-  grant policy. `0.0` means unset, which is legal only while no embedder type or module is registered.
+  grant policy. `0.0` means unset, which is legal only while no embedder type, module or enum is registered.
 
 `Bytecode.Decode(r, signer)` reads to EOF and checks, in this order, each refusal a distinct sentinel error for
 `errors.Is`:
@@ -263,7 +263,8 @@ little-endian:
 4. **decode** — the gob stream (`vm.ErrNotBytecode` for a foreign, truncated or corrupt stream). Decoding refuses
    only what it cannot decode without panicking — a truncated field, a count out of range for an `int`, a function
    layout whose signature cannot be built (more optional parameters than fixed ones, a variadic function with no
-   parameter slot) — and never panics on any input.
+   parameter slot) — and never panics on any input. A registered enum the bytecode names must be registered here
+   with the same elements (below, `Enums`); otherwise `vm.ErrIncompatible`.
 
 Nothing else is checked: a loaded bytecode is **trusted or refused**, and trusted bytecode is our compiler's output,
 valid by construction (the compiler's invariants — the static primitive pool holds only `undefined`, `bool`,
@@ -376,9 +377,14 @@ declaration of the program — a declaration in a function body included, howeve
 element's identity is its entry. An element is a value of the one type id `enum` (38) whose `Data` is its position
 and whose pointer is the entry. The bytecode carries each entry as its name, its location and its element names; decoding builds it once, and every
 value the decoded program makes points at that one entry, so its elements compare equal among themselves (and never
-with another decode's). A `TypeChecks` member naming an enum records its `Enums` index (`core.TypeMember.EnumIndex`);
-decoding points it at the entry again, and an index outside the pool is a decode error (`vm.ErrNotBytecode`). Two
-opcodes read the pool:
+with another decode's). A **registered enum** — one declared in Go, `rounding` or an embedder's `core.RegisterEnum` —
+is an entry by reference: the bytecode carries its name and element names with a mark, and decoding resolves the
+entry to the one descriptor this process registered under that name, so its elements keep their identity across an
+encode and a decode (`==`, `x is rounding`, a typed slot). A name this process does not register, or element names
+that differ from the registered ones (an element is loaded by its position), is refused as `vm.ErrIncompatible`
+(`core.ErrUnknownEnum` in the chain). A `TypeChecks` member naming an enum records its `Enums` index
+(`core.TypeMember.EnumIndex`); decoding points it at the entry again, and an index outside the pool is a decode
+error (`vm.ErrNotBytecode`). Two opcodes read the pool:
 
 | opcode | `Op1` | `Op2` | `Op3` | does |
 | --- | --- | --- | --- | --- |

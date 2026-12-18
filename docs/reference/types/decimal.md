@@ -228,28 +228,18 @@ decimal("1.50").string() == "1.50"   // => true — the text, compared as text: 
 
 ## Rounding modes
 
-Every member that rounds takes the **mode as a string**, because in a real application the rounding rule is
-configuration, not code. The seven names are Python's `decimal` modes, lowercased and without the `ROUND_`
-prefix — so `down` means *toward zero*, as it does in Python, and the directions toward −∞ / +∞ are `floor` /
-`ceiling`:
-
-| mode | rule | `2.5d` → 0 | `-2.5d` → 0 | `2.345d` → 2 | `-2.345d` → 2 | Python |
-| --- | --- | --- | --- | --- | --- | --- |
-| `"ceiling"` | toward +∞ | `3d` | `-2d` | `2.35d` | `-2.34d` | `ROUND_CEILING` |
-| `"floor"` | toward −∞ | `2d` | `-3d` | `2.34d` | `-2.35d` | `ROUND_FLOOR` |
-| `"down"` | toward zero (truncate) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_DOWN` |
-| `"up"` | away from zero | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_UP` |
-| `"half_down"` | nearest, ties toward zero | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_DOWN` |
-| `"half_up"` | nearest, ties away from zero ("schoolbook") | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_HALF_UP` |
-| `"half_even"` | nearest, ties to even (banker's) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_EVEN` |
-
-The name must match exactly — lowercase, no prefix. Anything else raises and lists the valid names; there is no
+Every member that rounds takes the mode as an element of the builtin enum
+[`rounding`](rounding.md) — `rounding.half_even`, `rounding.half_up`, `rounding.down`, … — whose page
+states the seven rules. A mode is an element only: its name as a string is refused, and text read from
+configuration is converted explicitly with `rounding(s)`, which raises for a name it does not know — there is no
 fallback mode:
 
 ```go
-(1d).round(2, "bank")               // Error: invalid_value: (round) unknown rounding mode "bank", expected one of: ceiling, floor, down, up, half_down, half_up, half_even
-(1d).round(2, "ROUND_HALF_EVEN")    // Error: invalid_value: (round) unknown rounding mode "ROUND_HALF_EVEN", …
-(1d).round(2, 3)                    // Error: invalid_argument_type: (round) argument mode expects type string, got int
+(2.345d).round(2, rounding.half_even)          // => 2.34d
+(2.345d).round(2, rounding("half_up"))         // => 2.35d
+(1d).round(2, "half_even")                     // Error: invalid_argument_type: (round) argument mode expects type rounding, got string
+rounding("bank")                               // Error: conversion
+(1d).round(2, 3)                               // Error: invalid_argument_type: (round) argument mode expects type rounding, got int
 ```
 
 ## Arithmetic straight to a scale — the `*_round` members
@@ -275,19 +265,19 @@ is refused here for the same reason it is refused there.
 | `log10_round(n, mode)`, `log2_round(n, mode)` | `log₁₀ x`, `log₂ x` | |
 
 ```go
-(10d).div_round(4d, 2, "half_even")                 // => 2.50d — a money result carrying its cents
+(10d).div_round(4d, 2, rounding.half_even)                 // => 2.50d — a money result carrying its cents
 10d / 4d                                            // => 2.5d — the operator keeps the natural scale
-(7d).div_round(3, 2, "up")                          // => 2.34d
-(100.00d).mul_percent_round(7.5d, 2, "half_even")   // => 7.50d
-(250000.00d).mul_add_round(0.0425d, 12.345d, 2, "half_even")   // => 10637.34d — 10637.345 is an exact tie
-(1000d).mul_div_round(31, 365, 2, "half_up")        // => 84.93d — one rounding on the exact numerator
-(2d).sqrt_round(4, "half_even")                     // => 1.4142d
-(1.000164383561643836d).pow_round(3650, 19, "half_up")   // => 1.8220289545384488980d — ten years of daily rests
-(1.126825d).nth_root_round(12, 10, "half_up")       // => 1.0099999977d
-(1.06d).pow_rational_round(5, 12, 19, "half_up")    // => 1.0245758393924285985d
-(-8d).pow_rational_round(2, 6, 0, "half_up")        // => -2d — 2/6 is reduced to 1/3 first
-(1d).exp_round(10, "half_even")                     // => 2.7182818285d
-(1000d).log10_round(4, "half_even")                 // => 3.0000d — an exact power of the base is exact
+(7d).div_round(3, 2, rounding.up)                          // => 2.34d
+(100.00d).mul_percent_round(7.5d, 2, rounding.half_even)   // => 7.50d
+(250000.00d).mul_add_round(0.0425d, 12.345d, 2, rounding.half_even)   // => 10637.34d — 10637.345 is an exact tie
+(1000d).mul_div_round(31, 365, 2, rounding.half_up)        // => 84.93d — one rounding on the exact numerator
+(2d).sqrt_round(4, rounding.half_even)                     // => 1.4142d
+(1.000164383561643836d).pow_round(3650, 19, rounding.half_up)   // => 1.8220289545384488980d — ten years of daily rests
+(1.126825d).nth_root_round(12, 10, rounding.half_up)       // => 1.0099999977d
+(1.06d).pow_rational_round(5, 12, 19, rounding.half_up)    // => 1.0245758393924285985d
+(-8d).pow_rational_round(2, 6, 0, rounding.half_up)        // => -2d — 2/6 is reduced to 1/3 first
+(1d).exp_round(10, rounding.half_even)                     // => 2.7182818285d
+(1000d).log10_round(4, rounding.half_even)                 // => 3.0000d — an exact power of the base is exact
 ```
 
 `mul_div_round` is the one of these that cannot be composed at all: scaling by a ratio whose decimal expansion
@@ -300,15 +290,15 @@ exact — they are **faithfully rounded**, within one unit in the last place of 
 All of them raise rather than answering a sentinel:
 
 ```go
-(1d).div_round(0d, 2, "up")                  // Error: division_by_zero
-(1d).mul_div_round(1, 0, 2, "up")            // Error: division_by_zero
-(0d).pow_round(-1, 4, "half_up")             // Error: division_by_zero
-(-2d).sqrt_round(2, "half_even")             // Error: invalid_value: (sqrt_round) square root of negative number
-(0d).ln_round(4, "half_even")                // Error: invalid_value: (ln_round) argument outside the domain of the function
-(-4d).nth_root_round(2, 2, "half_up")        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
-(4d).nth_root_round(16385, 2, "half_up")     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
-(1d).div_round(3.0, 2, "up")                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float
-(1d).div_round(3d, 20, "up")                 // Error: invalid_value: (div_round) scale must be between 0 and 19
+(1d).div_round(0d, 2, rounding.up)                  // Error: division_by_zero
+(1d).mul_div_round(1, 0, 2, rounding.up)            // Error: division_by_zero
+(0d).pow_round(-1, 4, rounding.half_up)             // Error: division_by_zero
+(-2d).sqrt_round(2, rounding.half_even)             // Error: invalid_value: (sqrt_round) square root of negative number
+(0d).ln_round(4, rounding.half_even)                // Error: invalid_value: (ln_round) argument outside the domain of the function
+(-4d).nth_root_round(2, 2, rounding.half_up)        // Error: invalid_value: (nth_root_round) argument outside the domain of the function
+(4d).nth_root_round(16385, 2, rounding.half_up)     // Error: invalid_value: (nth_root_round) degree must be at most 16384, got 16385
+(1d).div_round(3.0, 2, rounding.up)                 // Error: invalid_argument_type: (div_round) argument y expects type decimal, got float
+(1d).div_round(3d, 20, rounding.up)                 // Error: invalid_value: (div_round) scale must be between 0 and 19
 ```
 
 The degree limit (and the same limit on a reduced `p` or `q` of `pow_rational_round`) is a cost ceiling: 16384
@@ -333,10 +323,10 @@ does.
 ```go
 (1000.00d).allocate_equal(7, 2)
 // [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.85d, 142.85d]
-(1000.00d).allocate_equal_residual(7, 2, -1, "half_up")
+(1000.00d).allocate_equal_residual(7, 2, -1, rounding.half_up)
 // [142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.86d, 142.84d]
 (100.00d).allocate([1, 1, 1], 2)                  // => [33.34d, 33.33d, 33.33d]
-(100.00d).allocate_residual([1, 1, 1], 2, -1, "half_up")   // => [33.33d, 33.33d, 33.34d]
+(100.00d).allocate_residual([1, 1, 1], 2, -1, rounding.half_up)   // => [33.33d, 33.33d, 33.34d]
 (0.05d).allocate_equal(3, 2)                      // => [0.02d, 0.02d, 0.01d]
 (1000.00d).allocate_equal(7, 2).sum() == 1000.00d // => true
 ```
@@ -346,9 +336,9 @@ the allocation refuses to do that silently.
 
 ```go
 (1.005d).allocate_equal(3, 2)                      // Error: invalid_value: (allocate_equal) scale 2 is below the amount's own scale 3
-(1.005d).round(2, "half_even").allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
+(1.005d).round(2, rounding.half_even).allocate_equal(3, 2) // => [0.34d, 0.33d, 0.33d]
 (1d).allocate_equal(0, 2)                          // Error: invalid_value: (allocate_equal) argument k must be positive, got 0
-(1000.00d).allocate_equal_residual(7, 2, 7, "half_up") // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
+(1000.00d).allocate_equal_residual(7, 2, 7, rounding.half_up) // Error: index_out_of_bounds: (allocate_equal_residual) 7 out of range [0, 6]
 (100d).allocate([1, -1], 2)                        // Error: invalid_value: (allocate) ratio at index 1 is negative
 (100d).allocate([0, 0], 2)                         // Error: invalid_value: (allocate) ratios must not all be zero
 (100d).allocate([1, 1.5], 2)                       // Error: invalid_value: (allocate) argument ratios[1] expects type decimal, got float
@@ -386,8 +376,8 @@ There is no `byte()` or `rune()` conversion — `int` is the sole gateway to the
 - [`abs() decimal`](#abs)
 - [`allocate(array ratios, int n) array`](#allocate)
 - [`allocate_equal(int k, int n) array`](#allocate_equal)
-- [`allocate_equal_residual(int k, int n, int index, string mode) array`](#allocate_equal_residual)
-- [`allocate_residual(array ratios, int n, int index, string mode) array`](#allocate_residual)
+- [`allocate_equal_residual(int k, int n, int index, rounding mode) array`](#allocate_equal_residual)
+- [`allocate_residual(array ratios, int n, int index, rounding mode) array`](#allocate_residual)
 - [`array([array ?default]) array ?value`](#array)
 - [`bool([bool ?default]) bool ?value`](#bool)
 - [`can_fit(int precision, int scale) bool`](#can_fit)
@@ -396,9 +386,9 @@ There is no `byte()` or `rune()` conversion — `int` is the sole gateway to the
 - [`copy() decimal`](#copy)
 - [`copy_sign(decimal y) decimal`](#copy_sign)
 - [`decimal([decimal ?default]) decimal ?value`](#decimal)
-- [`div_round(decimal y, int n, string mode) decimal`](#div_round)
+- [`div_round(decimal y, int n, rounding mode) decimal`](#div_round)
 - [`error_details() error ?details`](#error_details)
-- [`exp_round(int n, string mode) decimal`](#exp_round)
+- [`exp_round(int n, rounding mode) decimal`](#exp_round)
 - [`float([float ?default]) float ?value`](#float)
 - [`format([string spec]) string`](#format)
 - [`freeze() decimal`](#freeze)
@@ -411,31 +401,31 @@ There is no `byte()` or `rune()` conversion — `int` is the sole gateway to the
 - [`is_positive() bool`](#is_positive)
 - [`is_true() bool`](#is_true)
 - [`is_zero() bool`](#is_zero)
-- [`ln_round(int n, string mode) decimal`](#ln_round)
-- [`log10_round(int n, string mode) decimal`](#log10_round)
-- [`log2_round(int n, string mode) decimal`](#log2_round)
-- [`mul_add_round(decimal b, decimal c, int n, string mode) decimal`](#mul_add_round)
-- [`mul_div_round(decimal b, decimal c, int n, string mode) decimal`](#mul_div_round)
-- [`mul_percent_round(decimal r, int n, string mode) decimal`](#mul_percent_round)
-- [`mul_round(decimal y, int n, string mode) decimal`](#mul_round)
+- [`ln_round(int n, rounding mode) decimal`](#ln_round)
+- [`log10_round(int n, rounding mode) decimal`](#log10_round)
+- [`log2_round(int n, rounding mode) decimal`](#log2_round)
+- [`mul_add_round(decimal b, decimal c, int n, rounding mode) decimal`](#mul_add_round)
+- [`mul_div_round(decimal b, decimal c, int n, rounding mode) decimal`](#mul_div_round)
+- [`mul_percent_round(decimal r, int n, rounding mode) decimal`](#mul_percent_round)
+- [`mul_round(decimal y, int n, rounding mode) decimal`](#mul_round)
 - [`negate() decimal`](#negate)
 - [`next_down() decimal`](#next_down)
 - [`next_up() decimal`](#next_up)
-- [`nth_root_round(int k, int n, string mode) decimal`](#nth_root_round)
+- [`nth_root_round(int k, int n, rounding mode) decimal`](#nth_root_round)
 - [`pow(int exponent) decimal`](#pow)
-- [`pow_rational_round(int p, int q, int n, string mode) decimal`](#pow_rational_round)
-- [`pow_round(int k, int n, string mode) decimal`](#pow_round)
+- [`pow_rational_round(int p, int q, int n, rounding mode) decimal`](#pow_rational_round)
+- [`pow_round(int k, int n, rounding mode) decimal`](#pow_round)
 - [`quo_rem(decimal y) decimal quotient, decimal remainder`](#quo_rem)
 - [`rescale(int n) decimal`](#rescale)
-- [`round(int n, string mode) decimal`](#round)
+- [`round(int n, rounding mode) decimal`](#round)
 - [`round_ceiling(int n) decimal`](#round_ceiling)
 - [`round_down(int n) decimal`](#round_down)
 - [`round_floor(int n) decimal`](#round_floor)
 - [`round_half_down(int n) decimal`](#round_half_down)
 - [`round_half_even(int n) decimal`](#round_half_even)
 - [`round_half_up(int n) decimal`](#round_half_up)
-- [`round_significant(int k, string mode) decimal`](#round_significant)
-- [`round_to_multiple(decimal m, string mode) decimal`](#round_to_multiple)
+- [`round_significant(int k, rounding mode) decimal`](#round_significant)
+- [`round_to_multiple(decimal m, rounding mode) decimal`](#round_to_multiple)
 - [`round_up(int n) decimal`](#round_up)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`scale() int`](#scale)
@@ -443,7 +433,7 @@ There is no `byte()` or `rune()` conversion — `int` is the sole gateway to the
 - [`sign() int`](#sign)
 - [`significant_digits() int`](#significant_digits)
 - [`sqrt() decimal`](#sqrt)
-- [`sqrt_round(int n, string mode) decimal`](#sqrt_round)
+- [`sqrt_round(int n, rounding mode) decimal`](#sqrt_round)
 - [`string([string ?default]) string ?value`](#string)
 - [`time([time ?default]) time ?value`](#time)
 
@@ -467,12 +457,12 @@ Allocate into shares at scale `n`, proportional to `ratios`, that sum to exactly
 Allocate into `k` equal shares at scale `n` that sum to exactly the amount; see [Allocating an amount](#allocating-an-amount).
 
 <a id="allocate_equal_residual"></a>
-### `allocate_equal_residual(int k, int n, int index, string mode) array`
+### `allocate_equal_residual(int k, int n, int index, rounding mode) array`
 
 Allocate into `k` equal shares rounded with `mode`, the share at `index` taking what is left; see [Allocating an amount](#allocating-an-amount).
 
 <a id="allocate_residual"></a>
-### `allocate_residual(array ratios, int n, int index, string mode) array`
+### `allocate_residual(array ratios, int n, int index, rounding mode) array`
 
 Allocate proportionally to `ratios`, each share rounded with `mode` and the one at `index` taking what is left; see [Allocating an amount](#allocating-an-amount).
 
@@ -558,7 +548,7 @@ Answer the magnitude of the receiver with the sign of `y`.
 Answer the receiver, the identity conversion.
 
 <a id="div_round"></a>
-### `div_round(decimal y, int n, string mode) decimal`
+### `div_round(decimal y, int n, rounding mode) decimal`
 
 Divide by `y`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
@@ -568,7 +558,7 @@ Divide by `y`, rounding once to scale `n` with `mode`; see [the `*_round` member
 Answer why a host-supplied NaN exists, or `undefined` for any other value; see [NaN as an error state](#nan-as-an-error-state).
 
 <a id="exp_round"></a>
-### `exp_round(int n, string mode) decimal`
+### `exp_round(int n, rounding mode) decimal`
 
 Answer *e* raised to the value, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
@@ -731,37 +721,37 @@ Report whether the value is zero.
 ```
 
 <a id="ln_round"></a>
-### `ln_round(int n, string mode) decimal`
+### `ln_round(int n, rounding mode) decimal`
 
 Answer the natural logarithm, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="log10_round"></a>
-### `log10_round(int n, string mode) decimal`
+### `log10_round(int n, rounding mode) decimal`
 
 Answer the base-10 logarithm, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="log2_round"></a>
-### `log2_round(int n, string mode) decimal`
+### `log2_round(int n, rounding mode) decimal`
 
 Answer the base-2 logarithm, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_add_round"></a>
-### `mul_add_round(decimal b, decimal c, int n, string mode) decimal`
+### `mul_add_round(decimal b, decimal c, int n, rounding mode) decimal`
 
 Answer `x * b + c`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_div_round"></a>
-### `mul_div_round(decimal b, decimal c, int n, string mode) decimal`
+### `mul_div_round(decimal b, decimal c, int n, rounding mode) decimal`
 
 Answer `x * b / c`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_percent_round"></a>
-### `mul_percent_round(decimal r, int n, string mode) decimal`
+### `mul_percent_round(decimal r, int n, rounding mode) decimal`
 
 Answer `x * r / 100`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="mul_round"></a>
-### `mul_round(decimal y, int n, string mode) decimal`
+### `mul_round(decimal y, int n, rounding mode) decimal`
 
 Multiply by `y`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
@@ -794,7 +784,7 @@ decimal("1.50").next_up()      // => 1.51d — …so the step depends on scale
 ```
 
 <a id="nth_root_round"></a>
-### `nth_root_round(int k, int n, string mode) decimal`
+### `nth_root_round(int k, int n, rounding mode) decimal`
 
 Answer the `k`-th root, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
@@ -819,16 +809,16 @@ for a long compounding chain, `pow_round(k, n, mode)` carries guard digits and r
 rate := 0.00416667d                                 // 5% APR, monthly
 (1d + rate).pow(360)                                // => 4.4677496530564605163d
 (250000.00d) * rate * (1d + rate).pow(360)          // => 4653.9096117251905848629d
-(1d + rate).pow_round(360, 10, "half_even")         // => 4.4677496531d — guard digits, one rounding
+(1d + rate).pow_round(360, 10, rounding.half_even) // => 4.4677496531d — guard digits, one rounding
 ```
 
 <a id="pow_rational_round"></a>
-### `pow_rational_round(int p, int q, int n, string mode) decimal`
+### `pow_rational_round(int p, int q, int n, rounding mode) decimal`
 
 Raise the value to `p/q`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
 <a id="pow_round"></a>
-### `pow_round(int k, int n, string mode) decimal`
+### `pow_round(int k, int n, rounding mode) decimal`
 
 Raise the value to the integer `k`, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 
@@ -860,7 +850,7 @@ names how. That makes `rescale(n)` the check that a value is already on a grid:
 ```
 
 <a id="round"></a>
-### `round(int n, string mode) decimal`
+### `round(int n, rounding mode) decimal`
 
 Round to `n` fractional places with the rounding `mode`.
 
@@ -868,20 +858,21 @@ Round to `n` fractional places with the rounding `mode`.
 `round(Decimal, n)` answers. A negative `n` rounds to tens, hundreds, … and answers a whole number:
 
 ```go
-rule := "half_even"                    // typically read from configuration
+rule := rounding.half_even
 (2.345d).round(2, rule)                // => 2.34d
 (1.5d).round(2, rule).format("s")      // => "1.50" — exactly two places, padded
 (1234.5d).round(-2, rule)              // => 1200d
-(2.5d).round(-1, "half_up")            // => 0d
-(1d).round(20, "up")                   // Error: invalid_value: (round) places must be between -38 and 19
+(2.5d).round(-1, rounding.half_up)     // => 0d
+(1d).round(20, rounding.up)            // Error: invalid_value: (round) places must be between -38 and 19
+(1d).round(2, "half_even")             // Error: invalid_argument_type: (round) argument mode expects type rounding, got string
 ```
 
 Each mode also has a **twin** that spells it in the name, for the common case where the rule is fixed:
 `round_ceiling(n)`, `round_floor(n)`, `round_down(n)`, `round_up(n)`, `round_half_down(n)`, `round_half_up(n)`,
-`round_half_even(n)`. A twin answers exactly what `round(n, "<mode>")` answers:
+`round_half_even(n)`. A twin answers exactly what `round(n, rounding.<mode>)` answers:
 
 ```go
-(2.345d).round_half_up(2)     // => 2.35d — same as (2.345d).round(2, "half_up")
+(2.345d).round_half_up(2)     // => 2.35d — same as (2.345d).round(2, rounding.half_up)
 (2.4d).round_ceiling(0)       // => 3d — a direction applies to any fraction, not just ties
 (-2.9d).round_down(0)         // => -2d — toward zero
 ```
@@ -920,24 +911,24 @@ Round to `n` fractional places, ties to even; see [`round`](#round).
 Round to `n` fractional places, ties away from zero; see [`round`](#round).
 
 <a id="round_significant"></a>
-### `round_significant(int k, string mode) decimal`
+### `round_significant(int k, rounding mode) decimal`
 
 Round to at most `k` significant digits with the rounding `mode`.
 
 ```go
-(1.09875d).round_significant(5, "half_even")   // => 1.0988d — at most 5 significant digits, an FX quote
-(9.99d).round_significant(2, "half_up")        // => 10.0d — the carry adds a digit no scale can drop
+(1.09875d).round_significant(5, rounding.half_even)   // => 1.0988d — at most 5 significant digits, an FX quote
+(9.99d).round_significant(2, rounding.half_up)        // => 10.0d — the carry adds a digit no scale can drop
 ```
 
 <a id="round_to_multiple"></a>
-### `round_to_multiple(decimal m, string mode) decimal`
+### `round_to_multiple(decimal m, rounding mode) decimal`
 
 Round to a multiple of `m` with the rounding `mode`.
 
 ```go
-(2.37d).round_to_multiple(0.05d, "half_up")    // => 2.35d — Swiss/Swedish cash rounding; the result has m's scale
-(183.47d).round_to_multiple(10, "ceiling")     // => 190d — "the next whole 10"
-(2.37d).round_to_multiple(0, "half_up")        // Error: invalid_value: (round_to_multiple) the multiple must be positive, got 0
+(2.37d).round_to_multiple(0.05d, rounding.half_up)    // => 2.35d — Swiss/Swedish cash rounding; the result has m's scale
+(183.47d).round_to_multiple(10, rounding.ceiling)     // => 190d — "the next whole 10"
+(2.37d).round_to_multiple(0, rounding.half_up)        // Error: invalid_value: (round_to_multiple) the multiple must be positive, got 0
 ```
 
 <a id="round_up"></a>
@@ -1003,7 +994,7 @@ Answer the square root.
 ```
 
 <a id="sqrt_round"></a>
-### `sqrt_round(int n, string mode) decimal`
+### `sqrt_round(int n, rounding mode) decimal`
 
 Answer the square root, rounding once to scale `n` with `mode`; see [the `*_round` members](#arithmetic-straight-to-a-scale--the-_round-members).
 

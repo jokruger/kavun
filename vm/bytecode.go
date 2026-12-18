@@ -37,7 +37,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 12
+	coreVersionMajor = 13
 	coreVersionMinor = 0
 )
 
@@ -161,6 +161,9 @@ func (b *Bytecode) Decode(r io.Reader, signer Signer) error {
 	b.Static.BuildStringLens()
 	// the type checks' enums are the pool's own, so elements and checks agree on identity
 	if err := b.Static.LinkEnums(); err != nil {
+		if errors.Is(err, core.ErrUnknownEnum) {
+			return fmt.Errorf("%w: %w; recompile from source", ErrIncompatible, err)
+		}
 		return fmt.Errorf("%w: %w", ErrNotBytecode, err)
 	}
 	return nil
@@ -250,7 +253,7 @@ func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 // unset: such bytecode could reference them, and without a version no other application could tell it apart.
 func checkHostIdentity() error {
 	if core.HasExtensions() && core.HostVersion() == (core.Version{}) {
-		return fmt.Errorf("%w: embedder types or modules are registered; call core.SetHostVersion", ErrHostVersionUnset)
+		return fmt.Errorf("%w: embedder types, modules or enums are registered; call core.SetHostVersion", ErrHostVersionUnset)
 	}
 	return nil
 }

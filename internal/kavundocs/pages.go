@@ -123,6 +123,23 @@ func (p *page) entries(heading string, cs []reference.Callable) {
 	}
 }
 
+// elements adds a registered enum's elements under ElementsHeading, in declaration order (the enum's order), each
+// written as a script writes it (`rounding.half_even`) and anchored by its name; then the line that sends the
+// reader to what every enum's elements answer. Its link is to Kavun's guide (kavunText).
+func (p *page) elements(name string, elems []string) {
+	p.block("## " + ElementsHeading)
+	var lines []string
+	for _, e := range elems {
+		lines = append(lines, fmt.Sprintf("- <a id=%q></a>`%s.%s`", e, name, e))
+	}
+	p.block(strings.Join(lines, "\n"))
+	p.block(p.kavunText(enumElementsNote))
+}
+
+// enumElementsNote follows a registered enum's elements on its page.
+const enumElementsNote = "An element answers what every enum's element answers — its name as its text, declaration order, the\n" +
+	"universal members, its name as a dict key: see [Enums](kavun:doc/language#enums)."
+
 // constants adds a module's constants under ConstantsHeading, in the form of entries: an index linking to each, then
 // one `###` entry each, alphabetical, anchored by name, headed by its declaration (`float pi`).
 func (p *page) constants(cs []reference.Constant) {
@@ -173,6 +190,7 @@ const (
 	MembersHeading   = "Members"
 	FunctionsHeading = "Functions"
 	ConstantsHeading = "Constants"
+	ElementsHeading  = "Elements"
 )
 
 // The paths of the pages that are not a type's or a module's, below the output root.
@@ -224,6 +242,9 @@ func (s *Site) Pages(outRoot string) (map[string][]byte, error) {
 			}
 			p := links.newPage(rel)
 			p.head(t.Name, t.Summary, t.Doc, t.Pos)
+			if len(t.Elements) > 0 {
+				p.elements(t.Name, t.Elements)
+			}
 			if len(t.Members) > 0 {
 				p.entries(MembersHeading, t.Members)
 			}

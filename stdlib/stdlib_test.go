@@ -398,8 +398,8 @@ func TestModuleFailuresRaise(t *testing.T) {
 		{"os.chdir", `os := import("os"); os.chdir("/nonexistent/definitely/not/here")`, "io", "(os.chdir)"},
 		{"base64.decode", `b := import("base64"); b.decode("!!!!")`, "conversion", "(base64.decode)"},
 		{"hex.decode", `h := import("hex"); h.decode("zz")`, "conversion", "(hex.decode)"},
-		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, "arrears", 2, "half_even")`, "invalid_value", "(fin.payment)"},
-		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, "half_even")`, "not_found", "(fin.irr)"},
+		{"fin.payment", `f := import("fin"); f.payment(0.05d, 0, 1000, 0, "arrears", 2, rounding.half_even)`, "invalid_value", "(fin.payment)"},
+		{"fin.irr", `f := import("fin"); f.irr([-100, -50], 10, rounding.half_even)`, "not_found", "(fin.irr)"},
 		{"fin.per_year", `f := import("fin"); f.per_year("fortnightly")`, "invalid_value", "(fin.per_year)"},
 	}
 	for _, tc := range cases {

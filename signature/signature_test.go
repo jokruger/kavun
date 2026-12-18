@@ -355,31 +355,31 @@ var multiForm = map[string][]signature.Reading{
 		rd(signature.Param{Name: "x", Type: "any", Optional: 1}),
 		rd(signature.Param{Name: "text", Type: "string"}, signature.Param{Name: "layout", Type: "string"}),
 	},
-	"(decimal amount, date on, int scale, string mode) | (decimal amount, date on, decimal fallback, int scale, string mode)": {
-		rd(typed("amount", "decimal"), typed("on", "date"), typed("scale", "int"), typed("mode", "string")),
-		rd(typed("amount", "decimal"), typed("on", "date"), typed("fallback", "decimal"), typed("scale", "int"), typed("mode", "string")),
+	"(decimal amount, date on, int scale, rounding mode) | (decimal amount, date on, decimal fallback, int scale, rounding mode)": {
+		rd(typed("amount", "decimal"), typed("on", "date"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("amount", "decimal"), typed("on", "date"), typed("fallback", "decimal"), typed("scale", "int"), typed("mode", "rounding")),
 	},
-	"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, string mode) | (int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, string mode)": {
-		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("scale", "int"), typed("mode", "string")),
-		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
+	"(int n, decimal pmt, decimal pv, decimal fv, string timing, int scale, rounding mode) | (int n, decimal pmt, decimal pv, decimal fv, string timing, record | dict solver, int scale, rounding mode)": {
+		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("n", "int"), typed("pmt", "decimal"), typed("pv", "decimal"), typed("fv", "decimal"), typed("timing", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
 	},
-	"(array cf, int scale, string mode) | (array cf, record | dict solver, int scale, string mode)": {
-		rd(typed("cf", "array"), typed("scale", "int"), typed("mode", "string")),
-		rd(typed("cf", "array"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
+	"(array cf, int scale, rounding mode) | (array cf, record | dict solver, int scale, rounding mode)": {
+		rd(typed("cf", "array"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("cf", "array"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
 	},
 	"() | (int n1, int d1[, int n2, int d2])": {
 		rd(), rd(typed("n1", "int"), typed("d1", "int"), signature.Param{Name: "n2", Type: "int", Optional: 1}, signature.Param{Name: "d2", Type: "int", Optional: 1}),
 	},
-	"(array flows, string convention, int scale, string mode) | (array flows, string convention, record | dict solver, int scale, string mode)": {
-		rd(typed("flows", "array"), typed("convention", "string"), typed("scale", "int"), typed("mode", "string")),
-		rd(typed("flows", "array"), typed("convention", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
+	"(array flows, string convention, int scale, rounding mode) | (array flows, string convention, record | dict solver, int scale, rounding mode)": {
+		rd(typed("flows", "array"), typed("convention", "string"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("flows", "array"), typed("convention", "string"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
 	},
 	"() | (string table) | (array bands, decimal min, decimal max)": {
 		rd(), rd(typed("table", "string")), rd(typed("bands", "array"), typed("min", "decimal"), typed("max", "decimal")),
 	},
-	"(function f, int scale, string mode) | (function f, record | dict solver, int scale, string mode)": {
-		rd(typed("f", "function"), typed("scale", "int"), typed("mode", "string")),
-		rd(typed("f", "function"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "string")),
+	"(function f, int scale, rounding mode) | (function f, record | dict solver, int scale, rounding mode)": {
+		rd(typed("f", "function"), typed("scale", "int"), typed("mode", "rounding")),
+		rd(typed("f", "function"), typed("solver", "record | dict"), typed("scale", "int"), typed("mode", "rounding")),
 	},
 	"() | (int hi) | (int lo, int hi)": {
 		rd(), rd(typed("hi", "int")), rd(typed("lo", "int"), typed("hi", "int")),

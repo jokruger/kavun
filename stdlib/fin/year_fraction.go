@@ -80,7 +80,7 @@ func yearFractionResult(op string, f daycount.Fraction) (core.Value, error) {
 // fin.year_fraction_between(d"2027-07-01", d"2028-07-01", "ACT/ACT")        // => fin.year_fraction(184, 365, 182, 366) — split at the year end
 // fin.year_fraction(31, 365)                 // stated directly: 31 counted days over a 365-day year
 // fin.year_fraction()                        // => fin.year_fraction(0, 1) — the default; falsy
-// fin.accrue_simple(10000, 0.05d, f, 2, "half_even")   // => 42.47d — interest for January
+// fin.accrue_simple(10000, 0.05d, f, 2, rounding.half_even)   // => 42.47d — interest for January
 // ```
 //
 // `fin.year_fraction(n1, d1[, n2, d2])` takes `int`s: numerators within `int32`, any sign; denominators **1…65535**

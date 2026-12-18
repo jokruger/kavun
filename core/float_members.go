@@ -323,7 +323,7 @@ func floatSign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // --- numeric members: the readings decimal has, on a float, in table order. No member may produce NaN or ±Inf
 // (FloatResult), exactly as no float operator may. The rounding members apply decimal's contract — its seven modes,
 // through the shared roundingMode — to the float's shortest decimal text, the digits string() prints, so
-// 2.675.round(2, "half_up") is 2.68. They round the text itself (floatRoundKeep), so no magnitude is out of range.
+// 2.675.round(2, rounding.half_up) is 2.68. They round the text itself (floatRoundKeep), so no magnitude is out of range.
 
 // Clamp the value into `[lo, hi]`.
 //
@@ -408,27 +408,28 @@ func floatCopySign(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // `round(n, mode)` and its fixed-mode twins `round_half_even(n)`, `round_half_up`, `round_half_down`,
 // `round_up`, `round_down`, `round_ceiling`, `round_floor`, plus `round_to_multiple(m, mode)` and
 // `round_significant(k, mode)`, are **decimal's contract**: `n` is required (negative rounds to tens,
-// hundreds, …), and `mode` is one of `half_even`, `half_up`, `half_down`, `up`, `down`, `ceiling`, `floor`.
+// hundreds, …), and `mode` is an element of [`rounding`](kavun:type/rounding): `rounding.half_even`,
+// `rounding.half_up`, `rounding.half_down`, `rounding.up`, `rounding.down`, `rounding.ceiling`, `rounding.floor`.
 //
 // A float rounds **the digits it prints** — its shortest decimal text, the one `string()` shows — not its exact
 // binary value. So rounding does what the reader expects from the number they see:
 //
 // ```go
-// 2.675.round(2, "half_up")          // => 2.68 — 2.675 is stored as 2.67499999…; it prints, and rounds, as 2.675
-// (0.1 + 0.2).round(1, "half_even")  // => 0.3
-// 1234.5.round(-2, "half_up")        // => 1200.0
-// 3.7.round_floor(0)                 // => 3.0 — floor / ceil / trunc are round_floor / round_ceiling / round_down at 0
-// 1.234.round_to_multiple(0.05, "half_up")    // => 1.25
-// 123456.0.round_significant(2, "half_even")  // => 120000.0
-// 1.5.round(2, "bankers")            // Error: invalid_value: unknown rounding mode "bankers", expected one of: ceiling, …
+// 2.675.round(2, rounding.half_up)          // => 2.68 — 2.675 is stored as 2.67499999…; it prints, and rounds, as 2.675
+// (0.1 + 0.2).round(1, rounding.half_even)  // => 0.3
+// 1234.5.round(-2, rounding.half_up)        // => 1200.0
+// 3.7.round_floor(0)                        // => 3.0 — floor / ceil / trunc are round_floor / round_ceiling / round_down at 0
+// 1.234.round_to_multiple(0.05, rounding.half_up)    // => 1.25
+// 123456.0.round_significant(2, rounding.half_even)  // => 120000.0
+// 1.5.round(2, "half_even")                 // Error: invalid_argument_type: (round) argument mode expects type rounding, got string
 // ```
 //
 // Float rounds those digits itself, with the same seven modes as `decimal` (and, wherever `decimal` can hold the value,
-// exactly the same answer), so no magnitude is out of range: `1e-30.round(2, "half_up")` is `0.0`, and
-// `1e300.round(2, "half_up")` is `1e300` unchanged. Only a result past float's own range raises
-// (`1.7976931348623157e308.round(-308, "up")` would be `2e308`); NaN and ±Inf have no digits to round and raise too.
+// exactly the same answer), so no magnitude is out of range: `1e-30.round(2, rounding.half_up)` is `0.0`, and
+// `1e300.round(2, rounding.half_up)` is `1e300` unchanged. Only a result past float's own range raises
+// (`1.7976931348623157e308.round(-308, rounding.up)` would be `2e308`); NaN and ±Inf have no digits to round and raise too.
 //
-//kavun:member round pure func(int n, string mode) float
+//kavun:member round pure func(int n, rounding mode) float
 func floatRound(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	places, err := floatPlacesArg(name, "n", args[0])
@@ -510,7 +511,7 @@ func floatRoundFixed(v Value, id member.ID, args []Value, mode string) (Value, e
 
 // Round to at most `k` significant digits with the rounding `mode`; see [`round`](#round).
 //
-//kavun:member round_significant pure func(int k, string mode) float
+//kavun:member round_significant pure func(int k, rounding mode) float
 func floatRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// at most k significant digits; a shorter value is answered unchanged
@@ -531,7 +532,7 @@ func floatRoundSignificant(_ VM, v Value, id member.ID, args []Value) (Value, er
 
 // Round to a multiple of `m` with the rounding `mode`; see [`round`](#round).
 //
-//kavun:member round_to_multiple pure func(float m, string mode) float
+//kavun:member round_to_multiple pure func(float m, rounding mode) float
 func floatRoundToMultiple(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// the nearest multiple of m: 0.05 cash rounding, "the next whole 10" — exact, over the shortest texts of the

@@ -638,6 +638,9 @@ func (c *Compiler) compileConditionalExpr(node *expression.Conditional) (err err
 func (c *Compiler) compileIdentifier(node *expression.Identifier) (err error) {
 	symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 	if !ok {
+		if sym := c.enumSymbol(node.Name); sym != nil {
+			return c.enumValueError(node, sym) // `x := rounding`: a registered enum's name is no value
+		}
 		return c.unresolvedError(node, node.Name)
 	}
 	if symbol.Scope == ScopeAlias {

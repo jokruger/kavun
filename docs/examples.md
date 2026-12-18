@@ -60,8 +60,9 @@ io.print(f"row   = {name:<10}{qty:>5d}{price:>10,.2f}")
 
 `decimal` is a first-class numeric type with its own literal syntax (`1.23d`) and exact arithmetic. Mixed expressions
 promote to decimal when any operand is decimal, so a price calculation never silently loses pennies.
-Intermediates stay exact; the one rounding happens where an amount is pinned to cents, and the rounding mode is a
-plain string argument, so the business rule can come from configuration.
+Intermediates stay exact; the one rounding happens where an amount is pinned to cents, and the rounding mode is an
+element of the builtin enum `rounding` — when the business rule comes from configuration, `rounding(name)` converts
+its name and refuses one that names no mode.
 
 ```go
 io := import("io")
@@ -77,8 +78,8 @@ subtotal := cart
   .reduce(0d, (acc, x) => acc + x)
 
 tax_rate := 0.07d
-rounding := "half_even"                          // the tax rule; in practice read from configuration
-tax      := subtotal.mul_round(tax_rate, 2, rounding)  // one rounding, at the boundary, to cents
+rule     := rounding("half_even")                // the tax rule; in practice its name is read from configuration
+tax      := subtotal.mul_round(tax_rate, 2, rule)  // one rounding, at the boundary, to cents
 total    := subtotal + tax
 
 io.print(f"subtotal: {subtotal}")
@@ -404,7 +405,7 @@ io := import("io")
 // `?` lets the caller have no value, the default is what the parameter holds then
 fee := func(decimal amount, int ?tier = 1) decimal {
   rate := if tier >= 3 then 0.005d else if tier == 2 then 0.01d else 0.015d
-  return (amount * rate).round(2, "half_even")
+  return (amount * rate).round(2, rounding.half_even)
 }
 
 // several results, named and typed: the end of the body answers [count, total]
@@ -465,7 +466,7 @@ fin := import("fin")
 principal := 25000
 rate      := 0.004d         // 0.4% a month (4.8% a year, nominal)
 months    := 12
-round     := "half_even"
+round     := rounding.half_even
 
 payment := -fin.payment(rate, months, principal, 0, "arrears", 2, round)  // fin's sign: money paid back is negative
 io.print(f"monthly payment: {payment}")

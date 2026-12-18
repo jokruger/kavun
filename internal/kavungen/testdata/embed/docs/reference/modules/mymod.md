@@ -11,6 +11,7 @@ The embedder's own module, beside Kavun's: a [gadget](../types/gadget.md)'s comp
 - [`clamp(int value_to_hold, int lower_bound_inclusive) int` / `clamp(int value_to_hold, int lower_bound_inclusive, int upper_bound_inclusive) int`](#clamp)
 - [`double(int n) int`](#double)
 - [`gadget(int n) gadget`](#gadget)
+- [`index(level l) int`](#index)
 
 <a id="abs"></a>
 ### `abs(gadget g) int`
@@ -48,6 +49,16 @@ Answer a [gadget](../types/gadget.md) holding n.
 
 ```go
 import("mymod").gadget(3)   // => gadget(3)
+```
+
+<a id="index"></a>
+### `index(level l) int`
+
+Answer the position of a [level](../types/level.md) element in its declaration.
+
+```go
+import("mymod").index(level.high)   // => 1
+import("mymod").index("high")       // Error: invalid_argument_type
 ```
 
 ## Constants

@@ -91,7 +91,19 @@ type Static struct {
 // a member's enum as that index, and a decoded program's checks must hold the very types its elements are of. It
 // must run at every point a Static is decoded; idempotent. A member naming no entry is an error: the bytecode is
 // not this engine's output.
+//
+// A registered enum's entry (GobDecode's placeholder) is first replaced by the registered descriptor; a name this
+// process does not register, or other elements, is ErrUnknownEnum.
 func (s *Static) LinkEnums() error {
+	for i, e := range s.Enums {
+		if e != nil && e.registered && registeredEnums[e.name] != e {
+			reg, err := resolveRegistered(e)
+			if err != nil {
+				return err
+			}
+			s.Enums[i] = reg
+		}
+	}
 	for i := range s.TypeChecks {
 		ms := s.TypeChecks[i].Set.Members
 		for j := range ms {

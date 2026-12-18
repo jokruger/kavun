@@ -255,6 +255,7 @@ The directive kinds:
 | `//kavun:fn <name> slot=<n> pure\|impure func(<params>) <result>` | on the module function body | one module function |
 | `//kavun:const <type> <name>` | on the package-level `var` holding the value, in the module package | one module constant |
 | `//kavun:names` | on a package-level `var` holding a `map[member.ID]string{Key: "name", …}` literal | an embedder's member names |
+| `//kavun:enum <name> <element> …` | on a package-level `var X *core.Enum` with no value | a builtin enum (`rounding`, an embedder's): the generated `init()` registers it into `X`; its doc block is the type's page, the elements listed under `## Elements` |
 
 **A native function is declared with the header a script function has**, parsed by the compiler's parser
 (`parser.ParseFuncHeader`): `func`, the parameter list with each parameter's type, and the result declaration after
@@ -391,13 +392,16 @@ like a function of its module, a `//kavun:const` that is not a type expression a
 included: the error writes `<type> <name>`) or not on a package-level `var` of one name in a module package, a
 missing or two-sentence summary, a `#`/`##` heading outside a type, module or builtins block, a root
 block's `##` heading named like the entry list the docs tool adds to that page (`## Members` on a type with
-members, `## Functions` on a module or the builtins, `## Constants` on a module with constants; any letter case),
+members, `## Elements` on an enum, `## Functions` on a module or the builtins, `## Constants` on a module with constants; any letter case),
 an indented line outside a fenced block, a `~~~` fence, a `go` fence with anything after the language but the
 `norun` marker, a members file that declares no member, a `pure` member named `_in_place`, and a member named after a conversion (`member.IsConversion`: `array`,
 `bool`, `byte`, `bytes`, `date`, `decimal`, `dict`, `float`, `int`, `record`, `rune`, `runes`, `string`, `time`)
 that is not `pure` `func([T ?default]) T ?value`, `T` its own name; a declaration that is no function header, and in
 a header everything listed above it; and on links (below): a relative link, a `kavun:` link that names
-nothing the run declares, and a root-block heading whose anchor is an entry's name on the same page.
+nothing the run declares, and a root-block heading whose anchor is an entry's name on the same page. A
+`//kavun:enum` stops it too when its name is malformed, dotted (a module's enum, which no module declares yet), a
+keyword or another type's of the run, when it lists no element, an element twice, `_`, a keyword or a name that is
+not lowercase snake_case, and when it is not on a package-level `var` of one name with no value.
 
 Lists are single-level, and a list must be followed by a blank line: an unindented line right after a list item
 continues that item (CommonMark lazy continuation), which the generator cannot tell from intent and does not refuse.

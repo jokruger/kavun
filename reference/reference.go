@@ -48,14 +48,17 @@ type Reference struct {
 }
 
 // Type is a type with its members. Module names the owning module of a module-owned type ("fin" for
-// "fin.year_fraction"); "" otherwise.
+// "fin.year_fraction"); "" otherwise. Elements lists a registered enum's element names in declaration order (an enum
+// declared in Go, `rounding`): such a type has no members of its own — its elements answer the members of every
+// enum, the type `enum`'s; nil for any other type.
 type Type struct {
-	Name    string     `json:"name"`
-	Module  string     `json:"module,omitempty"`
-	Summary string     `json:"summary"`
-	Doc     Doc        `json:"doc"`
-	Pos     Pos        `json:"pos"`
-	Members []Callable `json:"members"`
+	Name     string     `json:"name"`
+	Module   string     `json:"module,omitempty"`
+	Summary  string     `json:"summary"`
+	Doc      Doc        `json:"doc"`
+	Pos      Pos        `json:"pos"`
+	Members  []Callable `json:"members"`
+	Elements []string   `json:"elements,omitempty"`
 }
 
 // Module is a builtin module with its functions and constants.
