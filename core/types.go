@@ -39,6 +39,10 @@ type VM interface {
 	Recover() Value                     // returns the in-flight error if in "deferred-for" frame
 	Stdin() io.Reader                   // the reader the io module reads from
 	Stdout() io.Writer                  // the writer the io module prints to
+	// InitialisingModule answers the name of the source module whose initialisation (its top-level code, run by its
+	// first import in a run) is running, the innermost; "" when none is: a world module's function refuses to run
+	// while one is (docs/language.md § Modules).
+	InitialisingModule() string
 }
 
 type NativeFunc = func(VM, []Value) (Value, error)

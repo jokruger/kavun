@@ -305,6 +305,14 @@ across `Reset`. `kavun.Eval` runs with
 the default grant. The **grant is the security boundary** for what a script may do to the host: grant world
 modules only to scripts you trust with them.
 
+A source module needs the grant of every world module it imports, directly or through another source module: a
+script importing a module that imports `fs` is refused at compile time without the `fs` grant, and its bytecode lists
+`fs` for the VM's check. Whether a source module reaches the world is decided by its imports alone. Initialising a
+module never reaches it, whatever the grant ([language.md § Modules](language.md#modules)): a world module's function
+called in a module's top-level code (qualified, or through a name bound directly to it) is a compile error, and any
+other reached while a module initialises raises `module_not_allowed`, recoverable, naming the module and the
+function. Only the functions of world modules (an embedder module registered not pure included) make that check.
+
 The grant governs what a script's code may import. A value the host builds or obtains in Go and hands to the VM —
 `Compiled.Set`, globals, `VM.Call` arguments, a builtin's result — is the host's own grant: a world module's
 function passed in this way is callable whatever the VM's grant, and nothing checks it at call time.
@@ -507,6 +515,12 @@ read relative to that module's own directory (inside a custom module, relative t
 inside `dir`: a name that climbs above it (`../x`), an absolute name and a symbolic link leading out of it are
 compile errors (`module '…' is outside the import directory`). A relative symbolic link that stays inside `dir` is
 followed; an absolute one is refused wherever it points.
+
+A source module initialises at most once per run: the first import runs its top-level code, and every later import
+— by the main script or another module — answers the same module. Every run initialises afresh (`VM.Reset`, which
+`Compiled.Run` calls), so a reused `Compiled` or VM shares nothing between runs through a module; an initialisation
+that raised is not kept, and the next import runs it again. A module holds nothing that changes: when its top-level
+code ends, every value its scope reaches is frozen, and so is every variable its closures captured.
 
 ```go
 // Enable/disable file imports

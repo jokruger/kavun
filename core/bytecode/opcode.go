@@ -119,4 +119,6 @@ var opInfo = [...]OpDescr{
 	opcodes.EnumConvert:                {"ENUM_CONVERT", OpFallThrough},
 	opcodes.TypeTest:                   {"TYPE_TEST", OpFallThrough},
 	opcodes.MakeModule:                 {"MAKE_MODULE", OpFallThrough},
+	opcodes.ImportModule:               {"IMPORT_MODULE", OpFallThrough},
+	opcodes.StoreModule:                {"STORE_MODULE", OpFallThrough},
 }

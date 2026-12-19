@@ -43,3 +43,13 @@ grant](../../embedding.md#the-module-grant).
 
 A module has no members of its own: no conversion, no `format`, no `copy`. A module is never assigned, and nothing
 is assigned into it.
+
+## Source modules
+
+A source module initialises at most once per run: its first import runs its top-level code, and every later import
+is the same module. It holds nothing that changes — when its top-level code ends, every value its scope reaches is
+frozen, the variables its closures captured included, and a function of the module storing into a module-scope
+variable is a compile error — and initialising it
+has no world effects: a world module's function called in its top-level code is a compile error, and one reached
+indirectly while it initialises raises `module_not_allowed`. See [language.md § What a module
+holds](../../language.md#what-a-module-holds).

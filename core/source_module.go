@@ -29,6 +29,63 @@ func NewSourceModuleValue(name string, exports Value) Value {
 	return Value{Type: value.SourceModule, Immutable: true, Ptr: unsafe.Pointer(m)}
 }
 
+// FreezeModule ends the initialisation of the source module m holds: every value it reaches is marked immutable in
+// place — its exports, everything they hold, and the variables its functions capture (a closure's free variables,
+// each marked Frozen so a store into it raises, through containers, an error's payload and a bound member's
+// receiver) — so nothing reachable from the module's
+// scope changes after it (docs/language.md § Modules). The VM calls it once per module per run (StoreModule), when
+// nothing outside the module can reach those values yet. Cycles are walked once.
+func FreezeModule(m Value) {
+	if m.Type != value.SourceModule {
+		return
+	}
+	freezeReachable(&sourceModuleOf(m).roster, make(map[unsafe.Pointer]bool))
+}
+
+// freezeReachable marks v and everything it reaches immutable, in place; seen holds the bodies already walked.
+func freezeReachable(v *Value, seen map[unsafe.Pointer]bool) {
+	v.Immutable = true
+	switch v.Type {
+	case value.Array, value.Dict, value.Record, value.Error, value.CompiledFunction, value.BoundMember:
+	default:
+		return
+	}
+	if v.Ptr == nil || seen[v.Ptr] {
+		return
+	}
+	seen[v.Ptr] = true
+	switch v.Type {
+	case value.Array:
+		o := (*Array)(v.Ptr)
+		for i := range o.Elements {
+			freezeReachable(&o.Elements[i], seen)
+		}
+	case value.Dict:
+		o := (*Dict)(v.Ptr)
+		for k, e := range o.Elements {
+			freezeReachable(&e, seen)
+			o.Elements[k] = e
+		}
+	case value.Record:
+		o := (*Record)(v.Ptr)
+		for k, e := range o.Elements {
+			freezeReachable(&e, seen)
+			o.Elements[k] = e
+		}
+	case value.Error:
+		freezeReachable(&(*Error)(v.Ptr).Payload, seen)
+	case value.CompiledFunction:
+		for _, p := range (*CompiledFunction)(v.Ptr).Free {
+			if p != nil {
+				p.Frozen = true // a store into it raises (the VM's StoreFree)
+				freezeReachable(&p.Value, seen)
+			}
+		}
+	case value.BoundMember:
+		freezeReachable(&(*BoundMember)(v.Ptr).Receiver, seen)
+	}
+}
+
 // ExportNames answers the names a source module value exports, sorted.
 func (m *SourceModule) ExportNames() []string {
 	return slices.Sorted(maps.Keys((*Record)(m.roster.Ptr).Elements))

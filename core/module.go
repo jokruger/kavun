@@ -191,6 +191,9 @@ func (b *ModuleBuilder) fn(id member.ID, slot uint64, fn NativeFunc, sig Signatu
 		return b.fail(fmt.Errorf("function %q: slot %d already filled", name, slot))
 	}
 	b.slots[slot] = true
+	if !b.def.Pure {
+		fn = worldFunction(b.def.Name, name, fn)
+	}
 	b.fns[abs] = &BuiltinFunction{FuncInfo: FuncInfo{Name: name, Sig: sig}, Func: fn, Module: b.def.Name, Pure: pure}
 	fnValue := BuiltinFunctionValue(abs)
 	call := func(vm VM, _ Value, _ member.ID, args []Value) (Value, error) { return fn(vm, args) }
@@ -198,6 +201,22 @@ func (b *ModuleBuilder) fn(id member.ID, slot uint64, fn NativeFunc, sig Signatu
 	b.property(id, NewPureProperty(func(VM, Value, member.ID) (Value, error) { return fnValue, nil }, nil))
 	b.roster[name] = fnValue
 	return b
+}
+
+// worldFunction is fn, the function name of the world module module (not pure: it reads or changes the world),
+// refusing to run while a source module initialises: initialising a module has no world effects (docs/language.md
+// § Modules). The compiler refuses such a call written in a module's top-level code; this refuses one reached
+// indirectly — through a function the top level calls, or a callback. Only a world module's functions pay the check:
+// one interface call, which answers at once outside initialisation.
+func worldFunction(module, name string, fn NativeFunc) NativeFunc {
+	return func(vm VM, args []Value) (Value, error) {
+		if vm != nil {
+			if m := vm.InitialisingModule(); m != "" {
+				return Undefined, errs.NewRecoverableError(errs.KindModuleNotAllowed, fmt.Sprintf("module '%s' calls %s.%s while it initialises: initialising a module has no world effects", m, module, name))
+			}
+		}
+		return fn(vm, args)
+	}
 }
 
 // Const declares a module constant.

@@ -46,6 +46,7 @@ func (v *VM) tryRecover(stopAt int) bool {
 
 	// Walk frames from innermost to outermost without popping.
 	for idx := v.framesIndex - 1; idx >= stopAt; idx-- {
+		v.endInits(idx) // the raise left the frames above: a module body among them is no longer initialising
 		f := &v.frames[idx]
 		if f.fn == callbackTrampolineFn {
 			// Trampoline boundary — propagate to the host caller.
@@ -100,6 +101,7 @@ func (v *VM) tryRecover(stopAt int) bool {
 		f.inFlightErr = core.Undefined
 	}
 
+	v.endInits(stopAt - 1) // the raise leaves every frame it walked
 	v.err = keepCalleeTrace(unwrapKavunError(errVal), errVal, from, callee)
 	return false
 }

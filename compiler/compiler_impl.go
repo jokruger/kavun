@@ -281,6 +281,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 		if err := c.checkModuleCall(node.Func); err != nil {
 			return err // m(2): a module is no function
 		}
+		if err := c.worldNameCallError(node.Func); err != nil {
+			return err // print("x") in a module's top-level code, print bound to io.print
+		}
 		builtinCallee := false // type_name(m): no value passing to advise
 		if id, ok := node.Func.(*expression.Identifier); ok {
 			if sym, _, found := c.symbolTable.Lookup(id.Name); found && sym.Scope == ScopeBuiltin {
@@ -1418,11 +1421,18 @@ func (c *Compiler) compileImportExpr(node *expression.Import, read, asValue bool
 		if err != nil {
 			return err
 		}
+		// the first import in a run runs the body and caches the module; every later one answers the cached module
+		if m.slot > math.MaxUint16 {
+			return c.errorf(node, "too many source modules: %d", m.slot+1)
+		}
 		i := c.addStaticCompiledFunction(m.body)
-		if _, err = c.emit(node, NewLoadStaticCompiledFunction(i)); err != nil {
+		if _, err = c.emit(node, NewImportModule(m.slot, i)); err != nil {
 			return err
 		}
 		if _, err = c.emit(node, NewCallFunction(0, false)); err != nil {
+			return err
+		}
+		if _, err = c.emit(node, NewStoreModule(m.slot)); err != nil {
 			return err
 		}
 	}
@@ -1951,6 +1961,9 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 		if err := c.checkModuleCall(call.Func); err != nil { // defer m(1): as m(1)
 			return err
 		}
+		if err := c.worldNameCallError(call.Func); err != nil { // defer print("x"), print bound to io.print
+			return err
+		}
 		if err = c.CompileNode(call.Func); err != nil {
 			return err
 		}
@@ -2033,6 +2046,9 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 		}
 		if err := c.moduleTargetError(l, op); err != nil {
 			return err // m = …, m.x = 1: a module name is bound once, and a module is read-only
+		}
+		if err := c.moduleStateError(l, op); err != nil {
+			return err // count += 1 in a module's function: a module holds nothing that changes
 		}
 	}
 	numLHS, numRHS := len(lhs), len(rhs)
@@ -2798,7 +2814,7 @@ func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.To
 		symbol.LocalAssigned = true
 
 	case ScopeFree:
-		_, err = c.emit(node, NewStoreFree(symbol.Index))
+		_, err = c.emit(node, NewStoreFree(symbol.Index, c.addStaticString(symbol.Name)))
 
 	default:
 		return fmt.Errorf("invalid assignment variable scope: %s", symbol.Scope)
@@ -3101,7 +3117,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 
 func (c *Compiler) checkCyclicImports(node ast.Node, modulePath string) error {
 	if c.modulePath == modulePath {
-		return c.errorf(node, "cyclic module import: %s", modulePath)
+		return c.errorHint(node, hint.Fit("move the shared names into a third module"), "cyclic module import: %s", modulePath)
 	} else if c.parent != nil {
 		return c.parent.checkCyclicImports(node, modulePath)
 	}

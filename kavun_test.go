@@ -467,12 +467,33 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		modules := maps.Clone(opts.customModules)
 		modules["__code__"] = []byte(fmt.Sprintf("out := undefined; %s; export out", input))
 		res, trace, err := traceCompileRun(file, symbols, modules, opts.customBuiltinModules, opts.optimization)
+		if notAModule(err, input) {
+			return
+		}
 		require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
 		a := res[testOut]
 		e := kavun.MustValueOf(expected)
 		require.Equal(t, e, a, "\n"+strings.Join(trace, "\n"))
 	}
 }
+
+// notAModule reports whether err is a refusal of a script run as a module (expectRun's second pass) for what only a
+// module refuses, so the script is a main script only and the second pass is not run for it: a function storing into
+// a variable of the script's top level whose name appears in src (the script's own, not the wrapper's), or a world
+// call in its top-level code (a compile error). Any other failure fails the pass.
+func notAModule(err error, src string) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "at its top level: initialising a module has no world effects") {
+		return true
+	}
+	m := moduleStoreRefusal.FindStringSubmatch(msg)
+	return m != nil && regexp.MustCompile(`\b`+regexp.QuoteMeta(m[1])+`\b`).MatchString(src)
+}
+
+var moduleStoreRefusal = regexp.MustCompile(`cannot assign to module-scope '(\w+)' inside a function: a module holds nothing that changes`)
 
 func TestUndefined(t *testing.T) {
 	expectRun(t, `out = undefined`, nil, core.Undefined)
@@ -16158,10 +16179,279 @@ out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.don
 			require.Equal(t, `[true, true, true, 1]`, d.MustGet("out").String())
 		}
 	})
+
+	t.Run("once_per_run", func(t *testing.T) {
+		// a module initialises at most once per run: the first import runs its body and every later one — by the same
+		// importer, by another module, from a function — answers the same module. A Go counter observes the body
+		// runs: a pure embedder module's function, called by the body.
+		const tid = uint8(233)
+		runs := 0
+		require.NoError(t, core.NewModule(tid, "init_probe", true).
+			Fn(testMemberID("tick"), 0, "()", func(core.VM, []core.Value) (core.Value, error) {
+				runs++
+				return core.IntValue(int64(runs)), nil
+			}).
+			Register())
+		defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
+		mods := map[string]string{
+			"a": `export n := import("init_probe").tick()`,
+			"b": `export n := import("a").n`,
+		}
+		src := `x := import("a"); y := import("a"); z := import("b"); f := func() { return import("a").n }; out = [x.n, y.n, z.n, f(), f()]`
+		for _, oc := range levels {
+			runs = 0
+			c, err := compile(src, mods, oc)
+			require.NoError(t, err, oc)
+			require.Equal(t, 1, runs, oc)
+			require.Equal(t, `[1, 1, 1, 1, 1]`, c.MustGet("out").String())
+			// every run initialises afresh (VM.Reset): a reused VM runs the body again, once
+			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			require.NoError(t, c.Run(machine))
+			require.Equal(t, 2, runs, oc)
+			require.Equal(t, `[2, 2, 2, 2, 2]`, c.MustGet("out").String())
+			require.NoError(t, c.Run(machine))
+			require.Equal(t, 3, runs, oc)
+			// an import the body does not reach does not initialise the module
+			c, err = compile(`f := func() { return import("a").n }; out = 0`, mods, oc)
+			require.NoError(t, err)
+			require.Equal(t, 3, runs, oc)
+		}
+	})
+
+	t.Run("stateless", func(t *testing.T) {
+		// a function of a module stores into no variable the module declares outside every function: a compile
+		// error of the source as written, the same at every level
+		const msg = "cannot assign to module-scope 'count' inside a function: a module holds nothing that changes"
+		for _, body := range []string{
+			`count := 0; export f := func() { count = 1 }`,
+			`count := 0; export f := func() { count += 1 }`,
+			`count := 0; export f := func() { count++ }`,
+			`count := 0; export f := func() { count-- }`,
+			`count := undefined; export f := func() { count ?= 1 }`,
+			`count := 0; export f := func() { b := 0; b, count = 1, 2 }`,
+			`count := 0; export f := func(xs) { _, count = xs }`,
+			`count := 0; export f := func() { for count = 0; count < 1; count = 1 { } }`,
+			`count := 0; export f := func() { g := func() { count = 1 }; g() }`,
+			`int count = 0; export f := func() { count = 1 }`,
+			`export count := 0; export f := func() { count = 1 }`,
+			`f := undefined; if true { count := 0; f = func() { count = 1 } }; export f`,
+			`count := 0; [1].for_each(func(x) { count += x })`,
+		} {
+			refused(t, `import("m")`, map[string]string{"m": body}, msg, "")
+		}
+		// top-level code initialises: its stores, and the part writes of functions it calls, work
+		works(t, `m := import("m"); out = [m.count, m.table, m.f(2), m.g()]`, map[string]string{"m": `
+count := 0
+count += 1
+count++
+table := []
+table.push_in_place(1)
+table[0] = 5
+fill := func() { table.push_in_place(2) }
+fill()
+export f := func(count) { count += 1; return count }
+export g := func() { n := 0; n += 1; return n }
+export count, table`}, `[2, [5, 2], 3, 1]`)
+		// the main script is no module, with export or without
+		works(t, `count := 0; inc := func() { count += 1 }; inc(); inc(); out = count`, nil, `2`)
+		works(t, `export count := 0; inc := func() { count += 1 }; inc(); out = count`, nil, `1`)
+		// when initialisation ends, everything the module's scope reaches is frozen: what it exports, what its
+		// functions capture (exported or not, in a block of its top level, through a container), and an importer's
+		// write raises too
+		raises := func(t *testing.T, src, body, want string) {
+			t.Helper()
+			for _, oc := range levels {
+				_, err := compile(src, map[string]string{"m": body}, oc)
+				var re *kavun.RuntimeError
+				require.True(t, errors.As(err, &re), "%s: %v", src, err)
+				require.True(t, strings.Contains(err.Error(), want), "%s: %v", src, err)
+			}
+		}
+		raises(t, `import("m").grow()`, `table := []; export grow := func() { table.push_in_place(1) }`, "(push_in_place) type immutable-array is immutable")
+		raises(t, `import("m").peek()`, `hidden := [0]; export peek := func() { hidden[0] = 9 }`, "not_assignable")
+		raises(t, `import("m").put("k")`, `d := dict({}); export put := func(k) { d[k] = 1 }`, "not_assignable")
+		raises(t, `import("m").fs[0]()`, `t := [0]; export fs := [func() { t[0] = 1 }]`, "not_assignable")
+		raises(t, `import("m").f()`, `f := undefined; if true { t := [0]; f = func() { t[0] = 1 } }; export f`, "not_assignable")
+		raises(t, `import("m").table.push_in_place(3)`, `export table := [1]`, "(push_in_place) type immutable-array is immutable")
+		raises(t, `m := import("m"); m.r.xs[0] = 1`, `export r := {xs: [1]}`, "not_assignable")
+		// a variable a closure of the initialisation captured is frozen too: the closure cannot count
+		const frozenVar = "not_mutable: cannot assign to 'n': it belongs to a module, which holds nothing that changes"
+		ctr := `mk := func() { n := 0; return func() { n += 1; return n } }; export counter := mk(); export mk`
+		raises(t, `import("m").counter()`, ctr, frozenVar)
+		raises(t, `import("m").g()()`, `mk := func() { n := 0; return func() { return func() { n += 1; return n } } }; export g := mk()`, frozenVar)
+		// a closure a module function makes when the importer calls it is the importer's, and counts
+		works(t, `m := import("m"); c := m.mk(); out = [c(), c(), m.mk()()]`, map[string]string{"m": ctr}, `[1, 2, 1]`)
+	})
+
+	t.Run("no_world_effects_at_initialisation", func(t *testing.T) {
+		// the world modules need a grant: granted at both gates here
+		compileW := func(src string, mods map[string]string, oc *compiler.OptimizationConfig) (*kavun.Compiled, error) {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			s.AllowAllModules()
+			for name, m := range mods {
+				s.AddCustomModule(name, []byte(m))
+			}
+			c, err := s.Compile()
+			if err != nil {
+				return nil, err
+			}
+			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine.AllowAllModules()
+			return c, c.Run(machine)
+		}
+		// a world module's function called in a module's top-level code — not inside a function literal — is a
+		// compile error of the source as written
+		const msg = "module 'm' calls %s at its top level: initialising a module has no world effects"
+		const h = "call it from a function the importer calls"
+		for body, fn := range map[string]string{
+			`io := import("io"); io.print("x")`:                               "io.print",
+			`import("io").print("x")`:                                         "io.print",
+			`x := import("os").args()`:                                        "os.args",
+			`os := import("os"); if true { x := os.args() }`:                  "os.args",
+			`os := import("os"); for i := 0; i < 1; i++ { x := os.args() }`:   "os.args",
+			`io := import("io"); defer io.print("x")`:                         "io.print",
+			`module c = import("clock"); export t := c.now()`:                 "clock.now",
+			`os := import("os"); export f := func() { return 1 }; os.exit(0)`: "os.exit",
+			// through a top-level name declared once directly from the function and never stored into again
+			`print := import("io").print; print("x")`:               "io.print",
+			`print, write := import("io"); write("x")`:              "io.write",
+			`io := import("io"); p, w := io.(print, write); w("x")`: "io.write",
+			`io := import("io"); p := io.print; defer p("x")`:       "io.print",
+			`export p := import("os").args; x := p()`:               "os.args",
+		} {
+			for _, oc := range levels {
+				_, err := compileW(`import("m")`, map[string]string{"m": body}, oc)
+				var ce *compiler.CompilerError
+				require.True(t, errors.As(err, &ce), "%s: %v", body, err)
+				require.Equal(t, fmt.Sprintf(msg, fn), ce.Err.Error(), body)
+				require.Equal(t, h, testErrorHint(err), body)
+			}
+		}
+		require.NoError(t, hint.CheckStyle(h))
+		// the hint followed: the function the importer calls reaches the world, after initialisation
+		run := func(t *testing.T, src string, mods map[string]string, want string) {
+			t.Helper()
+			for _, oc := range levels {
+				c, err := compileW(src, mods, oc)
+				require.NoError(t, err, src)
+				require.Equal(t, want, c.MustGet("out").String(), src)
+			}
+		}
+		run(t, `out = import("m").args() is array`, map[string]string{"m": `os := import("os"); export args := func() { return os.args() }`}, `true`)
+		// a world function read, not called, at the top level; the main script's own top level is no initialisation
+		run(t, `out = import("m").args() is array`, map[string]string{"m": `os := import("os"); export args := os.args`}, `true`)
+		run(t, `export a := import("os").args(); out = a is array`, nil, `true`)
+		// reached indirectly while a module initialises — through a function its top level calls, a callback, a
+		// top-level deferred call, a nested import — a world call raises module_not_allowed, recoverable; the
+		// message names the module initialising, the innermost
+		const rmsg = "module_not_allowed: module '%s' calls os.args while it initialises: initialising a module has no world effects"
+		for _, tc := range []struct{ src, mod, body string }{
+			{`import("m")`, "m", `os := import("os"); f := func() { return os.args() }; x := f()`},
+			{`import("m")`, "m", `os := import("os"); xs := [1].map(func(x) { return os.args() })`},
+			{`import("m")`, "m", `os := import("os"); defer func() { os.args() }()`},
+			{`import("n")`, "m", `os := import("os"); f := func() { return os.args() }; export x := f()`},
+			// names and values the compiler does not follow: refused when the call runs
+			{`import("m")`, "m", `os := import("os"); p := os.args; p = os.args; x := p()`},
+			{`import("m")`, "m", `os := import("os"); r := os@("args"); x := r.args()`},
+			{`import("m")`, "m", `os := import("os"); if true { p := os.args; x := p() }`},
+		} {
+			mods := map[string]string{"m": tc.body, "n": `export x := import("m").x`}
+			for _, oc := range levels {
+				_, err := compileW(tc.src, mods, oc)
+				var re *kavun.RuntimeError
+				require.True(t, errors.As(err, &re), "%s: %v", tc.body, err)
+				require.Equal(t, errs.KindModuleNotAllowed, re.Kind, tc.body)
+				require.False(t, re.Fatal, tc.body)
+				require.True(t, strings.Contains(err.Error(), fmt.Sprintf(rmsg, tc.mod)), "%s: %v", tc.body, err)
+			}
+		}
+		// recoverable: caught where the import is; the same function called after initialisation answers
+		run(t, `try := func(f) any result { defer func() { e := recover(); if e != undefined { result = e } }(); result = f() }
+r := try(func() { return import("m").x })
+out = [r is error, r.kind(), import("w").f() is array]`,
+			map[string]string{
+				"m": `os := import("os"); f := func() { return os.args() }; export x := f()`,
+				"w": `os := import("os"); export f := func() { return os.args() }`,
+			}, `[true, "module_not_allowed", true]`)
+		// a raise that leaves a module's body ends its initialisation: the defers of the frames below run outside it
+		// (a world call there works), and the raise stays the body's own — directly and through a module importing it
+		try := `try := func(f) any result { defer func() { e := recover(); if e != undefined { result = e } }(); result = f() }
+`
+		bad := map[string]string{"bad": "export x := 1\ny := [1][5]", "outer": `export y := import("bad").x`}
+		for _, mod := range []string{"bad", "outer"} {
+			run(t, try+`os := import("os")
+ran := false
+f := func() { defer func() { ran = os.args() is array }(); import("`+mod+`") }
+e := try(f)
+out = [ran, e.kind()]`, bad, `[true, "index_out_of_bounds"]`)
+		}
+		// … while a module whose initialisation is still running — its own top-level defer — stays refused
+		bad["outer"] = `os := import("os"); export z := 1; defer func() { recover(); os.args() }(); y := import("bad").x`
+		run(t, try+`e := try(func() { return import("outer").z }); out = [e.kind(), e.string()]`, bad,
+			`["module_not_allowed", "module 'outer' calls os.args while it initialises: initialising a module has no world effects"]`)
+		// a failed initialisation is not kept: the next import runs the body again
+		run(t, try+`a := try(func() { return import("bad").x }); b := try(func() { return import("bad").x }); out = [a.kind(), b.kind()]`, bad,
+			`["index_out_of_bounds", "index_out_of_bounds"]`)
+		// a module that recovers the refusal at its top level ends its initialisation there, and then works
+		run(t, `out = import("m").f() is array`, map[string]string{"m": `
+os := import("os")
+export f := func() { return os.args() }
+defer func() { recover() }()
+x := f()`}, `true`)
+	})
+
+	t.Run("cycles", func(t *testing.T) {
+		mods := map[string]string{
+			"a": `export x := 1; export y := import("b").z`,
+			"b": `export z := 2; export w := import("a").x`,
+		}
+		refused(t, `import("a")`, mods, "cyclic module import: a", "move the shared names into a third module")
+		// the hint followed: the shared names in a third module both import
+		works(t, `out = [import("a").y, import("b").w]`, map[string]string{
+			"c": `export x := 1; export z := 2`,
+			"a": `export y := import("c").z`,
+			"b": `export w := import("c").x`,
+		}, `[2, 1]`)
+	})
+
+	t.Run("derived_purity", func(t *testing.T) {
+		// a source module reaches the world iff it imports a world module, directly or through another module: the
+		// grant holds at its import, at both gates
+		mods := map[string]string{
+			"lib":  `fs := import("fs"); export read := func(p) { return fs.read_file(p) }`,
+			"lib2": `export read := import("lib").read`,
+		}
+		for _, src := range []string{`import("lib")`, `import("lib2")`} {
+			for _, oc := range levels {
+				s := kavun.NewScript([]byte(src))
+				s.SetOptimizationConfig(oc)
+				for name, m := range mods {
+					s.AddCustomModule(name, []byte(m))
+				}
+				_, err := s.Compile()
+				var ce *compiler.CompilerError
+				require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+				require.Equal(t, "module 'fs' is not allowed to import", ce.Err.Error(), src)
+
+				// compiled under the wider grant, the bytecode imports fs: the VM's grant refuses it before it runs
+				s.AllowAllModules()
+				c, err := s.Compile()
+				require.NoError(t, err)
+				err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+				var re *kavun.RuntimeError
+				require.True(t, errors.As(err, &re), "%s: %v", src, err)
+				require.Equal(t, errs.KindModuleNotAllowed, re.Kind, src)
+				require.True(t, strings.Contains(err.Error(), "module 'fs' is not allowed"), "%s: %v", src, err)
+			}
+		}
+	})
 }
 
 func TestCustomModuleBlockScopes(t *testing.T) {
-	m := Opts().BuiltinModule("rand1",
+	// rand1 is a world module (the harness registers its builtin modules not pure): the script run as a module (the
+	// second pass) would call it while initialising, which raises module_not_allowed
+	m := Opts().Skip2ndPass().BuiltinModule("rand1",
 		module{
 			fns: map[uint64]*core.BuiltinFunction{
 				0: core.NewBuiltinFunction(

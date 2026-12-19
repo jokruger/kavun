@@ -22,7 +22,8 @@ Notes:
   ```
 - **Grant.** `base64`, `calendar`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `regex` and `uuid` are *pure* (they only
   compute) and importable by default. `clock`, `exec`, `fs`, `io` and `os` touch the world and must be granted by the
-  host (`docs/embedding.md` § The module grant); the `kavun` CLI grants every module.
+  host (`docs/embedding.md` § The module grant); the `kavun` CLI grants every module. A world module's function never
+  runs while a source module initialises (`module_not_allowed`; `docs/language.md` § What a module holds).
 - A module may own enums, named by it (`calendar.month`, `fin.day_count`): the type name is written as it is, and
   the elements are read through the module (`cal := import("calendar"); cal.month.may`) — see
   [language.md § Module enums](language.md#module-enums).

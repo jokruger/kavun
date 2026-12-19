@@ -245,7 +245,7 @@ little-endian:
   as it did —, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 16.0.
+  This engine's core version is 17.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type, module or enum is registered.
 
@@ -394,15 +394,32 @@ error (`vm.ErrNotBytecode`). Two opcodes read the pool:
 A source module's exported enum is one declaration, so one entry, however often the module is imported: every
 importer's element points at it.
 
-A source module's body is a compiled function (below) that the import calls; it ends by building the module value
-from the names it exports, each frozen, and returning it:
+A source module's body is a compiled function (below) that its first import in a run calls; it ends by building the
+module value from the names it exports, each frozen, and returning it. Every import of a source module is the same
+three instructions, `ImportModule`, `CallFunction 0`, `StoreModule`; each source module of the program has a slot
+(numbered from 0 as the compiler meets the modules), and the VM keeps the module values a run has initialised by slot,
+cleared by `VM.Reset`:
 
 | opcode | `Op1` | `Op2` | `Op3` | does |
 | --- | --- | --- | --- | --- |
 | `MakeModule` (79) | — | the distance back to the first instruction of the module value's code (the first export's load, or `MakeRecord`) | the `Strings` index of the module's name | replaces the record on top of the stack (export name → value, built by `MakeRecord`) with a source-module value of type id 39 (`module`) answering those names as its members |
+| `ImportModule` (80) | — | the module's slot | the `CompiledFunctions` index of the module's body | when the run has initialised the module: pushes its module value and skips the two instructions that follow; otherwise pushes the body, which the `CallFunction 0` after it runs, and counts the module as initialising |
+| `StoreModule` (81) | — | the module's slot | — | ends the initialisation: marks immutable, in place, every value the module value on top reaches — its exports, their contents, the variables its functions capture (each `core.FreeVar` marked `Frozen`) — and keeps it under the slot for the rest of the run (the top stays) |
 
 A raise that a top-level `defer` of the module recovers resumes the body at the start of that code (`Op2` back from
-`MakeModule`), with an empty operand stack: the import answers the module, its exports as they stand.
+`MakeModule`), with an empty operand stack: the import answers the module, its exports as they stand. A raise that
+leaves the body ends its initialisation unfinished — from the moment the unwinding passes the body's frame, before
+the defers of the frames below it run: nothing is kept under the slot, and the next import runs the body again.
+
+A captured variable lives in a `core.FreeVar` (its `Value`, then a `Frozen` flag; every `ValuePtr` points at one).
+`StoreFree` (`Op3` the free variable's index, `Op2` the `Strings` index of its name plus one, 0 for none) raises
+`not_mutable` on a frozen one — `cannot assign to 'n': it belongs to a module, which holds nothing that changes` —
+so a closure a module's initialisation left behind cannot change what it captured; a variable captured after
+initialisation (a closure a module function makes when called) is not frozen.
+
+While a module initialises (from `ImportModule` to its `StoreModule`, nested imports counted), a function of a world
+module (a builtin or embedder module registered not pure) raises `module_not_allowed` instead of running
+(`core.VM.InitialisingModule`); the check is in the world module's functions only, so no other call pays for it.
 
 `CompiledFunctions` holds one entry per function literal (and per imported source module's body): a
 `core.CompiledFunction` whose `*core.FunctionProto` carries everything static — with a nil `Free`:

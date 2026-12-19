@@ -41,6 +41,7 @@ type sourceModule struct {
 	path    string // the cache key: the file path, or the custom module's name
 	name    string // the module's name: the custom module's key, or the file's stem
 	spec    string // the import's name as first written: what a hint's import writes
+	slot    int    // the module's slot in the program: the VM's cache of the modules a run initialised (ImportModule)
 	body    core.CompiledFunction
 	exports []*moduleExport // in export order
 }
@@ -191,6 +192,7 @@ func (c *Compiler) storeModule(modulePath string, m *sourceModule) {
 	for c.parent != nil {
 		c = c.parent
 	}
+	m.slot = len(c.compiledModules)
 	c.compiledModules[modulePath] = m
 }
 
@@ -658,6 +660,141 @@ func (c *Compiler) moduleTargetError(target ast.Expression, op token.Token) erro
 	return nil
 }
 
+// moduleWorldCallMsg is the refusal of a world module's function called in a source module's top-level code (not
+// inside a function literal): the module's initialisation would reach the world (D-20). A call that reaches one
+// indirectly is refused when it runs (core's worldFunction).
+const moduleWorldCallMsg = "module '%s' calls %s.%s at its top level: initialising a module has no world effects"
+
+// moduleStateMsg is the refusal of a store into a module-scope variable from a function of a source module: a
+// module holds nothing that changes (D-19).
+const moduleStateMsg = "cannot assign to module-scope '%s' inside a function: a module holds nothing that changes"
+
+// moduleStateError refuses a store, from inside a function of a source module, into a variable the module declares
+// outside every function (its top level, a block of it): `count += 1`, `count = 0`, `count ?= 1`, `count++`, a
+// destructuring target naming it. Writing a part of its value (`table[k] = v`) is no store into the variable: it works
+// while the module initialises, and raises after, when the module's values are frozen. The main script is no module.
+// Decided by a compile of the AST as written.
+func (c *Compiler) moduleStateError(target ast.Expression, op token.Token) error {
+	if !c.checksLiterals() || c.moduleName == "" || c.fileTable == nil || op == tokens.Define {
+		return nil
+	}
+	if t, ok := target.(*expression.UnpackTarget); ok {
+		if t.DeclaredType() {
+			return nil // a typed declaration declares the name here
+		}
+		target = t.Name
+	}
+	id, ok := unparen(target).(*expression.Identifier)
+	if !ok || id.Name == "_" || functionTable(c.symbolTable) == c.fileTable {
+		return nil
+	}
+	for s := c.symbolTable; s != nil; s = s.parent {
+		sym, ok := s.store[id.Name]
+		if !ok || sym.Scope == ScopeFree {
+			continue // a function's record of a captured variable: the variable is declared further out
+		}
+		if sym.Scope == ScopeLocal && functionTable(s) == c.fileTable {
+			return c.errorf(target, moduleStateMsg, id.Name)
+		}
+		return nil
+	}
+	return nil
+}
+
+// worldCallHint is the hint of a world call in a module's top-level code.
+const worldCallHint = "call it from a function the importer calls"
+
+// worldNameCallError refuses a call, in a source module's top-level code, through a name bound directly to a world
+// module's function (worldBinding): `print := import("io").print; print("x")`. Decided by a compile of the AST as
+// written; a call through anything else the compiler cannot follow is refused when it runs (core's worldFunction).
+func (c *Compiler) worldNameCallError(fn ast.Expression) error {
+	if !c.checksLiterals() || c.moduleName == "" || c.fileTable == nil || functionTable(c.symbolTable) != c.fileTable {
+		return nil
+	}
+	id, ok := unparen(fn).(*expression.Identifier)
+	if !ok {
+		return nil
+	}
+	for s := c.symbolTable; s != c.fileTable; s = s.parent {
+		if _, ok := s.store[id.Name]; ok {
+			return nil // a block's own name
+		}
+	}
+	if sym, ok := c.fileTable.store[id.Name]; !ok || sym.Scope != ScopeLocal {
+		return nil
+	}
+	module, name, ok := c.worldBinding(id.Name)
+	if !ok {
+		return nil
+	}
+	return c.errorHint(id, hint.Fit(worldCallHint), moduleWorldCallMsg, c.moduleName, module, name)
+}
+
+// worldBinding answers the world module and function a top-level name of the file is bound to when it is declared
+// once, by a declaration whose value is that function read through a module — `p := io.print`, `p :=
+// import("io").print`, `print, x := io` (by name), `p, w := io.(print, write)` (a name list) — and never stored into
+// again; false otherwise.
+func (c *Compiler) worldBinding(name string) (module, fn string, ok bool) {
+	if c.fileNode == nil {
+		return "", "", false
+	}
+	if u := c.usage[name]; u == nil || u.writes != 1 {
+		return "", "", false
+	}
+	world := func(recv ast.Expression, f string) (string, string, bool) {
+		key, _, isModule := c.moduleOf(recv)
+		if !isModule {
+			return "", "", false
+		}
+		def, builtin := core.LookupModule(key)
+		if !builtin || def.Pure || !def.IsFunction(f) {
+			return "", "", false
+		}
+		return def.Name, f, true
+	}
+	for _, s := range c.fileNode.Stmts {
+		if ex, isExport := s.(*statement.Export); isExport && ex.Decl != nil {
+			s = ex.Decl
+		}
+		a, isAssign := s.(*statement.Assign)
+		if !isAssign || a.Token != tokens.Define {
+			continue
+		}
+		for i, l := range a.LHS {
+			if declaredName(l) != name {
+				continue
+			}
+			switch {
+			case len(a.LHS) == len(a.RHS):
+				if sel, isSel := unparen(a.RHS[i]).(*expression.Selector); isSel && !sel.Soft {
+					if str, isStr := sel.Sel.(*scalar.String); isStr {
+						return world(sel.Expr, str.Value)
+					}
+				}
+			case len(a.RHS) == 1:
+				switch r := unparen(a.RHS[0]).(type) {
+				case *expression.NameList:
+					if len(r.Names) == len(a.LHS) && !r.Names[i].Soft {
+						return world(r.Expr, r.Names[i].Name)
+					}
+				default:
+					return world(r, name)
+				}
+			}
+			return "", "", false
+		}
+	}
+	return "", "", false
+}
+
+// functionTable answers the table of the function scope t belongs to: t itself, or the one its blocks are in.
+func functionTable(t *SymbolTable) *SymbolTable {
+	for t != nil && t.block {
+		t = t.parent
+	}
+	return t
+}
+
 // checkModuleRead refuses `recv.name` (soft: `recv.?name`) where recv is a module (moduleOf) and name no value it
 // exports: a soft read, a name it does not export (hinted as the runtime's miss of a builtin module is, or with the
 // source module's exports close to it), or a type alias it exports (no value). A module's enum is the enum forms'
@@ -705,6 +842,10 @@ func (c *Compiler) checkModuleRead(at ast.Node, recv ast.Expression, name string
 	def, ok := core.LookupModule(key)
 	if ok && call && def.HasMember(name) && !def.IsFunction(name) {
 		return c.errorf(at, moduleNotFuncMsg, name, def.Name)
+	}
+	if ok && call && !def.Pure && def.IsFunction(name) && c.moduleName != "" && functionTable(c.symbolTable) == c.fileTable {
+		// io.print("x") in a module's top-level code: initialising a module has no world effects
+		return c.errorHint(at, hint.Fit(worldCallHint), moduleWorldCallMsg, c.moduleName, def.Name, name)
 	}
 	if !ok || def.HasMember(name) {
 		return nil

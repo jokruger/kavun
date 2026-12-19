@@ -64,7 +64,7 @@ type frame struct {
 
 	// Pointer fields: accessed on closure captures and function entry/exit.
 	fn       *core.CompiledFunction // the function being executed
-	freeVars []*core.Value          // captured free variables for closures
+	freeVars []*core.FreeVar        // captured free variables for closures
 
 	// Deferred-call queue (LIFO). Nil unless Defer was executed.
 	defers []deferred
@@ -101,6 +101,13 @@ type VM struct {
 
 	// Working storage of the multi-reads (core.ReadMany, ReadSubset), reused across them: off the hot path.
 	readScratch core.ReadScratch
+
+	// Source modules: each initialises once per run — its first import runs its body (ImportModule), whose module
+	// value StoreModule caches here by the module's slot; Reset clears it. inits holds the initialisations running,
+	// innermost last (nested imports included): a world module's function refuses to run while one is
+	// (InitialisingModule). A raise that leaves a module's body ends its initialisation (endInits).
+	modules []core.Value
+	inits   []initEntry
 
 	// Cold diagnostic state: only used when execution aborts or a stack trace is formatted.
 	fileSet      *ast.SourceFileSet // source positions for runtime stack traces
@@ -175,6 +182,8 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 	v.fileSet = bytecode.FileSet
 	v.err = nil
 	v.recoveredEnd = false
+	clear(v.modules) // a run initialises its modules afresh
+	v.inits = v.inits[:0]
 
 	if bytecode != v.granted {
 		v.loadErr = v.checkImports(bytecode)
@@ -187,6 +196,7 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 // references between runs to reduce live-heap pressure.
 func (v *VM) Clear() {
 	v.static = nil
+	v.modules = nil
 	v.bindChecks = nil
 	v.numBindings = 0
 	v.globals = nil
@@ -240,6 +250,39 @@ func (v *VM) Context() context.Context {
 	v.runMu.Lock()
 	defer v.runMu.Unlock()
 	return v.runCtx
+}
+
+// InitialisingModule answers the name of the innermost source module whose initialisation is running, "" when none
+// is (core.VM). A world module's function asks it on every call; outside initialisation it answers at once.
+func (v *VM) InitialisingModule() string {
+	if v == nil || len(v.inits) == 0 {
+		return ""
+	}
+	return v.inits[len(v.inits)-1].name
+}
+
+// initEntry is a source module's initialisation running: the frame its body runs in, and the module's name.
+type initEntry struct {
+	frame int
+	name  string
+}
+
+// endInits ends the initialisations whose body runs in a frame above top: a raise unwinding past a module's body
+// ended its initialisation, whether or not a frame further down recovers it.
+func (v *VM) endInits(top int) {
+	for len(v.inits) > 0 && v.inits[len(v.inits)-1].frame > top {
+		v.inits = v.inits[:len(v.inits)-1]
+	}
+}
+
+// frozenVarError is the refusal of StoreFree ci into a variable a source module's closure captured, frozen when the
+// module's initialisation ended. Op2 is the static string index of the variable's name, plus one (0: none).
+func (v *VM) frozenVarError(ci bc.Instruction) error {
+	name := "a variable"
+	if ci.Op2 > 0 && int(ci.Op2)-1 < len(v.static.Strings) {
+		name = "'" + v.static.Strings[ci.Op2-1] + "'"
+	}
+	return errs.NewRecoverableError(errs.KindNotMutable, "cannot assign to "+name+": it belongs to a module, which holds nothing that changes")
 }
 
 // IsStackEmpty tests if the stack is empty or not.
@@ -561,8 +604,10 @@ func (v *VM) hostCall(cfv core.Value, args []core.Value) (res core.Value, err er
 	savedIp, savedSp, savedCurInsts, savedCurFrame := v.ip, v.sp, v.curInsts, v.curFrame
 	savedFramesIndex, savedErr := v.framesIndex, v.err
 	v.contained = true
+	v.inits = v.inits[:0] // outside a run no module initialises; an import the call makes counts from here
 	defer func() {
 		v.contained = false
+		v.inits = v.inits[:0]
 		p := recover()
 		if p == nil {
 			return
@@ -641,6 +686,7 @@ func (v *VM) Run() (err error) {
 	v.frames[0].inFlightErr = core.Undefined
 	v.frames[0].deferredFor = nil
 	v.activeDefers = v.activeDefers[:0]
+	v.inits = v.inits[:0]
 
 	// The grant was checked against the bytecode's imports at Reset: a refusal stops the run before any instruction.
 	if v.loadErr != nil {
@@ -661,6 +707,7 @@ func (v *VM) Run() (err error) {
 	}
 
 	v.runUntilSuspend(1)
+	v.inits = v.inits[:0] // the body ended: a raise that escaped it ended every initialisation with it
 
 	// An error or an abort stops the body mid-expression, with its operands still pushed. Drop them as a returning
 	// frame does — and release the values, which would otherwise stay referenced until the next run — before a root
@@ -1808,7 +1855,12 @@ func (v *VM) run() {
 			}
 
 		case opcodes.StoreFree:
-			*v.curFrame.freeVars[v.curInsts[v.ip].Op3] = v.stack[v.sp-1] // move value from stack to free variable (sp is decremented)
+			fv := v.curFrame.freeVars[v.curInsts[v.ip].Op3]
+			if fv.Frozen { // a source module's variable, frozen when its initialisation ended: the store path's one flag branch
+				v.err = v.frozenVarError(v.curInsts[v.ip])
+				return
+			}
+			fv.Value = v.stack[v.sp-1] // move value from stack to free variable (sp is decremented)
 			v.sp--
 
 		case opcodes.StoreGlobal:
@@ -1817,11 +1869,12 @@ func (v *VM) run() {
 
 		case opcodes.MakeClosure:
 			numFree := int(v.curInsts[v.ip].Op2)
-			free := make([]*core.Value, numFree)
+			free := make([]*core.FreeVar, numFree)
 			for i := 0; i < numFree; i++ {
-				// Compiler guarantees each free-var operand is a ValuePtr pushed by LoadLocalPtr/LoadFreePtr.
+				// Compiler guarantees each free-var operand is a ValuePtr pushed by LoadLocalPtr/LoadFreePtr, which point
+				// at a FreeVar's Value, its first field.
 				ptr := v.stack[v.sp-numFree+i]
-				free[i] = (*core.Value)(ptr.Ptr)
+				free[i] = (*core.FreeVar)(ptr.Ptr)
 			}
 			v.sp -= numFree
 			// the closure shares its literal's proto: nothing static is copied
@@ -1894,19 +1947,18 @@ func (v *VM) run() {
 			if v.stack[sp].Type == value.ValuePtr {
 				freeVar = (*core.Value)(v.stack[sp].Ptr)
 			} else {
-				val := v.stack[sp]
-				freeVar = &val
+				freeVar = &core.NewFreeVar(v.stack[sp]).Value // every ValuePtr points into a FreeVar (MakeClosure)
 				v.stack[sp] = core.NewValuePtrValue(freeVar)
 			}
 			v.stack[v.sp] = core.NewValuePtrValue(freeVar)
 			v.sp++
 
 		case opcodes.LoadFree:
-			v.stack[v.sp] = *v.curFrame.freeVars[v.curInsts[v.ip].Op3]
+			v.stack[v.sp] = v.curFrame.freeVars[v.curInsts[v.ip].Op3].Value
 			v.sp++
 
 		case opcodes.LoadFreePtr:
-			v.stack[v.sp] = core.NewValuePtrValue(v.curFrame.freeVars[v.curInsts[v.ip].Op3])
+			v.stack[v.sp] = core.NewValuePtrValue(&v.curFrame.freeVars[v.curInsts[v.ip].Op3].Value)
 			v.sp++
 
 		case opcodes.LoadBuiltinFunction:
@@ -1995,6 +2047,28 @@ func (v *VM) run() {
 
 		case opcodes.MakeModule:
 			v.stack[v.sp-1] = core.NewSourceModuleValue(v.static.Strings[v.curInsts[v.ip].Op3], v.stack[v.sp-1])
+
+		case opcodes.ImportModule:
+			if slot := int(v.curInsts[v.ip].Op2); slot < len(v.modules) && v.modules[slot].Type != value.Undefined {
+				v.stack[v.sp] = v.modules[slot] // initialised in this run: the same module, its body not run again
+				v.ip += 2                       // past the body's CallFunction and StoreModule
+			} else {
+				body := &v.static.CompiledFunctions[v.curInsts[v.ip].Op3]
+				v.stack[v.sp] = core.NewStaticCompiledFunctionValue(body)
+				v.inits = append(v.inits, initEntry{frame: v.framesIndex, name: body.Info.Name}) // the frame the call pushes
+			}
+			v.sp++
+
+		case opcodes.StoreModule:
+			slot := int(v.curInsts[v.ip].Op2)
+			if slot >= len(v.modules) {
+				v.modules = append(v.modules, make([]core.Value, slot+1-len(v.modules))...)
+			}
+			core.FreezeModule(v.stack[v.sp-1])
+			v.modules[slot] = v.stack[v.sp-1]
+			if len(v.inits) > 0 {
+				v.inits = v.inits[:len(v.inits)-1]
+			}
 
 		default:
 			v.err = errs.NewInternalError(fmt.Sprintf("unknown opcode: %d", v.curInsts[v.ip]))

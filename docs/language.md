@@ -2460,8 +2460,8 @@ with a did-you-mean where one is close (`math.pii` → `module 'math' has no mem
 The hints write the form that works where there is one: `x := m` gets `import it under the new name: x :=
 import("math")`, `m["pi"]` gets `read it by name: m.pi`, `m.?pi` gets `drop the '?': m.pi`, and a module passed as
 a value gets `pass what it exports as a record: m@("a", "b")` when the list is short enough to write. A closure
-reads a module name it captures like any other name; `import("name")` written alone as a statement runs the
-module's body and binds nothing. A module has no members of its own: no
+reads a module name it captures like any other name; `import("name")` written alone as a statement initialises the
+module (when the run has not yet) and binds nothing. A module has no members of its own: no
 conversion, no `format`, no `copy`.
 
 A **builtin module**'s functions and constants are its members (`math.hypot(3, 4)`, `math.pi`,
@@ -2470,10 +2470,10 @@ builtin modules a script may import is the host's decision: by default only the 
 `clock`, `exec`, `fs`, `io` and `os` need a grant (`docs/embedding.md` § The module grant). The `kavun` CLI grants
 everything.
 
-A **source module** is a Kavun file (or a source the embedder adds, `Script.AddCustomModule`). Its body runs at the
-import, and its members are the names it marks with `export`, as they stand when the body ends — also when a
-top-level `defer` recovers a raise, which ends the body there; each exported value is frozen. A module's top level
-has no `return`.
+A **source module** is a Kavun file (or a source the embedder adds, `Script.AddCustomModule`): a library that
+contributes names and holds nothing that changes (see [What a module holds](#what-a-module-holds)). Its top-level
+code initialises it, and its members are the names it marks with `export`, as they stand when the body ends — also
+when a top-level `defer` recovers a raise, which ends the body there. A module's top level has no `return`.
 
 | Export form | Exports |
 |---|---|
@@ -2536,6 +2536,52 @@ exported type (`shape, area := import("geometry")`). An exported enum is one typ
 imported, by one importer or by several, so `==`, `is` and a dict key agree across them; an element's text is its
 name, and a container's render names the enum with its module (`[geometry.status.done]`). Inside the module, its
 own types are written by their plain names.
+
+### What a module holds
+
+A source module initialises **at most once per run, before its first use**: the first import in a run runs its
+top-level code, and every later import — by the same script, by another module, from a function — is the same
+module. How many times and when a module initialises cannot be observed: its initialisation reads nothing but its
+own code and the modules it imports. Every run initialises afresh, so two runs of a script share nothing through a
+module. Only an initialisation that finishes counts: a module whose top-level code raised (and the importer
+recovered) is not initialised, and the next import runs its top-level code again — a failure is never kept.
+
+A module **holds nothing that changes**. Its top-level code computes its values (stores, part writes, calls of its
+own functions are all fine there); when that code ends, every value the module's scope reaches — each top-level
+name, exported or not, what it holds, and what the module's functions capture — is frozen, and so is every variable
+those functions capture: a closure the initialisation made cannot count (`counter := mk()` where `mk` returns `func()
+{ n += 1; return n }` raises `not_mutable` at `n += 1`), while a closure a module function makes when the importer
+calls it is the importer's and keeps working (`c := m.mk(); c()`). A module function then
+depends on its arguments only (and, in a module that imports a world module, on the world the host granted); state
+that changes belongs to a value the caller holds.
+
+```go
+// counter.kvn
+table := []
+table.push_in_place(1)                           // initialisation: fine
+export add := func(xs, x) { return xs.push(x) }  // works on the caller's value
+export grow := func() { table.push_in_place(2) } // compiles; raises not_mutable when called: table is frozen
+```
+
+Initialising a module **has no world effects**: a module reaches the world (`clock`, `exec`, `fs`, `io`, `os`, or
+a host's module registered not pure) only when a function the importer calls does.
+
+| In a source module | Answers |
+|---|---|
+| a store into a variable declared outside every function, from inside one: `count = 1`, `count += 1`, `count ?= 1`, `count++`, a destructuring target naming it | compile error `cannot assign to module-scope 'count' inside a function: a module holds nothing that changes` |
+| a world module's function called in top-level code (also in a block, a loop, a `defer`), qualified — `io.print("x")`, `import("io").print("x")`, `x := fs.read_file(p)` — or through a top-level name declared once directly from it and never stored into again — `p := io.print; p("x")`, `print, write := io`, `p, w := io.(print, write)` | compile error `module 'lib' calls io.print at its top level: initialising a module has no world effects` (hint: `call it from a function the importer calls`) |
+| any other world call while a module initialises — through a function its top-level code calls, a callback (`xs.for_each(io.print)`), a record (`io@("print")`), a top-level deferred function, any value the compiler does not follow | raises `module_not_allowed` (`module 'lib' calls io.print while it initialises: …`), recoverable |
+| a part write after initialisation (`table.push_in_place(x)`, `table[k] = v`) in a module function or by an importer | raises: the value is frozen |
+| a store into a variable a closure of the initialisation captured, after it ended | raises `not_mutable` |
+
+Both compile errors are decided on the source as written, the same at every optimization level. The main script is
+no module — none of this applies to it, `export` or not: its top level reaches the world when granted, and its
+functions assign its variables.
+
+A source module reaches the world exactly when it imports a world module, directly or through another source module:
+its import then needs that module's grant (`docs/embedding.md` § The module grant). Imports form no cycle: a module
+importing itself through others is a compile error, `cyclic module import: a` (hint: `move the shared names into a
+third module`), which both import.
 
 ## Built-in functions
 

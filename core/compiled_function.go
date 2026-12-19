@@ -38,7 +38,21 @@ type FunctionProto struct {
 // reads through it) and the variables this closure captured. A static pool entry has a nil Free.
 type CompiledFunction struct {
 	*FunctionProto
-	Free []*Value
+	Free []*FreeVar
+}
+
+// FreeVar is a variable a closure captured: the one place its value lives once captured, shared by the closures and
+// the frame that declared it (whose slot holds a ValuePtr to Value). Value is the first field, so a ValuePtr to it is
+// a pointer to the FreeVar: every ValuePtr the VM makes points into one. Frozen marks a variable of a source module,
+// frozen when the module's initialisation ended (FreezeModule): a store into it raises.
+type FreeVar struct {
+	Value  Value
+	Frozen bool
+}
+
+// NewFreeVar answers a new captured variable holding v.
+func NewFreeVar(v Value) *FreeVar {
+	return &FreeVar{Value: v}
 }
 
 // NewStaticCompiledFunctionValue boxes cf — a static pool entry — as a value, without allocating.
@@ -47,7 +61,7 @@ func NewStaticCompiledFunctionValue(cf *CompiledFunction) Value {
 }
 
 // NewCompiledFunctionValue boxes a closure of proto capturing free: one allocation, the proto shared.
-func NewCompiledFunctionValue(proto *FunctionProto, free []*Value) Value {
+func NewCompiledFunctionValue(proto *FunctionProto, free []*FreeVar) Value {
 	o := &CompiledFunction{FunctionProto: proto, Free: free}
 	return Value{Type: value.CompiledFunction, Immutable: true, Ptr: unsafe.Pointer(o)}
 }
@@ -135,7 +149,7 @@ func (o *CompiledFunction) EncodeBinary() ([]byte, error) {
 	for i, fv := range o.Free {
 		val := Undefined
 		if fv != nil {
-			val = *fv
+			val = fv.Value
 		}
 		eb, err := val.EncodeBinary()
 		if err != nil {
@@ -203,12 +217,12 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 	if err != nil {
 		return err
 	}
-	var free []*Value
+	var free []*FreeVar
 	if freeCount > uint64(len(data)-offset)/8 { // every free value is at least its 8-byte length
 		return fmt.Errorf("compiled function free values count: %d exceeds remaining data %d", freeCount, len(data)-offset)
 	}
 	if freeCount > 0 {
-		free = make([]*Value, int(freeCount))
+		free = make([]*FreeVar, int(freeCount))
 		for i := range free {
 			eb, err := binary.ReadBytes(data, &offset, fmt.Sprintf("compiled function free value at index %d", i))
 			if err != nil {
@@ -218,7 +232,7 @@ func (o *CompiledFunction) DecodeBinary(data []byte) error {
 			if err := fv.DecodeBinary(eb); err != nil {
 				return fmt.Errorf("compiled function free value at index %d: %w", i, err)
 			}
-			free[i] = &fv
+			free[i] = NewFreeVar(fv)
 		}
 	}
 

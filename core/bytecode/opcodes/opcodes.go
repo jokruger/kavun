@@ -86,5 +86,7 @@ const (
 	EnumConvert                = 77 // Convert the top to an element of a static enum, status(x), in place, raising conversion; Op3 = static Enums index
 	TypeTest                   = 78 // Replace the top with whether its value is of a type of static TypeChecks Op3, exactly (x is T): no conversion, never raising
 	MakeModule                 = 79 // Replace the record of a source module's exports on top with the module value; Op3 = static string index of the module's name
-	// 80...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
+	ImportModule               = 80 // Import source module Op2: push its cached module and skip the next two instructions (its CallFunction, StoreModule) when this run has initialised it, else push its body, static CompiledFunctions Op3, for the CallFunction that follows
+	StoreModule                = 81 // End source module Op2's initialisation: freeze what the module value on top reaches and cache it for the run (the top stays)
+	// 82...255 are reserved for future use; adding one bumps the core bytecode version (minor), renumbering it (major)
 )

@@ -181,8 +181,15 @@ func NewLoadFree(freeIndex int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.LoadFree, Op3: uint32(freeIndex)}
 }
 
-func NewStoreFree(freeIndex int) bc.Instruction {
-	return bc.Instruction{Op: opcodes.StoreFree, Op3: uint32(freeIndex)}
+// NewStoreFree stores the top into free variable freeIndex; name is the static string index of the variable's name
+// (-1: none), which the refusal of a store into a source module's frozen variable names — carried in Op2 plus one
+// when it fits (0: none).
+func NewStoreFree(freeIndex, name int) bc.Instruction {
+	op2 := uint16(0)
+	if name >= 0 && name < math.MaxUint16 {
+		op2 = uint16(name + 1)
+	}
+	return bc.Instruction{Op: opcodes.StoreFree, Op2: op2, Op3: uint32(freeIndex)}
 }
 
 func NewLoadLocalPtr(localIndex int) bc.Instruction {
@@ -433,6 +440,19 @@ func NewLoadStaticEnumType(i int) bc.Instruction {
 // first export's load) to this instruction: where a recovered exit of the module body resumes.
 func NewMakeModule(name, back int) bc.Instruction {
 	return bc.Instruction{Op: opcodes.MakeModule, Op2: uint16(back), Op3: uint32(name)}
+}
+
+// NewImportModule imports source module slot of the program, whose body is static compiled function body: it pushes
+// the module this run has already initialised and skips the CallFunction and StoreModule that follow it, else pushes
+// the body for them — the first import in a run initialises the module.
+func NewImportModule(slot, body int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.ImportModule, Op2: uint16(slot), Op3: uint32(body)}
+}
+
+// NewStoreModule ends the initialisation of source module slot: the module value on top (its body's answer) is frozen
+// throughout and cached for the rest of the run.
+func NewStoreModule(slot int) bc.Instruction {
+	return bc.Instruction{Op: opcodes.StoreModule, Op2: uint16(slot)}
 }
 
 // NewTypeTest replaces the top with whether it is of a type of the static TypeChecks entry index: the type test

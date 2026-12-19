@@ -194,6 +194,13 @@ nothing else. Folding is still per function: `PureFn` registers a function the o
 never folds, exactly as `NewPureMethod`/`NewMethod` do for a type's members. A module itself is never folded
 (an `import` is not a foldable expression).
 
+A source module declares no flag: it reaches the world exactly when it imports a world module, directly or through
+another source module, and the grant of that module covers it. It holds no state of its own (a function storing
+into a module-scope variable is a compile error, and its values are frozen when its top-level code ends), and its
+initialisation has no world effects (a world function called there is refused: at compile time when written in the
+top-level code, at run time when reached indirectly), so initialising it is deterministic — computed once per run,
+whose count and moment are unobservable (docs/language.md § Modules).
+
 ## Escape hatch: `_in_place` methods
 
 If a mutating method is ever required on a container type, it MUST be exposed under a name ending in `_in_place`

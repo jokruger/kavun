@@ -189,6 +189,14 @@ func analyzeOp(ci bc.Instruction) stackEffect {
 	case opcodes.MakeModule:
 		e.net = 0
 
+	// Pushes the cached module, or the module's body for the call that follows (CallFunction 0 answers the module)
+	case opcodes.ImportModule:
+		e.net = 1
+
+	// Caches the module on top, which stays
+	case opcodes.StoreModule:
+		e.net = 0
+
 	// Return, no or 1 output depending on 8-bit operand
 	case opcodes.Return:
 		if ci.Op1 != 0 {

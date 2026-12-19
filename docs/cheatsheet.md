@@ -552,6 +552,13 @@ m.sqare(2)                          // compile error: module 'math_utils' has no
 A module is no function (`import("m")(x)` is a compile error); `export` is written at the top level, and has no
 effect in the main script, so a module file also runs on its own.
 
+A module initialises once per run, at its first import (every later import is the same module; a top-level raise
+leaves it uninitialised, and the next import runs it again), and holds nothing that changes: when its top-level code
+ends, everything its scope reaches is frozen, the variables its closures captured included. In a module, `count += 1`
+inside a function (`count` declared outside every function) and a world call at the top level (`io.print("x")`, or
+`p := io.print; p("x")`) are compile errors; any other world call while it initialises raises `module_not_allowed`. Import cycles are compile
+errors (hint: move the shared names into a third module). None of this applies to the main script.
+
 Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `json`, `base64`, `hex`, `rand`, `fin`, `uuid`,
 `calendar`.
 
