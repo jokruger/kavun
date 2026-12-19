@@ -16077,12 +16077,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nThe binary value codec refuses an element, as it refuses a function: an element means something only inside the\nprogram that declares its enum. Encode its name, `string(e)`, and convert it back with `status(name)`.\n\nThe members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.\n\n## Typed slots\n\nA slot declared with an enum's name holds that enum's elements only: another enum's element, a string or any\nother value is refused (`invalid_type`, or `invalid_argument_type` for an argument), and nothing converts into it.\nWhere two enums of one name meet — a declaration in an inner block or a function — the refusal says where each is\ndeclared: `expects type status (declared at q.kvn:1:6), got status (declared at q.kvn:4:10)`.\n"
+          "markdown": "\nThe binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a\nfunction: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses\nthe boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.\n\nThe members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.\n\n## Typed slots\n\nA slot declared with an enum's name holds that enum's elements only: another enum's element, a string or any\nother value is refused (`invalid_type`, or `invalid_argument_type` for an argument), and nothing converts into it.\nWhere two enums of one name meet — a declaration in an inner block or a function — the refusal says where each is\ndeclared: `expects type status (declared at q.kvn:1:6), got status (declared at q.kvn:4:10)`.\n"
         },
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\ntype color = enum { red }\nstatus s = status.pending\nnext := func(status s) status { return if s == status.pending then status.shipped else s }\nnext(status.pending)           // => status.shipped\nnext(color.red)                // Error: invalid_argument_type\nnext(\"pending\")                // Error: invalid_argument_type",
-          "line": 368
+          "line": 369
         },
         {
           "kind": "text",
@@ -16091,7 +16091,7 @@
       ],
       "pos": {
         "file": "core/enum.go",
-        "line": 382
+        "line": 383
       },
       "members": [
         {
@@ -41722,7 +41722,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n**The module name.** An enum is no value, so the compiler resolves `m.month.january` where it can see that `m` is\nthe module: a variable declared `m := import(\"calendar\")` — under any name — and never assigned again (a variable\nof the name declared elsewhere is another variable), or `import(\"calendar\")` written in place. A module variable\nassigned again is refused where an enum is read through it, so are an enum alone as a value (`calendar.month`) and a\ndestructuring target naming one (`month, weekday := import(\"calendar\")`); read through a module value the compiler\ncannot see (a parameter, a copy), the module has no member of the enum's name, and the read raises.\n"
+          "markdown": "\n**The module name.** The enums are read through the module name, `calendar.month.march`, declared `calendar :=\nimport(\"calendar\")` under any name, or through the import written in place, `import(\"calendar\").month.march`. A\nmodule name is a namespace: it cannot be assigned again or passed on, and every read through it is resolved when\nthe script compiles. An enum is no value either: `calendar.month` alone and a destructuring target naming an enum\n(`month, weekday := import(\"calendar\")`) are compile errors. In a type position the enum's name is written with\nno import: `calendar.month m`.\n"
         },
         {
           "kind": "example",

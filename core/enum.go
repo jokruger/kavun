@@ -352,8 +352,9 @@ func IsEnumTypeValue(v Value) bool {
 // [status.pending, status.shipped].join("/")   // => "pending/shipped"
 // ```
 //
-// The binary value codec refuses an element, as it refuses a function: an element means something only inside the
-// program that declares its enum. Encode its name, `string(e)`, and convert it back with `status(name)`.
+// The binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a
+// function: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses
+// the boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.
 //
 // The members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.
 //
@@ -458,8 +459,9 @@ func enumTypeEncodeJSON(v Value) ([]byte, error) {
 	return text.AppendJSONString(nil, elementName(v)), nil
 }
 
-// enumCodecError is the binary codec's refusal of an element: data only, and an element means something only in
-// the program that declares its enum. The hint encodes its name, which converts back with the enum's conversion.
+// enumCodecError is the binary codec's refusal of an element, of every enum: an element's position is internal and
+// stored bytes never depend on it; its name is the boundary form. The hint encodes the name, which converts back
+// with the enum's conversion.
 func enumCodecError(v Value) error {
 	e := errs.NewNoBinaryEncodingError(enumName(v))
 	h := hint.Fit("encode its name, string(…), and convert it back with " + enumName(v) + "(name)")

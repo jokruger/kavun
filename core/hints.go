@@ -187,9 +187,9 @@ const regexCompileRow = "B11"
 // (regex.match(p, s)): the pattern's members, reached from the literal whatever the name regex holds.
 const regexCallRow = "B11a"
 
-// ModuleEnumHint is the run-time hint of a module's enum e (`calendar.month`) read or called through a module VALUE
-// the compiler cannot see (a parameter, a copy): the compiler reaches an enum only through a module it sees, and the
-// import written in place is one wherever it is written (`import("calendar").month`).
+// ModuleEnumHint is the hint of a module's enum e (`calendar.month`) read or called by its name through the module's
+// value at run time — a path only a host's module value reaches: a script names a module only through a module name
+// or the import in place (`import("calendar").month`), both resolved when it compiles.
 func ModuleEnumHint(e *Enum) string {
 	module, own, _ := strings.Cut(e.name, ".")
 	return hint.Fit("read it through the import: import(\"" + module + "\")." + own)

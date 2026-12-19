@@ -596,7 +596,10 @@ raises, never wraps; a `float` slot (typed variable, parameter, result) refuses 
 the one named lossy conversion (float is approximate by nature): an operator rounds an int past 2^53
 (`0.5 + 9007199254740993` is `9007199254740992.0`), a declared `float` slot raises instead. Never `bool` → `rune`: a
 rune is a unit of text. Never between text and a number (not every text parses; a number's text depends on the
-format), never `float` → `int`. Comparison across number types compares exact values.
+format), never `float` → `int`. Never from an enum's element to text, although every element has exactly one
+name: widening feeds `==` too, so `s == "pending"` would be true and an element would no longer be equal only to
+itself, and the table has no per-operator rows to admit it for `+` alone — the text is asked for (`string(e)`,
+f-strings, `format`). Comparison across number types compares exact values.
 
 Widening and conversion agree: where a type widens to `T`, the explicit conversion `T(x)` / `x.T()` accepts it too
 and gives the value the `T` slot stores (pinned by `TestWideningMatchesConversion`); an explicit conversion without
@@ -991,3 +994,108 @@ y is string                         // false — y is untyped: run time decides
 **Pinned by.** `TestEqualityDeclaredTypes` (the refusals, the hint followed, what stays a run-time answer, every
 level), `TestEqualTypesMatchesRuntime` (the relation against the `Equal` hooks over samples of every builtin type
 pair, enums by identity), `TestTypeTest` (the type test's refusals and what stays a run-time answer, every level).
+
+## P-34 A type name or a module name is never a value
+
+**Rule.** Three kinds of name stand for something the compiler resolves, not for a value a script holds: a type
+alias (`type number = …`), an enum type (`type status = enum { … }`, also a builtin or a module's enum) and a module
+name (`m := import("x")`). Each is used only in the forms written for it — an alias in type positions; an enum type
+in type positions and in its namespace forms (`status.pending`, `status(s)`, `for name, e in status`,
+`len(status)`, `"x" in status`, `keys(status)`, `values(status)`); a module name in reads of literal names (`m.x`,
+`m.(a, b)`, `a, b := m`, `m@("a", "b")`). Anything else written with the name — passing, storing, returning,
+comparing, rendering, iterating it, a name computed at run time, a soft read — is a compile error, decided on the
+source as written. Where a value is wanted, a form answers one explicitly: `m@("a", "b")` a record of the exports,
+`values(status)` an array of the elements, a dict keyed by element for any other mapping.
+
+**Check.** Can the new form be resolved from the source alone? Does a new use of such a name answer a value only
+through a form that builds one, never the name itself?
+
+**Why.** What is static stays checkable: every name read through a module or an enum is known when the script
+compiles, so a misspelling is a compile error with a did-you-mean, and a reader (or a model writing the script) sees
+where each name comes from. A namespace that could be passed around would make every read a run-time lookup, its
+misses run-time errors and its interface depend on data; a module's names are code, not data — dispatch by a name
+from data is an explicit table.
+
+```go
+type number = int | float
+x := number(2)                      // compile error: 'number' is a type alias: … and is no value
+type status = enum { a, b }
+y := status                         // compile error: 'status' is an enum type: … and is no value
+values(status)                      // [status.a, status.b] — the value form
+m := import("math")
+f(m)                                // compile error: module 'm' used outside a read
+m.pii                               // compile error: module 'math' has no member 'pii'; hint: did you mean pi?
+m@("pi")                            // {"pi": 3.141592653589793} — a record of the exports
+```
+
+**Pinned by.** `TestTypeAliases` (`never_a_value`), `TestEnums` (`namespace_is_no_value`, `namespace_forms`),
+`TestRegisteredEnums`, `TestCalendar` (`namespace_through_the_module`), `TestModules` (`namespace`, `refusals`,
+`misspelt_name`), `TestMistakeCorpus` (the hints).
+
+## P-35 A module holds nothing that changes
+
+**Rule.** A source module contributes names — types, constants, functions — and holds no state. Its top-level code
+initialises it, at most once per run and before its first use; how many times and when cannot be observed, because
+initialisation reads nothing but the module's own code and its imports. Initialising has no world effects: a world
+module's function called in top-level code is a compile error, one reached any other way while initialising raises
+`module_not_allowed`. When initialisation ends, every value the module's scope reaches — captured variables included
+— is frozen (P-36), and a store into a module-scope variable from inside a function is a compile error. A module
+reaches the world exactly when it imports a world module, directly or through another module: its purity is derived
+from its imports, never declared, and the grant checks it. Imports form no cycle.
+
+**Check.** Can anything a module function answers depend on an earlier call, by this importer or another? Can
+importing a module (or importing it twice) be observed, other than by the names it binds?
+
+**Why.** Everything a module function depends on is then in its call: its arguments, and the world through a module
+the host granted. Importers never affect each other; a module's values are constants that can be computed once and
+shared; and the one property that tells modules apart — world access — is visible in the import lines and enforced
+by the grant. State that changes belongs to a value the caller holds (a dict, a record, a closure, a module-owned
+type such as `rand.generator`), where the caller sees it.
+
+```go
+// counter.kvn
+count := 0
+export bump := func() { count += 1 }   // compile error: cannot assign to module-scope 'count' inside a function
+// table.kvn
+table := [1]
+table.push_in_place(2)                 // initialisation: fine
+export grow := func() { table.push_in_place(3) } // compiles; raises not_mutable when called: table is frozen
+// lib.kvn
+import("io").print("loaded")           // compile error: initialising a module has no world effects
+```
+
+**Pinned by.** `TestModules` (`once_per_run`, `stateless`, `no_world_effects_at_initialisation`, `cycles`,
+`derived_purity`, `recovered_body`).
+
+## P-36 A frozen value changes nothing it holds
+
+**Rule.** For every type, builtin, module-owned or host: a frozen value changes nothing it holds. A type whose
+members change the value itself — a container's `_in_place` twins, a generator's draws, a file's reads and writes,
+a process's wait — is created mutable, and on a frozen value each such member raises `not_mutable` before it changes
+anything; so does a function that would change such a value given as an argument (`xs.shuffle(g)` with a frozen
+generator). A frozen value answers reads only. `freeze` freezes values, not what a function reaches: a frozen
+function's receiver and captured variables are not frozen (a module's freeze at the end of its initialisation is the
+one freeze that reaches them, P-35).
+
+**Check.** Does a new member or function that changes its receiver (or an argument) refuse a frozen one before its
+first change? Does a new type that can change itself start mutable, and does its `freeze()` answer a value nothing
+can change through?
+
+**Why.** `freeze` is a promise to a reader — a value nothing can change — and the module freeze (P-35) relies on it
+to make module state impossible without a list of types that are exempt. A type cannot be known to change itself
+from its descriptor, so the rule is held per member; a flag on the descriptor was rejected because forgetting it
+would pass silently.
+
+```go
+xs := freeze([1])
+xs.push_in_place(2)                 // raises not_mutable
+g := import("rand").generator(1)
+f := freeze(g)
+f.draw_int(100)                     // raises not_mutable: a draw changes the generator
+g.draw_int(100)                     // 59 — the receiver draws on, unaffected
+copy(f).draw_int(100)               // 59 — a copy at f's state, mutable
+```
+
+**Pinned by.** `TestRandGenerator`, `TestFsFileType`, `TestExecTypes` (`stdlib/stdlib_test.go`: every changing member
+refused on a frozen value, reads answered); host types by docs
+([extending_types.md](extending_types.md#a-frozen-value-changes-nothing)) and review.

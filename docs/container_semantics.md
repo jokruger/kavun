@@ -166,7 +166,7 @@ every immutable value (`is_immutable("abc")`, `is_immutable(5)`, `is_immutable(1
 
 ## A frozen value changes nothing
 
-The rule is not the containers' alone: **a frozen value changes nothing it holds, for every type**. A type whose
+The rule is not the containers' alone: **a frozen value changes nothing it holds, for every type** ([P-36](design_principles.md#p-36-a-frozen-value-changes-nothing-it-holds)). A type whose
 members change the value itself is created mutable, and on a frozen value each such member raises `not_mutable`
 before it changes anything — so does a function that would change such a value given as an argument. The
 module-owned types:

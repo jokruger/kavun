@@ -27,12 +27,12 @@ d"2026-01-31".add_months(1, calendar.month_step.clamp)   // => date("2026-02-28"
 calendar.per_year(calendar.frequency.monthly)            // => 12
 ```
 
-**The module name.** An enum is no value, so the compiler resolves `m.month.january` where it can see that `m` is
-the module: a variable declared `m := import("calendar")` — under any name — and never assigned again (a variable
-of the name declared elsewhere is another variable), or `import("calendar")` written in place. A module variable
-assigned again is refused where an enum is read through it, so are an enum alone as a value (`calendar.month`) and a
-destructuring target naming one (`month, weekday := import("calendar")`); read through a module value the compiler
-cannot see (a parameter, a copy), the module has no member of the enum's name, and the read raises.
+**The module name.** The enums are read through the module name, `calendar.month.march`, declared `calendar :=
+import("calendar")` under any name, or through the import written in place, `import("calendar").month.march`. A
+module name is a namespace: it cannot be assigned again or passed on, and every read through it is resolved when
+the script compiles. An enum is no value either: `calendar.month` alone and a destructuring target naming an enum
+(`month, weekday := import("calendar")`) are compile errors. In a type position the enum's name is written with
+no import: `calendar.month m`.
 
 ```go
 month_name := m => string(m)

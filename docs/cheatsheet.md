@@ -79,7 +79,7 @@ rounding r = rounding.half_even       // a builtin enum: named globally, every f
 calendar.month m = d.month()          // a module's enum: the type name as written, no import needed in a type position
 cal := import("calendar")             // its elements and forms go through the module: cal.month.may, cal.month("may"),
                                       // len(cal.weekday); x := cal.month is a compile error;
-                                      // d.month() == 12 too: calendar.month_number(m) == 12
+                                      // d.month() is no int: compare the number, calendar.month_number(m) == 12
 
 z = 2             // assigns the declared z
 w = 1             // compile error: 'w' is not declared (hint: declare it: w := …)

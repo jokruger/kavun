@@ -261,8 +261,10 @@ binary_encoding: dict value at key "f": value type function does not support bin
 
 Code travels only in bytecode.
 
-An element of a script's enum (`type status = enum { … }`, [reference/types/enum.md](reference/types/enum.md)) is
-refused the same way: it means something only inside the program that declares the enum. Its name is the data —
+An enum's element — of a script's enum (`type status = enum { … }`, [reference/types/enum.md](reference/types/enum.md)),
+of a builtin one such as `rounding` or of one a host registers — is refused the same way, every enum alike: an
+element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses the boundary
+only as text, the element's name. Its name is the data —
 `core.EnumElementName(v)` answers it (and `v.Interface()` answers it as a Go `string`); `core.EnumOf(v)` answers the
 enum itself (`Name()`, `Names()`, `Elements()`). The name goes back into a script as text, which the script reads
 with the enum's conversion, `status(name)`.

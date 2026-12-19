@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T211**
+Next free ID: **T219**
 
 ## 1. Diagnostics and hints
 
@@ -32,6 +32,10 @@ A model (or a newcomer) does not know Kavun; what counts is how fast a wrong att
   from decoded data, whose field names are data), so `r.nmae` on `{name: 1}` gets only the `r.?nmae` advice. A way
   to tell a record built from a literal in the script from one built from data would bring did-you-mean back for the
   former.
+- **T215** · A variable hiding a builtin enum — `rounding := 5` then `x.round(2, rounding.up)` raises
+  `invalid_selector: type int has no property "up"` with no hint; a variable, parameter or binding named like a
+  builtin enum (`rounding`, a host's) hides its forms in its scope by design. A hint naming the hidden enum (rename
+  the variable) would turn a puzzling miss into a fix.
 - **T194** · A declaration word from another language — `let x = 1` (also `const`, `val`, `local`, `my`) reads as a
   declaration of the unknown type `let` (compile error "unknown type 'let'", table C's `write x := …`). The writer
   most likely meant to declare a variable: give the hint `write any x = 1` (or `x := 1`) written from the source.
@@ -69,6 +73,14 @@ Places where a mistaken script silently lands in another valid reading instead o
   errors' `Hint`; the text output already prints it on its `hint:` line).
 - **T016** · `kavun doc <name>` *(agent)* — the reference embedded in the binary (`kavun doc array.keep`,
   `kavun doc io`, a search form), so an agent with a shell looks a member up instead of guessing.
+- **T213** · Reference pages for source modules — a builtin module has its page from its `//kavun:` directives; a
+  source module's exports (names, kinds, declared types, function headers, enums, aliases) are known at compile
+  time but documented nowhere. Render a page from the module's source (doc comments on exported declarations), for
+  `kavun doc` (T016), the LSP and an embedder's own library docs, so builtin and source modules read alike.
+- **T214** · Derived module purity shown by tooling — a source module reaches the world exactly when it imports a
+  world module, directly or through another source module (P-35); the grant enforces it, but nothing shows it.
+  The reference page (T213), `kavun check` and the LSP should say so with the path: `world (via fs)`,
+  `world (via rules/io_helpers → io)`.
 - **T017** · `kavun check` + machine-readable diagnostics — parse, resolve, compile and run the static checks
   WITHOUT executing; non-zero exit; `--json` one record per diagnostic
   (`severity, kind, message, file, line, col, end_col, hint` — the hint from the compile / parse error's `Hint`
@@ -84,13 +96,11 @@ Places where a mistaken script silently lands in another valid reading instead o
 - **T018** · Check warnings for name typos — "assigned but never read", "declared output binding never
   assigned": the typo classes explicit declaration does not catch (`=` on an undeclared name is already a compile
   error).
-- **T019** · Compile-time member checks A: binding provenance — a symbol bound by `:= import("io")` and never
-  reassigned has a known export set (source modules too: their exports are known at compile time); catches `io.printf`,
-  `math.pii`. Rule for all tiers: diagnose only when CERTAIN, never a false positive.
-- **T020** · Compile-time member checks B: flow-insensitive local inference — a local is "known type T" iff
-  every assignment is a literal or constructor; catches `a := [1,2,3]; a.lenght()`. Build A+B once inside
-  `compiler` as the shared analysis engine for the checker, the hints and the LSP. (Tier C: a typed variable's
-  declared type, `int n = …`, is known by declaration.)
+- **T020** · Compile-time member checks: flow-insensitive local inference — a local is "known type T" iff
+  every assignment is a literal or constructor; catches `a := [1,2,3]; a.lenght()`. Module names are already
+  checked (every name read through a module is resolved at compile time) and a typed variable's declared type,
+  `int n = …`, is known by declaration; build the rest once inside `compiler` as the shared analysis engine for the
+  checker, the hints and the LSP. Rule: diagnose only when CERTAIN, never a false positive.
 - **T021** · Single-file AI reference (`docs/llms.txt`) *(agent)* — generated from `kavun_reference.json` by the
   docs tool (cannot go stale), plus a "habits from Go / Tengo / Python / JS that are wrong here" section fed by
   the SAME tables the hints use (`internal/hint`: `Members`, `Names`, `Words`) (no `try`, no `x, err :=`, no
@@ -121,8 +131,6 @@ Places where a mistaken script silently lands in another valid reading instead o
 - **T030** · Instance model for engine configuration — types, builtins, modules, host version and signer are
   process-global `core` state; review whether a configuration can be an INSTANCE (several per process, per
   tenant / application). Significant redesign: every `ValueTypes[v.Type]` lookup becomes instance-relative.
-- **T031** · User-module import-result caching — every `import("mod")` call site re-executes the module's init
-  and gets an independent value; share one result per module (safe: `export` already deep-freezes).
 - **T208** · Precompiled modules — a module the host supplies already compiled, with no source, bundled into a
   script's bytecode at compile time; to the script it is a module like any other (a namespace, resolved at compile
   time). Needs a MODULE UNIT format: code, its own static pool, its INTERFACE (exports with kind, type, signature,
@@ -139,6 +147,18 @@ Places where a mistaken script silently lands in another valid reading instead o
   against the host's); trust per unit (`vm.Signer`); host version; the instance (T030). Also open: metadata — a
   keyword or other mechanism that tells a module, a plugin and a main script apart and configures them (today a
   file is a module only by being imported; `export` in a main script has no effect).
+- **T211** · Module initialisation once per compiled program, or at compile time — a source module initialises
+  once per RUN today (the first import runs its top-level code). Initialisation reads only its own code and its
+  imports and has no world effects (P-35), so its count and timing are unobservable: running it once per compiled
+  program (shared, frozen, across runs and VMs) or at compile time (its values in the static pool) is permitted by
+  the semantics. Open: where the result lives (bytecode, `Compiled`), a failing initialisation at compile time,
+  the cost of a large module value in the pool, and a concurrency audit: frozen module values would be read by
+  concurrent VMs (`Compiled.Clone` shares the bytecode), so every read path of a frozen value must be free of
+  writes (caches, lazily built state). Pairs with T208.
+- **T212** · A host replacing a builtin module with a source one — a source module named like a builtin is a
+  compile error at its import (ambiguous), never a silent swap either way. If a host ever needs to supply its own
+  implementation of a builtin module (a stub, a sandboxed `fs`), that is an explicit host call naming the builtin,
+  not a name match; to the script both are one kind of module.
 - **T032** · Time zone source for embedders — `Script.SetTimeZoneSource(func(name) (*time.Location, error))` or
   zoneinfo bytes, to pin tzdata per script / run; today `ZONEINFO` pins it process-wide.
 
@@ -208,7 +228,8 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   since a conversion reads data, never literal syntax. Pairs with T054's formatting side.
 - **T055** · Numeric members, the remaining half — `int.pow()` / `int.sqrt()` (float and decimal have them), a
   completeness review across `int` / `float` / `decimal`, and the `math` module's positive shape.
-- **T056** · `time` / `date` predicates — `is_weekend()`, `is_weekday()`, `is_holiday(calendar)`.
+- **T056** · `time` / `date` predicates — `is_weekend()`, `is_weekday()` (`weekday()` answers a
+  `calendar.weekday`), `is_holiday(cal)` given a holiday calendar (T150).
 - **T057** · Week-based directives in time / date parse layouts (`%G %V %u %w %C`) — refused on input today.
 - **T058** · `rune` members mirroring Go's `unicode` package (only `is_ascii` / `is_utf8` exist).
 - **T059** · `dict.set(k, v)` — a single-entry non-mutating add (today `d.merge(dict([[k, v]]))`); declined "for
@@ -246,8 +267,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   arities). To design: syntax, `CallbackForm` of such a callable, bytecode layout (`coreVersion` bump), the
   render of a non-contiguous count set. Pairs with T105.
 - **T074** · Generators / `yield` — sugar over the iterator protocol; no new impurity category.
-- **T075** · Enums — builtin and script-defined; constructors from string and from identifier (compiler level);
-  rounding strategies etc. become enums.
 - **T185** · `byte * byte`, `byte / byte`, `byte % byte` raise — though a byte with a byte is modular for `+`,
   `-`, the bitwise operators and the shifts, and `byte * int` answers an int. Decide: modular `* / %` (P-20), or
   keep refusing and state why on the byte page.
@@ -264,12 +283,15 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   stay sequence operations (`+` concat, `-` remove, `*` repeat), on `array` and every future vector. Open:
   scalar broadcast vs pairwise, length mismatch, mixed types, precedence, whether `dict` joins. Same design:
   the reductions `/+ /- /*` (J-style).
-- **T079** · `Set` type — union / intersect / diff / membership.
+- **T079** · `Set` type — union / intersect / diff / membership. A set of an enum's elements is the way to flags
+  (no flag enums of their own). With it: dict keys that keep an enum element (today an element as a key stores
+  its name, and `keys()` answers strings).
 - **T206** · A key-only record literal `{a, b, c}` (keys, no values) as a set shortcut — free syntax today (a
   parse error). Other languages read it two ways (JavaScript `{a: a, b: b}`, Python a set of VALUES `a`, `b`):
-  decide with T079, against the naming test. Not the enum syntax (T075 uses `enum { … }`).
-- **T080** · Generic and typed ranges — a range over any ordered value (`rune`, `decimal`, `time`, `float`;
-  `Value` start / stop / step); `range_T` as the lazy twin of the typed vector (T077).
+  decide with T079, against the naming test. Not the enum syntax (an enum is `type t = enum { … }`).
+- **T080** · Generic and typed ranges — a range over any ordered value (`rune`, `decimal`, `time`, `float`, an
+  enum's elements in declaration order; `Value` start / stop / step); `range_T` as the lazy twin of the typed
+  vector (T077). With the enum range: `next()` / `prev()` on an element (an enum has the universal members only).
 - **T081** · `range` element-wise shift (`range(1, 4) + 5` as a closed form) — undecided; decide with T078.
   **DECIDED**, not to reopen: a range as an operand of array's `+` / `-` is ONE element; materialising is
   spelled `.array()`; the range itself has no add operator.
@@ -279,11 +301,23 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T085** · Grapheme clusters — `len()` / indexing are code-point based; UAX #29 segmentation as a member
   family (`graphemes()`, `grapheme_len()`) or a view type; mind the table size.
 - **T086** · Type as data + extension methods — `array.foo` (static call), `array.myfoo = f` (extend a type),
-  `array.sum = f` (override, globally).
+  `array.sum = f` (override, globally). Weigh against P-34: an alias, an enum type and a module name are no values.
 - **T207** · Classes / objects — user-defined types with state and behaviour (fields, constructors, members),
   a mechanism of their own: a module is not a class (no module exporting a constructor function to stand in for
-  one). Builds on the `type name = …` declaration and the kind / identity split of enums (T075); room for
-  `type money = new decimal` (T188 note) and record shapes.
+  one). Builds on the `type name = …` declaration and the kind / identity split of enums; room for a NEW
+  distinct type, `type money = new decimal` (unlike an alias it needs run-time identity, conversions and members),
+  and record shapes.
+- **T216** · Members on enums — an enum is a fixed set of names with the universal members only (`string`,
+  `format`, `copy`, `freeze`, …), builtin and script enums alike; every other mapping (display text, market
+  spellings, numbers, lenient parsing) is a helper function or a dict keyed by element. An element has no text
+  form of its own on purpose: many enums need several spellings of one element (`fin.parse_day_count` reads
+  "ACT/365F" and "Actual/365 Fixed"), so a function or a dict is needed anyway, and several names per element were
+  excluded. If per-element data or members are ever added (`status.pending.label()`), they come for builtin and
+  script enums together, declared with the enum. The element's position stays internal either way (no `int(e)`,
+  never serialised).
+- **T217** · Sum types (enum variants with a payload) — an element carrying values of its own (`shape.circle(r)`),
+  read by a `match` (T071). Left out of enums on purpose (an element is a name); a mechanism of its own, beside
+  T207.
 - **T087** · Type families as declared descriptor contracts — "is this value text / numeric / ordinal /
   temporal / sequence / map / callable" is a hand-written type switch in 13+ places and an embedder type can
   never join. A family declared on `ValueTypeDescr` must be a CONTRACT (the hooks it guarantees), not only
@@ -291,13 +325,10 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 
 ## 10. Static types and contracts
 
-- **T188** · Type aliases — `type number = int | float | decimal`, then `number x = 1`, `func scale(number x) number`.
-  An ALIAS of a type expression (no new run-time type, `type_name` unchanged), `type` a keyword only in
-  `type name = …`, scoped like a variable in the namespace of variables and builtins, not a value (`number(x)` is
-  a compile error), no recursion. Sharing across files is feasible because an import name is a literal:
-  `export type shape = …` in the module, named `geometry.shape` by the importer (as module-owned builtin types
-  are: `fin.year_fraction`). Not the same feature: a NEW distinct type (`type money = decimal`), which needs
-  run-time identity, conversions and members.
+- **T218** · Order operators between declared types that are never ordered — P-33 makes `==` / `!=` between
+  declared types that can never be equal a compile error; `<` `<=` `>` `>=` do not follow yet: `int x; string s;
+  x < s` and `status.a < color.red` compile and raise `invalid_binary_operator` when they run. Same rule, same
+  operands the compiler knows, read against the run-time order relation.
 - **T189** · *(type declarations)* Host types declaring their own widenings — a host type's slot accepts only
   that type; a descriptor hook could let `money` accept `decimal` / `int`. Held to P-26: a source type is accepted
   only when every one of its values has exactly one counterpart.
@@ -326,8 +357,6 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   `bytes` one given a `string`) holds a new value, so an `_in_place` member on it does not touch the caller's
   value, while an argument of the declared type itself is the caller's value. Stated in the docs; a linter could
   flag an `_in_place` call on a parameter that may have been converted.
-- **T201** · NOTE, not a task: a union may repeat a type — `int | int x` is accepted everywhere (counted once, at
-  its first place). Harmless today; refuse it, or let a type alias (T188) expand into a list that repeats.
 
 ## 11. Standard library
 
@@ -487,8 +516,9 @@ Proposed while reorganising, where an existing group has an evident gap. None di
 - **T149** · *(derived, T053)* the decoding direction — text → `bytes` from hex / base64 as members too, or
   neither: settle against the module-map rule "no module function duplicating a type member" (`hex`, `base64`
   modules exist).
-- **T150** · *(derived, T056 / T094)* a business calendar — `is_holiday(calendar)` presupposes a calendar value:
-  `is_business_day(cal)`, `add_business_days(n, cal)`, `next_business_day(cal)`; `fin` has none today.
+- **T150** · *(derived, T056 / T094)* a business calendar — `is_holiday(cal)` presupposes a holiday-calendar value:
+  `is_business_day(cal)`, `add_business_days(n, cal)`, `next_business_day(cal)`, business-day rolling rules;
+  none exists today. Its home is the `calendar` module (its enums: month, weekday, frequency, month_step).
 - **T151** · *(derived, T061)* introspection mirroring `FuncInfo` — `signature()` (the template),
   `location()`, and a `help(x)` / `x.doc()` backed by the embedded reference (T016).
 - **T152** · *(derived, `?` slots T069)* soft iteration and soft spread — `for x in ?xs` (absent = no
@@ -500,8 +530,9 @@ Proposed while reorganising, where an existing group has an evident gap. None di
   unreachable code, shadowed name, constant condition, a bound member in condition position (the forgotten
   call, provable statically), `&&` / `||` mixing a comparison with a non-bool operand (`100 * (x > 0 || 0.2)`
   answers `100`: `||` answers a bool, and it meets arithmetic).
-- **T155** · *(derived, T019)* compile-time argument-count check for calls whose callee is certain (a builtin,
-  a module function through a provenance-known import, a never-reassigned script function).
+- **T155** · *(derived, T020)* compile-time argument-count check for calls whose callee is certain (a builtin,
+  a module function — every name read through a module is resolved at compile time, yet `math.hypot(1)` still
+  raises only when it runs — a never-reassigned script function).
 - **T156** · *(derived, budgets T037)* limits the list does not name — output size (bytes written through
   `io`), the deadline as a `Limits` field, host re-entry (callback nesting) depth.
 - **T157** · *(derived, T045 / T046 / T032)* one "world provider" interface — clock, random / `os.uuid_*`,

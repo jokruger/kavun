@@ -690,8 +690,10 @@ whatever it is ([P-25](design_principles.md#p-25-a-member-raises-from-the-calls-
 builtin kind, `enum`, but every declaration is its own type: `type_name(status.pending)` is `"status"`, and a slot
 declared `status` holds that enum's elements only — the check is the enum itself, not its name. An element converts
 nowhere and nothing converts into one implicitly: enums are in no row of the
-[widening table](#implicit-conversion-the-widening-table). The explicit conversions are `string(e)` (its name) and
-`status(text)` (the element of that exact name). `==` is identity (never equal to its name or another enum's
+[widening table](#implicit-conversion-the-widening-table). Enum → text is total and one-to-one, yet it is no
+widening on purpose: the table feeds `==` as well as the operators, so `s == "pending"` would become true and undo
+the identity equality below, and narrowing it to `+` alone would take a per-operator exception the table does not
+have. The explicit conversions are `string(e)` (its name) and `status(text)` (the element of that exact name). `==` is identity (never equal to its name or another enum's
 element), order is declaration order within one enum, every other operator raises (`status.pending == color.pending` and
 `s == "pending"` for a `status s` are compile errors: the types can never be equal). An element is a dict or record
 key wherever a key is read — `d[e]`, `d[e] = x`, `e in d`, every key parameter (`contains`, `remove`, `get`, …,

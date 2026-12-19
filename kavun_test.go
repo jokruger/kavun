@@ -14299,8 +14299,8 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 
 // TestCalendar: the module calendar and its four enums, declared by core (the date and time members answer and take
 // them) and named by the module: the type name as written in every type position, no import; the elements and the
-// other namespace forms through a module the compiler sees (a variable `x := import("calendar")` never assigned again,
-// or the import in place); every other way of reaching an enum through a module value refused with a hint that works.
+// other namespace forms through the module name (`x := import("calendar")`, under any name) or the import in place;
+// an enum as a value and a destructuring target naming one refused with a hint that works.
 func TestCalendar(t *testing.T) {
 	refused := expectCompileRefused
 	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}

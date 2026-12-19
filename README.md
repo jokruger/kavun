@@ -22,6 +22,13 @@ scripts and queries written by AI agents.
   `func(decimal total, int qty = 1) decimal { … }` where a contract matters. Every store into a typed slot, and every
   argument and result, is checked: at compile time where the value is known (`int n = "5"` is a compile error),
   at run time otherwise.
+- **Type aliases, enums and the type test**: `type number = int | float | decimal` names a type expression,
+  `type status = enum { pending, shipped }` declares a fixed set of names (equal only to themselves, ordered by
+  declaration, text only when asked: `string(s)`), and `x is int | undefined` tests a value's exact type.
+- **Source modules**: a `.kvn` file exports names (`export rate := 0.2d`, `export type shape = …`) and is imported
+  by its path, `rules := import("rules/vat")`. A module is a namespace checked at compile time, initialises once
+  per run, holds nothing that changes, and has no world effects while it initialises; the host mounts the sources
+  (`MountModules(prefix, fsys)`), so nothing outside them is reachable.
 - **One failure mode, with advice**: no silent zero, `undefined` or `NaN`, and overflow raises instead of
   wrapping. Each error has a kind, a message, a trace, and a hint (`hint: convert explicitly: decimal(s)`). That
   makes failures easy to fix for people and for AI agents alike.

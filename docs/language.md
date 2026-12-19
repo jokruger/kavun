@@ -547,7 +547,7 @@ An alias is no new type. A store through it is the store into its types ([§ Typ
 - **Never a value.** An alias exists in type position only: `number(x)`, `f(number)`, `number.x`, `x := number` and
   `number = 1` are compile errors (`'number' is a type alias: it names a type where a declaration writes one (number
   x = …) and is no value`). A call of an alias of one type that has a conversion is hinted with it
-  (`type money = decimal`, then `money(x)`: hint `write decimal(…)`).
+  (`type money = decimal`, then `money(x)`: hint `write decimal(…)`). The rule is [P-34](design_principles.md#p-34-a-type-name-or-a-module-name-is-never-a-value).
 - **`?` belongs to the name.** An alias names types only: `type opt = ?int` is a compile error — write
   `type opt = int` and declare `opt ?x`. `undefined` is never in an alias; `any` may be aliased alone.
 - **The word `type`.** `type` is a keyword only in this statement, `type name = …`; everywhere else it is an
@@ -589,7 +589,8 @@ The enum's name works where a type name does, and is the namespace of its elemen
 above — `status.x`, `status(x)`, `for … in status`, `len(status)`, `x in status`, `keys(status)`,
 `values(status)` — are compiled from the declaration, and anything else written with the name (`x := status`,
 `f(status)`, `status[0]`, `status = …`, `status.format()`) is a compile error. A misspelt element is a compile
-error with a did-you-mean hint; `status()` is a compile error too — an enum has no zero value.
+error with a did-you-mean hint; `status()` is a compile error too — an enum has no zero value. The rule is
+[P-34](design_principles.md#p-34-a-type-name-or-a-module-name-is-never-a-value).
 
 - **An element** is immutable, equal only to itself (never to its name, never to an element of another enum, also
   one spelled alike — where the types are known, a compile error: `status.pending == color.pending`,
@@ -2416,7 +2417,7 @@ A module is a **namespace**, not a value. `m := import("name")` declares the **m
 import("name")` is the same declaration), and `import("name")` written in place is a module too; a module name is
 used only to read what the module exports. The module is builtin or a Kavun source file; either way it is of the
 one type [`module`](reference/types/module.md), which names no value: `x is module`, a `module` parameter or any
-other `module` slot is a compile error.
+other `module` slot is a compile error ([P-34](design_principles.md#p-34-a-type-name-or-a-module-name-is-never-a-value)).
 
 | Read | Answers |
 |---|---|
@@ -2444,7 +2445,7 @@ level:
 | a call: `m(1)`, `defer m(1)` | `module 'm' is not callable` |
 | `export m` | `module 'm' cannot be exported` |
 | any other `module` declaration: `module m = 1`, `module m = import("x") + 1`, `module m, module n = …` | `module m = import("…") declares one module name, from the import alone` |
-| an enum or a type alias in a name list or a subset: `g.(status, area)`, `cal@("month")` | `'month' is an enum of module 'calendar': an enum is no value, and a subset reads values` |
+| an enum or a type alias in a name list or a subset: `g.(status, area)`, `cal@("month")` | `'month' is an enum of module 'calendar': an enum is no value, and a subset reads values` (a name list: `… and a name list reads values`) |
 | a call of a constant: `math.pi()` | `'pi' is a constant of module 'math', not a function` |
 
 A use refusal names the module as written (`m`, or `math` for `import("math")` in place); a refusal of a name the
@@ -2568,7 +2569,8 @@ calls it is the importer's and keeps working (`c := m.mk(); c()`). A frozen valu
 module's scope draws while the module initialises and raises `not_mutable` at its next draw afterwards, since a draw
 changes it — a module function that needs draws takes a generator as an argument or creates one per call. A module
 function then depends on its arguments only (and, in a module that imports a world module, on the world the host
-granted); state that changes belongs to a value the caller holds.
+granted); state that changes belongs to a value the caller holds. The rule is [P-35](design_principles.md#p-35-a-module-holds-nothing-that-changes); the freeze is
+[P-36](design_principles.md#p-36-a-frozen-value-changes-nothing-it-holds)'s.
 
 ```go
 // counter.kvn

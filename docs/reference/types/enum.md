@@ -125,8 +125,9 @@ d.contains(status.shipped)     // => false
 [status.pending, status.shipped].join("/")   // => "pending/shipped"
 ```
 
-The binary value codec refuses an element, as it refuses a function: an element means something only inside the
-program that declares its enum. Encode its name, `string(e)`, and convert it back with `status(name)`.
+The binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a
+function: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses
+the boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.
 
 The members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.
 
