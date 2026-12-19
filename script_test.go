@@ -652,7 +652,7 @@ func TestHostModuleRefused(t *testing.T) {
 	}
 	def, ok := core.LookupModule("math")
 	require.True(t, ok)
-	math := def.New()
+	math := def.Value()
 
 	// a script's module name is no binding
 	c, err := kavun.NewScript([]byte(`m := import("math"); out = m.cbrt(8)`), "out").Compile()

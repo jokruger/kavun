@@ -153,7 +153,7 @@ func TestMatrix_Universal(t *testing.T) {
 	mathModule, ok := core.LookupModule("math")
 	require.True(t, ok)
 	operands := append(matrixOperands(), core.UUIDValue(uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")),
-		mathModule.New(), core.Undefined)
+		mathModule.Value(), core.Undefined)
 	for _, op := range binaryOps {
 		for _, v := range operands {
 			matrixUndefinedErr(t, core.Undefined, op, v)
@@ -1208,7 +1208,7 @@ func TestMatrix_Function(t *testing.T) {
 	}
 	mathModule, ok := core.LookupModule("math")
 	require.True(t, ok)
-	operands := append(matrixOperands(), core.UUIDValue(uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")), mathModule.New())
+	operands := append(matrixOperands(), core.UUIDValue(uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")), mathModule.Value())
 	for _, f := range fns {
 		operands = append(operands, f.v)
 	}
@@ -1247,7 +1247,7 @@ func TestMatrix_Function(t *testing.T) {
 				require.True(t, f.v.Equal(g.v))
 			})
 		}
-		for _, o := range append(matrixOperands()[:len(matrixOperands())-1], core.Undefined, mathModule.New()) {
+		for _, o := range append(matrixOperands()[:len(matrixOperands())-1], core.Undefined, mathModule.Value()) {
 			t.Run("slot: "+f.name+" ≢ "+o.TypeName(), func(t *testing.T) {
 				require.False(t, f.v.Equal(o))
 				require.False(t, o.Equal(f.v))

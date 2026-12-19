@@ -22292,15 +22292,15 @@ func TestModuleValue(t *testing.T) {
 	// the host's view: a module renders by its name (in a message) and has no truth value
 	def, ok := core.LookupModule("math")
 	require.True(t, ok)
-	require.Equal(t, "<module math>", def.New().String())
-	_, err0 := def.New().IsTrue()
+	require.Equal(t, "<module math>", def.Value().String())
+	_, err0 := def.Value().IsTrue()
 	require.Error(t, err0)
 
 	// a module is code, not data: the value codec refuses it on encode, inside a container, and on decode
 	const reason = "value type module does not support binary encoding"
-	_, err := def.New().EncodeBinary()
+	_, err := def.Value().EncodeBinary()
 	require.Equal(t, "binary_encoding: "+reason, err.Error())
-	_, err = core.NewArrayValue([]core.Value{def.New()}, false).EncodeBinary()
+	_, err = core.NewArrayValue([]core.Value{def.Value()}, false).EncodeBinary()
 	require.Equal(t, "binary_encoding: array element at index 0: "+reason, err.Error())
 	decoded := core.IntValue(7)
 	err = decoded.DecodeBinary([]byte{value.ModuleMath, 1})
@@ -22733,7 +22733,7 @@ out = [status.pending, undefined, true, false, byte(0), b'A', b'\xff', '\x00', '
 	samples = append(samples, core.NewSourceModuleValue("src", core.NewRecordValue(map[string]core.Value{"x": core.IntValue(1)}, true))) // a source module
 	for _, name := range core.ModuleNames() {
 		def, _ := core.LookupModule(name)
-		samples = append(samples, def.New())
+		samples = append(samples, def.Value())
 	}
 
 	// the free-only cells: the type reaches the conversion only through the free form
@@ -22999,7 +22999,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 	// every module's own table (its functions), through Value.CallMember on the module
 	for _, name := range core.ModuleNames() {
 		def, _ := core.LookupModule(name)
-		mod := def.New()
+		mod := def.Value()
 		for id, e := range core.ValueTypes[def.Type].Methods {
 			if e.Fn == nil {
 				continue
@@ -24528,7 +24528,7 @@ func TestReferenceMatchesRuntime(t *testing.T) {
 				continue
 			}
 			mid := member.ID(id)
-			v, err := p.Get(nil, def.New(), mid)
+			v, err := p.Get(nil, def.Value(), mid)
 			require.NoError(t, err)
 			key := modName + "." + mid.String()
 			constants[key] = v

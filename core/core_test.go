@@ -932,7 +932,7 @@ func storeSamples(t *testing.T) []storeSample {
 		{"function", "builtin function", vm.BuiltinFunctions["len"]},
 		{"function", "builtin closure", core.NewBuiltinClosureValue("c", core.MustSignature("(x)"), native)},
 		{"function", "bound member", core.NewBoundMemberValue(core.NewArrayValue(nil, false), members.Len, "len")},
-		{"module", "module", core.ModuleByType(modType).New()},
+		{"module", "module", core.ModuleByType(modType).Value()},
 		{"core_test.host", "host type", core.Value{Type: hostType}},
 		{"", "array iterator", core.Value{Type: value.ArrayIterator}},
 	}
@@ -1078,7 +1078,7 @@ func TestTypeNameRegistryModules(t *testing.T) {
 	require.Error(t, build(positional).Register())
 	require.NoError(t, build(descr).Register(), "a retry after a refused Register")
 	require.Equal(t, "core_test_mod2.b", core.StaticTypeName(228))
-	r, err := core.ModuleByType(226).New().CallMember(nil, members.Len, "len", []core.Value{core.IntValue(4)})
+	r, err := core.ModuleByType(226).Value().CallMember(nil, members.Len, "len", []core.Value{core.IntValue(4)})
 	require.NoError(t, err)
 	require.True(t, r == core.IntValue(8))
 	require.NoError(t, core.UnregisterModule(226))
@@ -1396,7 +1396,7 @@ func TestTypeSetModuleIsLive(t *testing.T) {
 	require.False(t, set.AcceptsType(231))
 	require.NoError(t, core.NewModule(231, "core_test_late", true).Register())
 	defer func() { require.NoError(t, core.UnregisterModule(231)) }()
-	m := core.ModuleByType(231).New()
+	m := core.ModuleByType(231).Value()
 	got, err := set.Store(m, storeAtX)
 	require.NoError(t, err)
 	require.True(t, got == m)

@@ -1833,7 +1833,7 @@ func (v *VM) run() {
 
 		case opcodes.ImportBuiltinModule:
 			// registered and granted: Reset checked every module the bytecode imports (Bytecode.Imports)
-			v.stack[v.sp] = core.ModuleByType(uint8(v.curInsts[v.ip].Op3)).New()
+			v.stack[v.sp] = core.ModuleByType(uint8(v.curInsts[v.ip].Op3)).Value()
 			v.sp++
 
 		case opcodes.DefineLocal:

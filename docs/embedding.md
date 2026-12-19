@@ -375,8 +375,8 @@ type's `SetValueType`, say) or in `main` before the first script is compiled. Th
 `PureFn` claims a function pure (the optimizer may fold its calls), `Fn` does not. The template is the count
 check: a call is checked against it before the function runs (`(mymod.double) expected (n), got ()`), so
 `args[0]` above is guaranteed; a function with an optional tail bounds it itself and refuses with
-`core.ErrArgCount`. `New(f)` makes `import` answer a
-fresh value per import instead of one singleton, `Type(typeID, name, descr)` registers a type the module owns (a handle or
+`core.ErrArgCount`. Every `import` of a module answers its one immutable value (`ModuleDef.Value()`, the same for
+every import), `Type(typeID, name, descr)` registers a type the module owns (a handle or
 record type its functions answer, in the embedder range like the module, under its full name, `mymod.handle`), and `Descr()` lets you amend the module
 type's hooks before `Register`. `core.UnregisterModule(typeID)` removes an embedder module and its types again
 (teardown, tests); `kavun.ModuleNames()` lists every registered module. The standard modules are built the same

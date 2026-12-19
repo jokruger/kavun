@@ -16,10 +16,10 @@ import (
 // whose Properties entries answer its function values and constants. Scripts reach its value through import.
 type ModuleDef struct {
 	Name string
-	Type uint8        // type id == module id
-	Pure bool         // the default grant is every module with Pure (compiler and VM)
-	New  func() Value // the value import answers; builtin modules answer one singleton
+	Type uint8 // type id == module id
+	Pure bool  // the default grant is every module with Pure (compiler and VM)
 
+	value  Value   // the one immutable value every import of the module answers
 	roster Value   // frozen record name → value, functions and constants: the names it exports
 	types  []uint8 // the types the module owns (registered with it, ModuleBuilder.Type)
 }
@@ -34,6 +34,11 @@ var (
 func LookupModule(name string) (*ModuleDef, bool) {
 	def, ok := moduleByName[name]
 	return def, ok
+}
+
+// Value answers the module's value: one immutable singleton, the same for every import.
+func (d *ModuleDef) Value() Value {
+	return d.value
 }
 
 // ModuleByType answers the module registered at type id t, or nil.
@@ -131,7 +136,7 @@ type ownedType struct {
 // changes the world, and is importable without an explicit grant.
 func NewModule(typeID uint8, name string, pure bool) *ModuleBuilder {
 	def := &ModuleDef{Name: name, Type: typeID, Pure: pure}
-	def.New = func() Value { return Value{Type: typeID, Immutable: true, Ptr: unsafe.Pointer(def)} }
+	def.value = Value{Type: typeID, Immutable: true, Ptr: unsafe.Pointer(def)}
 	return &ModuleBuilder{def: def, descr: moduleDescr(), roster: map[string]Value{}, slots: map[uint64]bool{}, types: map[uint8]ownedType{}, fns: map[uint64]*BuiltinFunction{}}
 }
 
@@ -246,13 +251,6 @@ func (b *ModuleBuilder) Type(typeID uint8, name string, descr ValueTypeDescr) *M
 // Descr answers the module type's descriptor so an embedder can amend hooks before Register.
 func (b *ModuleBuilder) Descr() *ValueTypeDescr {
 	return &b.descr
-}
-
-// New sets the value import answers (default: one immutable singleton). The descriptor's hooks reach the module
-// through its type id, never through Ptr, so a per-import factory may keep its own state there.
-func (b *ModuleBuilder) New(f func() Value) *ModuleBuilder {
-	b.def.New = f
-	return b
 }
 
 // Register installs the module and its type. Builtin registration panics on the error at init.

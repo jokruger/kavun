@@ -1105,36 +1105,31 @@ func TestBuiltinsServeHostTypeHooks(t *testing.T) {
 	expectError(t, `remove(x, "a")`, xs, "not_deletable")
 }
 
-// An embedder module is a type in the embedder range: it can answer a fresh value per import through New and amend
-// its descriptor before Register; UnregisterModule removes it again.
+// An embedder module is a type in the embedder range: it answers one immutable value, the same for every import, may
+// amend its descriptor before Register, and UnregisterModule removes it again.
 func TestEmbedderModule(t *testing.T) {
 	const tid = uint8(230)
-	imports := 0
-	b := core.NewModule(tid, "per_import", true).
+	b := core.NewModule(tid, "embedder_mod", true).
 		PureFn(memberScaled, 0, "(x)", func(_ core.VM, args []core.Value) (core.Value, error) {
 			n, _ := args[0].AsInt()
 			return core.IntValue(2 * n), nil
 		}).
-		Const(memberLabel, core.NewStringValue("embedder")).
-		New(func() core.Value {
-			imports++
-			n := imports
-			return core.Value{Type: tid, Immutable: true, Ptr: unsafe.Pointer(&n)}
-		})
-	b.Descr().String = func(v core.Value) string { return fmt.Sprintf("per_import#%d", *(*int)(v.Ptr)) }
+		Const(memberLabel, core.NewStringValue("embedder"))
+	b.Descr().String = func(v core.Value) string { return fmt.Sprintf("embedder_mod@%p", v.Ptr) }
 	require.NoError(t, b.Register())
 	defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 
-	expectRun(t, `m := import("per_import"); out = [m.scaled(21), m.label]`, nil, ARR{42, "embedder"})
-	expectError(t, `m := import("per_import"); m.nope`, nil, "module 'per_import' has no member 'nope'") // a compile error
-	expectError(t, `m := import("per_import"); out = type_name(m)`, Opts().Optimize(compiler.O0()), "module 'm' used outside a read")
-	// what a host sees of the module values New answers: one per import, rendered by the amended String hook
-	def, ok := core.LookupModule("per_import")
+	expectRun(t, `m := import("embedder_mod"); out = [m.scaled(21), m.label]`, nil, ARR{42, "embedder"})
+	expectError(t, `m := import("embedder_mod"); m.nope`, nil, "module 'embedder_mod' has no member 'nope'") // a compile error
+	expectError(t, `m := import("embedder_mod"); out = type_name(m)`, Opts().Optimize(compiler.O0()), "module 'm' used outside a read")
+	// what a host sees of the module value: one singleton, rendered by the amended String hook
+	def, ok := core.LookupModule("embedder_mod")
 	require.True(t, ok)
-	first, second := def.New(), def.New()
-	require.True(t, first.String() != second.String() && strings.HasPrefix(first.String(), "per_import#"), first.String())
-	require.True(t, slices.Contains(core.ModuleNames(), "per_import"))
-	require.True(t, slices.Contains(core.PureModuleNames(), "per_import"))
+	first, second := def.Value(), core.ModuleByType(tid).Value()
+	require.True(t, first == second && first.Immutable && first.Type == tid, first.String())
+	require.True(t, first.String() == second.String() && strings.HasPrefix(first.String(), "embedder_mod@"), first.String())
+	require.True(t, slices.Contains(core.ModuleNames(), "embedder_mod"))
+	require.True(t, slices.Contains(core.PureModuleNames(), "embedder_mod"))
 }
 
 // A module converts to nothing — an embedder module included: a function named like a conversion with the conversion

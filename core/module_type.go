@@ -65,9 +65,8 @@ import (
 //kavun:type module
 
 // moduleDescr is the descriptor every module type starts from; ModuleBuilder adds the module's functions (its
-// Methods) and its Properties. The hooks reach the module through moduleDefs[v.Type], never through Ptr, so an
-// embedder factory may use Ptr. A script reaches a module only through the reads the compiler checks, so the
-// descriptor answers those reads and nothing else.
+// Methods) and its Properties. The hooks reach the module through moduleDefs[v.Type]. A script reaches a module only
+// through the reads the compiler checks, so the descriptor answers those reads and nothing else.
 func moduleDescr() ValueTypeDescr {
 	d := DefaultValueType
 	d.Name = ConstHook("module")                             // PURE by contract

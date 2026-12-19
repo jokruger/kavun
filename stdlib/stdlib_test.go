@@ -116,7 +116,7 @@ func module(t *testing.T, moduleName string) callres {
 		return callres{t: t, e: fmt.Errorf("module_not_found: %s", moduleName)}
 	}
 
-	return callres{t: t, o: def.New()}
+	return callres{t: t, o: def.Value()}
 }
 
 func object(v any) core.Value {
