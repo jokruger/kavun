@@ -324,3 +324,54 @@ func TestUseColor(t *testing.T) {
 	require.True(t, strings.Contains(err.Error(), "-color"), "%v", err)
 	require.True(t, strings.Contains(err.Error(), "auto, always, never"), "%v", err)
 }
+
+// The CLI mounts the script's own directory at the root, so its imports resolve beside it from any working
+// directory, and each -mount prefix=dir; every directory is an os.Root, so no import leaves it.
+func TestCompileMounts(t *testing.T) {
+	base := t.TempDir()
+	write := func(name, src string) {
+		path := filepath.Join(base, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
+	}
+	write("app/main.kvn", `x := import("lib/rates").v + import("vendor/fin/vat").v`)
+	write("app/lib/rates.kvn", `export v := import("vendor/fin/vat").v + 1`)
+	write("shared/fin/vat.kvn", `export v := 20`)
+	write("secret.kvn", `export v := 99`)
+	t.Chdir(t.TempDir()) // another working directory: nothing resolves against it
+	in := filepath.Join(base, "app", "main.kvn")
+	src, err := os.ReadFile(in)
+	require.NoError(t, err)
+
+	saved := mounts
+	defer func() { mounts = saved }()
+	mounts = nil
+	_, err = compileSrc(src, in, compiler.O0())
+	require.True(t, err != nil && strings.Contains(err.Error(), "module 'vendor/fin/vat' not found"), "%v", err)
+
+	require.NoError(t, mounts.Set("vendor/fin="+filepath.Join(base, "shared", "fin")))
+	require.Equal(t, "vendor/fin="+filepath.Join(base, "shared", "fin"), mounts.String())
+	_, err = compileSrc(src, in, compiler.O0())
+	require.NoError(t, err)
+	require.NoError(t, CompileAndRun(src, in, compiler.O0()))
+
+	// the flag's value
+	var m mountFlags
+	for _, bad := range []string{"vendor", "vendor=", "../x=dir", "/x=dir", "a//b=dir"} {
+		require.True(t, m.Set(bad) != nil, bad)
+	}
+	err = m.Set("=" + base) // the root is the script's directory
+	require.True(t, err != nil && err.Error() == "the root is the script's directory: mount "+base+" under a prefix (-mount <prefix>="+base+")", "%v", err)
+	require.Equal(t, 0, len(m))
+	mounts = mountFlags{{prefix: "x", dir: filepath.Join(base, "missing")}}
+	_, err = compileSrc(src, in, compiler.O0())
+	require.True(t, err != nil && strings.HasPrefix(err.Error(), `mount "x": `), "%v", err)
+
+	// a symbolic link out of the script's directory is refused
+	if err := os.Symlink("../secret.kvn", filepath.Join(base, "app", "out.kvn")); err != nil {
+		t.Skip("no symbolic links on this platform:", err)
+	}
+	mounts = nil
+	_, err = compileSrc([]byte(`x := import("out").v`), in, compiler.O0())
+	require.True(t, err != nil && strings.Contains(err.Error(), "module 'out' cannot be read"), "%v", err)
+}

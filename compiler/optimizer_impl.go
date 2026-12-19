@@ -697,7 +697,7 @@ func isFoldableTypeOperand(n *expression.TypeOperand) bool {
 // on success. The sandbox has:
 //   - Fresh symbol table with only builtin function names.
 //   - Empty allowed-modules set (no imports).
-//   - No custom modules.
+//   - No mounts (no source modules).
 //   - Optimization disabled (avoids recursive folding).
 //   - A cancellation deadline enforced by aborting the VM.
 func evalConstantExpr(expr ast.Expression, fset *ast.SourceFileSet) (core.Value, bool) {
@@ -730,7 +730,7 @@ func evalConstantExprUnsafe(expr ast.Expression, fset *ast.SourceFileSet) (core.
 	// isFoldableExpr already excludes expression.Import but this is defense-in-depth.
 	emptyAllowed := []string{}
 
-	c := NewCompiler(O0(), nil, srcFile, symTable, emptyAllowed, nil, nil)
+	c := NewCompiler(O0(), nil, srcFile, symTable, emptyAllowed, nil)
 
 	// Build a synthetic AST: `__opt_result__ := expr`
 	pos := expr.Pos()

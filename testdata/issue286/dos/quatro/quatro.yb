@@ -1,5 +1,5 @@
 export fn := func(a, b, c, d) {
-    cinco := import("../cinco/cinco")
+    cinco := import("dos/cinco/cinco")
 
     return cinco.fn(a, b, c, d, "quatro")
 }

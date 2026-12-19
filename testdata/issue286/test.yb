@@ -1,8 +1,8 @@
 #!/usr/bin/env kavun
-// This test should pass if the interpreter's kavun.Compiler.SetImportExt() was set as `c.SetImportExt(".kvn", ".yb")`.
+// This test passes when the compiler reads modules with the extension .yb: `c.SetModuleFileExt(".yb")`.
 
 os := import("os")
-uno := import("uno") // it will search uno.kvn and uno.yb
+uno := import("uno") // reads uno.yb
 io := import("io")
 
 expected := ["test", "uno", "dos", "tres", "quatro", "cinco"]

@@ -52,7 +52,7 @@ const (
 	UUID         = uint8(36)
 	Regex        = uint8(37)
 	Enum         = uint8(38) // every script enum (type name = enum { … }): the kind; each enum is its own type by identity
-	SourceModule = uint8(39) // every source module (a Kavun module: a file, Script.AddCustomModule): kind `module`
+	SourceModule = uint8(39) // every source module (a Kavun module: a file in a mount, Script.MountModules): kind `module`
 	Reserved40   = uint8(40)
 	Reserved41   = uint8(41)
 	Reserved42   = uint8(42)

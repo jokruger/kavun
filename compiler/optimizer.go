@@ -178,7 +178,7 @@ func (c *Compiler) Optimize(node ast.Node) (ast.Node, error) {
 		if c.funcNames == nil {
 			c.funcNames = make(map[*expression.Function]string)
 		}
-		shadow := c.newShadowCompiler(c.file, c.modulePath, snapshotGlobals(c.symbolTable), false)
+		shadow := c.newShadowCompiler(c.file, c.modulePath, snapshotGlobals(c.symbolTable))
 		shadow.moduleName = c.moduleName
 		shadow.moduleForms = c.moduleForms
 		shadow.funcNames = c.funcNames

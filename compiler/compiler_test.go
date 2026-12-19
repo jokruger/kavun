@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 	"uuid"
 
@@ -337,7 +338,7 @@ func traceCompile(input string, symbols map[string]core.Value) (res *vm.Bytecode
 	}
 
 	tr := &compileTracer{}
-	c := compiler.NewCompiler(compiler.O0(), nil, file, symTable, nil, nil, tr)
+	c := compiler.NewCompiler(compiler.O0(), nil, file, symTable, nil, tr)
 
 	err = c.Compile(file, []byte(input), nil)
 	res = c.Bytecode()
@@ -459,7 +460,7 @@ func TestCompiler_FoldedUUIDIsStatic(t *testing.T) {
 	for idx, name := range vm.BuiltinFunctionNames {
 		symbols.DefineBuiltin(idx, name)
 	}
-	c := compiler.NewCompiler(compiler.O3(), nil, file, symbols, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O3(), nil, file, symbols, nil, nil)
 	require.NoError(t, c.Compile(file, []byte(src), nil))
 	b := c.Bytecode()
 	require.True(t, slices.Equal([]uuid.UUID{uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")}, b.Static.UUIDs), "pool: %v", b.Static.UUIDs)
@@ -478,7 +479,7 @@ func TestStaticPrimitivePool(t *testing.T) {
 	for idx, name := range vm.BuiltinFunctionNames {
 		symbols.DefineBuiltin(idx, name)
 	}
-	c := compiler.NewCompiler(compiler.O3(), nil, file, symbols, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O3(), nil, file, symbols, nil, nil)
 	require.NoError(t, c.Compile(file, []byte(src), nil))
 	pool := c.Bytecode().Static.Primitives
 	types := map[uint8]bool{}
@@ -504,16 +505,15 @@ func TestCompilerImports(t *testing.T) {
 	src := `h := import("helpers"); f := func(x) { if x { return import("os").args() } }; m := import("math"); m2 := import("math")`
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(src))
-	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, map[string][]byte{
-		"helpers": []byte(`export j := import("json").encode`),
-	}, nil)
+	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, nil)
+	require.NoError(t, c.MountModules("", fstest.MapFS{"helpers.kvn": {Data: []byte(`export j := import("json").encode`)}}))
 	c.AllowAllModules()
 	require.NoError(t, c.Compile(file, []byte(src), nil))
 	require.True(t, slices.Equal([]uint8{value.ModuleJson, value.ModuleMath, value.ModuleOs}, c.Bytecode().Imports),
 		"%v", c.Bytecode().Imports)
 
 	plain := fileSet.AddFile("plain", -1, len(`x := 1`))
-	c = compiler.NewCompiler(compiler.O0(), nil, plain, nil, nil, nil, nil)
+	c = compiler.NewCompiler(compiler.O0(), nil, plain, nil, nil, nil)
 	require.NoError(t, c.Compile(plain, []byte(`x := 1`), nil))
 	require.Equal(t, 0, len(c.Bytecode().Imports))
 }
@@ -2613,13 +2613,15 @@ func TestCompiler_custom_extension(t *testing.T) {
 	fileSet := ast.NewFileSet()
 	srcFile := fileSet.AddFile(filepath.Base(pathFileSource), -1, len(src))
 
-	c := compiler.NewCompiler(compiler.O0(), nil, srcFile, nil, nil, nil, nil)
-	c.EnableFileImport(true)
-	c.SetImportDir(filepath.Dir(pathFileSource))
-	c.AllowAllModules() // the script imports os and fmt, which are not pure
+	c := compiler.NewCompiler(compiler.O0(), nil, srcFile, nil, nil, nil)
+	root, err := os.OpenRoot(filepath.Dir(pathFileSource))
+	require.NoError(t, err)
+	defer root.Close()
+	require.NoError(t, c.MountModules("", root.FS()))
+	c.AllowAllModules() // the script imports os and io, which are not pure
 
-	// Search for "*.kvn" and ".yb" (custom extension)
-	c.SetImportFileExt(".kvn", ".yb")
+	// the modules are *.yb files
+	require.NoError(t, c.SetModuleFileExt(".yb"))
 
 	err = c.Compile(srcFile, src, nil)
 	require.NoError(t, err)
@@ -2630,43 +2632,38 @@ func TestCompilerNew_default_file_extension(t *testing.T) {
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(input))
 
-	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, nil, nil)
-	c.EnableFileImport(true)
-
-	require.Equal(t, []string{".kvn"}, c.GetImportFileExt(), "newly created compiler object must contain the default extension")
+	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, nil)
+	require.Equal(t, ".kvn", c.ModuleFileExt(), "newly created compiler object must have the default extension")
 }
 
-func TestCompilerSetImportExt_extension_name_validation(t *testing.T) {
-	c := new(compiler.Compiler) // Instantiate a new compiler object with no initialization
-
-	// Test of empty arg
-	err := c.SetImportFileExt()
-
-	require.Error(t, err, "empty arg should return an error")
-
-	// Test of various arg types
+func TestCompilerSetModuleFileExt_validation(t *testing.T) {
+	file := ast.NewFileSet().AddFile("test", -1, 0)
+	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, nil)
 	for _, test := range []struct {
-		extensions []string
-		expect     []string
+		ext        string
+		expect     string
 		requireErr bool
-		msgFail    string
 	}{
-		{[]string{".kvn"}, []string{".kvn"}, false, "well-formed extension should not return an error"},
-		{[]string{""}, []string{".kvn"}, true, "empty extension name should return an error"},
-		{[]string{"foo"}, []string{".kvn"}, true, "name without dot prefix should return an error"},
-		{[]string{"foo.bar"}, []string{".kvn"}, true, "malformed extension should return an error"},
-		{[]string{"foo."}, []string{".kvn"}, true, "malformed extension should return an error"},
-		{[]string{".yb"}, []string{".yb"}, false, "name with dot prefix should be added"},
-		{[]string{".foo", ".bar"}, []string{".foo", ".bar"}, false, "it should replace instead of appending"},
+		{".kvn", ".kvn", false},
+		{"", ".kvn", true},
+		{".", ".kvn", true},
+		{"foo", ".kvn", true},
+		{"foo.bar", ".kvn", true},
+		{"foo.", ".kvn", true},
+		{".a.b", ".kvn", true},
+		{".a/b", ".kvn", true},
+		{". ", ".kvn", true},
+		{".\x00", ".kvn", true},
+		{".a\\b", ".kvn", true},
+		{".é", ".kvn", true},
+		{".fin_v2", ".fin_v2", false},
+		{".k-1", ".k-1", false},
+		{".yb", ".yb", false},
+		{".rules", ".rules", false},
 	} {
-		err := c.SetImportFileExt(test.extensions...)
-		if test.requireErr {
-			require.Error(t, err, test.msgFail)
-		}
-
-		expect := test.expect
-		actual := c.GetImportFileExt()
-		require.Equal(t, expect, actual, test.msgFail)
+		err := c.SetModuleFileExt(test.ext)
+		require.Equal(t, test.requireErr, err != nil, test.ext)
+		require.Equal(t, test.expect, c.ModuleFileExt(), test.ext)
 	}
 }
 
@@ -2761,7 +2758,7 @@ func TestFunctionNames(t *testing.T) {
 		for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 			fileSet := ast.NewFileSet()
 			srcFile := fileSet.AddFile("test", -1, len(c.src))
-			comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, nil, nil)
+			comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, nil)
 			require.NoError(t, comp.Compile(srcFile, []byte(c.src), nil), c.src)
 			b := comp.Bytecode()
 			var names []string
@@ -2776,26 +2773,21 @@ func TestFunctionNames(t *testing.T) {
 }
 
 // TestModuleFunctionNames pins the module root of the static path: an exported top-level name is rooted at the
-// module's name — the embedder's key of a custom source module, the file stem of a file import — whether exported by
-// its declaration or by name, and the module body is named by it; a module's other bindings are named as anywhere
-// else. Same at every optimization level.
+// module's name — its path from the mount root (`lib/math_utils`) — whether exported by its declaration or by name,
+// and the module body is named by it; a module's other bindings are named as anywhere else. Same at every
+// optimization level.
 func TestModuleFunctionNames(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(dir, "lib"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "lib", "math_utils.kvn"),
-		[]byte(`helper := func(x) { return x }; export square := func(x) { return helper(x) * x }; cube := x => x * x * x; export cube`), 0o644))
-
+	fsys := fstest.MapFS{
+		"lib/math_utils.kvn": {Data: []byte(`helper := func(x) { return x }; export square := func(x) { return helper(x) * x }; cube := x => x * x * x; export cube`)},
+		"double.kvn":         {Data: []byte(`export double := func(x) { return x * 2 }`)},
+		"rules.v2.kvn":       {Data: []byte(`export check := {amount: func(a) { return a > 0 }}`)},
+	}
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
-		src := `a := import("double"); b := import("./lib/math_utils"); c := import("rules.v2")`
+		src := `a := import("double"); b := import("lib/math_utils"); c := import("rules.v2")`
 		fileSet := ast.NewFileSet()
 		srcFile := fileSet.AddFile("q.kvn", -1, len(src))
-		modules := map[string][]byte{
-			"double":   []byte(`export double := func(x) { return x * 2 }`),
-			"rules.v2": []byte(`export check := {amount: func(a) { return a > 0 }}`),
-		}
-		comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, modules, nil)
-		comp.EnableFileImport(true)
-		comp.SetImportDir(dir)
+		comp := compiler.NewCompiler(level, nil, srcFile, nil, nil, nil)
+		require.NoError(t, comp.MountModules("", fsys))
 		require.NoError(t, comp.Compile(srcFile, []byte(src), nil))
 		b := comp.Bytecode()
 		var names []string
@@ -2803,7 +2795,7 @@ func TestModuleFunctionNames(t *testing.T) {
 			names = append(names, fn.Info.Name)
 		}
 		slices.Sort(names)
-		want := []string{"double", "double.double", "helper", "math_utils", "math_utils.cube", "math_utils.square", "rules.v2", "rules.v2.check.amount"}
+		want := []string{"double", "double.double", "helper", "lib/math_utils", "lib/math_utils.cube", "lib/math_utils.square", "rules.v2", "rules.v2.check.amount"}
 		require.True(t, slices.Equal(want, names), "passes %d: %q", level.MaxPasses, names)
 		require.Equal(t, "q", b.MainFunction.Info.Name)
 	}

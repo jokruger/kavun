@@ -208,7 +208,8 @@ io.print(apply(x => x * x, [1, 2, 3, 4]))   // [1, 4, 9, 16]
 ## Modules with explicit exports
 
 A `.kvn` file becomes a module by marking names with `export`. Each exported value is frozen, so importers cannot
-mutate shared state by accident.
+mutate shared state by accident. An import names the module by its path from the script's directory without the
+extension (the CLI mounts that directory), so `kavun docs/examples/modules.kvn` runs from any working directory.
 
 ```go
 // geometry.kvn

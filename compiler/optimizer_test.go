@@ -53,7 +53,7 @@ func runOptCases(t *testing.T, cases []optCase) {
 			}
 			// Pre-declare `out` as a global so scripts that write to it compile.
 			outSym := symTable.Define("out")
-			c := compiler.NewCompiler(oc, nil, srcFile, symTable, nil, nil, nil)
+			c := compiler.NewCompiler(oc, nil, srcFile, symTable, nil, nil)
 
 			// Reparse using the srcFile so the compiler's file pointer is consistent.
 			p := parser.NewParser(srcFile, []byte(tc.src), nil)
@@ -1216,7 +1216,7 @@ func compileAndRunOut(t *testing.T, src string, oc *compiler.OptimizationConfig)
 		symTable.DefineBuiltin(idx, name)
 	}
 	outSym := symTable.Define("out")
-	c := compiler.NewCompiler(oc, nil, srcFile, symTable, nil, nil, nil)
+	c := compiler.NewCompiler(oc, nil, srcFile, symTable, nil, nil)
 	p := parser.NewParser(srcFile, []byte(src), nil)
 	parsed, err := p.ParseFile()
 	require.NoError(t, err, "parse")
@@ -1552,7 +1552,7 @@ func TestOptimizer_NamedZoneTimeNeverBecomesAConstant(t *testing.T) {
 			symTable.DefineBuiltin(idx, name)
 		}
 		outSym := symTable.Define("out")
-		c := compiler.NewCompiler(oc, nil, srcFile, symTable, nil, nil, nil)
+		c := compiler.NewCompiler(oc, nil, srcFile, symTable, nil, nil)
 		require.NoError(t, c.Compile(srcFile, []byte(src), nil), "compile")
 
 		globals := make([]core.Value, vm.GlobalsSize)
@@ -1593,7 +1593,7 @@ func TestOptimizer_RegexFolding(t *testing.T) {
 		symTable.DefineBuiltin(idx, name)
 	}
 	symTable.Define("out")
-	c := compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil)
 	require.NoError(t, c.Compile(srcFile, []byte(src), nil), "compile")
 	b := c.Bytecode()
 	require.Equal(t, 1, len(b.Static.Regexes))
@@ -1601,7 +1601,7 @@ func TestOptimizer_RegexFolding(t *testing.T) {
 
 	src = `out = regex("(")`
 	srcFile = fileSet.AddFile("regex-bad", -1, len(src))
-	c = compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil, nil)
+	c = compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil)
 	require.NoError(t, c.Compile(srcFile, []byte(src), nil), "a bad pattern given to the conversion compiles")
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	machine.Reset(c.Bytecode(), make([]core.Value, vm.GlobalsSize))
@@ -1619,7 +1619,7 @@ func TestOptimizer_O0_NoChanges(t *testing.T) {
 	// AST matches the raw parse output.
 	src := `out = 1 + 2`
 	file := parseFile(t, src)
-	c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil)
 	optimized, err := c.Optimize(file)
 	require.NoError(t, err, "optimize")
 	require.Equal(t, normalizeStr(file.String()), normalizeStr(optimized.String()))

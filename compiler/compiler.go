@@ -3,7 +3,6 @@ package compiler
 import (
 	"fmt"
 	"io"
-	"path/filepath"
 	"reflect"
 
 	"github.com/jokruger/kavun/ast"
@@ -14,7 +13,8 @@ import (
 	"github.com/jokruger/set"
 )
 
-// DefaultSourceFileExt is the default extension used to resolve file imports.
+// DefaultSourceFileExt is the default module-file extension (SetModuleFileExt): `import("rules/vat")` reads
+// `rules/vat.kvn` from a mount.
 const DefaultSourceFileExt = ".kvn"
 
 // CompilerError represents a compiler error.
@@ -40,19 +40,15 @@ type Compiler struct {
 	sb              *StaticBuilder
 	file            *ast.SourceFile
 	parent          *Compiler
-	modulePath      string
-	importDir       string
-	importRoot      string // the absolute directory no file import may leave; "" = importDir itself (the top compiler)
-	importFileExt   []string
+	modulePath      string         // the module this compiler compiles, by name ("" for the main script)
+	sources         *moduleSources // the mounts and the module-file extension: one per compile, shared by its compilers
 	symbolTable     *SymbolTable
 	scopes          []compilationScope
 	scopeIndex      int
-	allowedModules  set.Set[string] // nil: only pure builtin modules (core.ModuleDef.Pure)
-	allowAll        bool            // AllowAllModules: every builtin module, the allowedModules set ignored
-	customModules   map[string][]byte
-	compiledModules map[string]*sourceModule   // the source modules this compile compiled, by path; kept by the root compiler
-	moduleFiles     map[string]*ast.SourceFile // the source file of each module, by path: shared by every compile of the program (moduleFile)
-	allowFileImport bool
+	allowedModules  set.Set[string]            // nil: only pure builtin modules (core.ModuleDef.Pure)
+	allowAll        bool                       // AllowAllModules: every builtin module, the allowedModules set ignored
+	compiledModules map[string]*sourceModule   // the source modules this compile compiled, by name; kept by the root compiler
+	moduleFiles     map[string]*ast.SourceFile // the source file of each module, by name: shared by every compile of the program (moduleFile)
 	loops           []*loop
 	loopIndex       int
 	compilingInit   bool
@@ -82,14 +78,14 @@ type Compiler struct {
 // NewCompiler creates a Compiler. allowedModules is the builtin modules an import may name; nil allows only the
 // pure ones (core.PureModuleNames), and AllowAllModules lifts the gate. The VM checks the same grant again against
 // the bytecode's imports before running it (vm.VM.SetAllowedModules), so bytecode compiled under a wider grant
-// cannot run under a narrower one.
+// cannot run under a narrower one. Source modules come from the mounts (MountModules); with none, an import names a
+// builtin module only.
 func NewCompiler(
 	oc *OptimizationConfig,
 	sb *StaticBuilder,
 	file *ast.SourceFile,
 	symbolTable *SymbolTable,
 	allowedModules []string,
-	customModules map[string][]byte,
 	trace io.Writer,
 ) *Compiler {
 	if oc == nil {
@@ -120,10 +116,6 @@ func NewCompiler(
 		ms = set.NewFromSlice(allowedModules)
 	}
 
-	if customModules == nil {
-		customModules = make(map[string][]byte)
-	}
-
 	return &Compiler{
 		oc:              oc,
 		sb:              sb,
@@ -134,10 +126,9 @@ func NewCompiler(
 		loopIndex:       -1,
 		trace:           trace,
 		allowedModules:  ms,
-		customModules:   customModules,
 		compiledModules: make(map[string]*sourceModule),
 		moduleFiles:     make(map[string]*ast.SourceFile),
-		importFileExt:   []string{DefaultSourceFileExt},
+		sources:         newModuleSources(),
 	}
 }
 
@@ -158,7 +149,7 @@ func (c *Compiler) Compile(file *ast.SourceFile, src []byte, trace io.Writer) er
 		return err
 	}
 
-	if err := c.validatePreOptimization(file, c.modulePath, c.moduleName, f, snapshotGlobals(c.symbolTable), false); err != nil {
+	if err := c.validatePreOptimization(file, c.modulePath, c.moduleName, f, snapshotGlobals(c.symbolTable)); err != nil {
 		return err
 	}
 
@@ -268,41 +259,4 @@ func (c *Compiler) importList() []uint8 {
 		}
 	}
 	return ids
-}
-
-// EnableFileImport enables or disables module loading from local files.
-// Local file modules are disabled by default.
-func (c *Compiler) EnableFileImport(enable bool) {
-	c.allowFileImport = enable
-}
-
-// SetImportDir sets the initial import directory path for file imports ("" = the process's working directory). It
-// is also the boundary: no file import, nested ones included, reaches a file outside it.
-func (c *Compiler) SetImportDir(dir string) {
-	c.importDir = dir
-}
-
-// SetImportFileExt sets the extension name of the source file for loading local module files.
-// Use this method if you want other source file extension than ".kvn".
-// This function requires at least one argument, since it will replace the current list of extension name.
-func (c *Compiler) SetImportFileExt(exts ...string) error {
-	if len(exts) == 0 {
-		return fmt.Errorf("missing arg: at least one argument is required")
-	}
-
-	for _, ext := range exts {
-		if ext != filepath.Ext(ext) || ext == "" {
-			return fmt.Errorf("invalid file extension: %s", ext)
-		}
-	}
-
-	c.importFileExt = exts // Replace the hole current extension list
-
-	return nil
-}
-
-// GetImportFileExt returns the current list of extension name.
-// These are the complementary suffix of the source file to search and load local module files.
-func (c *Compiler) GetImportFileExt() []string {
-	return c.importFileExt
 }

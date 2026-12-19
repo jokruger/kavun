@@ -214,6 +214,9 @@ func enumMethodSelector(node *expression.MethodCall) *expression.Selector {
 // this compile has compiled (or compiles now); "" for none.
 func (c *Compiler) importKey(imp *expression.Import) string {
 	if def, ok := core.LookupModule(imp.ModuleName); ok {
+		if c.builtinCollision(imp) != nil {
+			return "" // ambiguous: the compile of the import reports it
+		}
 		return def.Name
 	}
 	if imp.ModuleName == "" {
@@ -249,7 +252,9 @@ func (c *Compiler) enumElementWrite(target ast.Expression) error {
 // moduleEnumRef answers how a hint written here spells the module of key m so that following it compiles: the name of
 // a module name of m visible here (`cal`); else, for a builtin module, its own name with a binding to add when that
 // name is free in the whole file (`calendar`, with the binding `calendar := import("calendar")` to add), else the
-// import in place (`import("calendar")`), which needs no name; "" for a source module no visible name holds.
+// import in place (`import("calendar")`), which needs no name. A source module is spelled the same way by its name
+// (`import("rules/vat")` names one module from anywhere), except from a module it is importing: that import would be
+// a cycle, so "".
 func (c *Compiler) moduleEnumRef(m string) (ref, binding string) {
 	for _, name := range c.symbolTable.VisibleNames() {
 		sym, _, ok := c.symbolTable.Lookup(name)
@@ -257,10 +262,16 @@ func (c *Compiler) moduleEnumRef(m string) (ref, binding string) {
 			return name, ""
 		}
 	}
-	if _, src := sourcePath(m); src {
-		return "", "" // a source module's import is its importer's: written in place it may name another file here
+	name := m
+	if path, src := sourcePath(m); src {
+		for p := c; p != nil; p = p.parent {
+			if p.modulePath == path {
+				return "", "" // an importer of this module: importing it here is a cycle
+			}
+		}
+		name = path
 	}
-	name, spec := m, m
+	spec := name
 	if _, _, visible := c.symbolTable.Lookup(name); isPlainName(name) && !visible && c.usage[name] == nil {
 		return name, ", with " + name + " := import(" + strconv.Quote(spec) + ")"
 	}

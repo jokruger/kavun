@@ -2470,17 +2470,29 @@ builtin modules a script may import is the host's decision: by default only the 
 `clock`, `exec`, `fs`, `io` and `os` need a grant (`docs/embedding.md` § The module grant). The `kavun` CLI grants
 everything.
 
-A **source module** is a Kavun file (or a source the embedder adds, `Script.AddCustomModule`): a library that
-contributes names and holds nothing that changes (see [What a module holds](#what-a-module-holds)). Its top-level
-code initialises it, and its members are the names it marks with `export`, as they stand when the body ends — also
-when a top-level `defer` recovers a raise, which ends the body there. A module's top level has no `return`.
+A **source module** is a Kavun file the host makes available (`docs/embedding.md` § Source modules; the `kavun` CLI
+makes the script's own directory available): a library that contributes names and holds nothing that changes (see
+[What a module holds](#what-a-module-holds)). Its top-level code initialises it, and its members are the names it
+marks with `export`, as they stand when the body ends — also when a top-level `defer` recovers a raise, which ends
+the body there. A module's top level has no `return`.
+
+A source module is **named by its path from the module root, without the extension**: `import("rules/vat")` is the
+file `rules/vat.kvn`, the same module whichever script or module imports it and wherever that one lives. There are no
+relative names: `import("./vat")`, `import("../vat")`, an absolute path, an empty path element and the extension
+written out (`import("vat.kvn")`) are compile errors, with a hint that writes the name when it resolves (`write
+import("vat")`). A name that is both a builtin module's and a source file's (`math.kvn`) is a compile error at the
+import (`module name 'math' is ambiguous: a builtin module and the source module math.kvn`): rename the file. A name
+nothing provides is `module 'x' not found`. When the host provides modules from several places, each under a path
+prefix (a **mount**: `vendor/fin` for a vendored library), a name is read from the mount with the longest prefix
+covering it, which owns that subtree: a name it does not hold is not found, whatever another mount holds, and a name
+it and another covering mount both hold is a compile error (`module 'vendor/fin/vat' is ambiguous: …`).
 
 | Export form | Exports |
 |---|---|
 | `export limit := 10` | a declaration: the names it declares |
 | `export int n = 3` | a typed declaration |
 | `export a, b := f()` | each name the declaration declares (`_` none) |
-| `export area := r => pi * r * r` | a function, named `module.area` |
+| `export area := r => pi * r * r` | a function, named `module.area` (`rules/vat.area` in `rules/vat`) |
 | `export type shape = int \| float` | a type alias |
 | `export type status = enum { pending, done }` | an enum |
 | `export pi, area` | names the module declares above, at its top level |

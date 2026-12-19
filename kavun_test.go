@@ -22,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jokruger/dec128"
@@ -98,7 +99,7 @@ func errorObject(v any) core.Value {
 func traceCompileRun(
 	file *ast.File,
 	symbols map[string]core.Value,
-	customModules map[string][]byte,
+	mountedSources map[string][]byte,
 	customBuiltinModules map[string]module,
 	oc *compiler.OptimizationConfig,
 ) (res map[string]core.Value, trace []string, err error) {
@@ -165,8 +166,13 @@ func traceCompileRun(
 	machine.AllowAllModules()
 
 	tr := &vmTracer{}
-	c := compiler.NewCompiler(testOptimization(oc), nil, file.InputFile, symTable, nil, customModules, tr)
+	c := compiler.NewCompiler(testOptimization(oc), nil, file.InputFile, symTable, nil, tr)
 	c.AllowAllModules()
+	if len(mountedSources) > 0 {
+		if err = c.MountModules("", moduleFS(mountedSources)); err != nil {
+			return
+		}
+	}
 	var node ast.Node
 	node, err = c.Optimize(file)
 	if err != nil {
@@ -208,6 +214,16 @@ func traceCompileRun(
 	return
 }
 
+// moduleFS answers the source modules mods (name → source) as a file system to mount at the root: each module in
+// the file its name and the default extension name.
+func moduleFS[S string | []byte](mods map[string]S) fstest.MapFS {
+	fsys := fstest.MapFS{}
+	for name, src := range mods {
+		fsys[name+compiler.DefaultSourceFileExt] = &fstest.MapFile{Data: []byte(src)}
+	}
+	return fsys
+}
+
 func parse(t *testing.T, input string) *ast.File {
 	testFileSet := ast.NewFileSet()
 	testFile := testFileSet.AddFile("test", -1, len(input))
@@ -237,7 +253,7 @@ type module struct {
 }
 
 type testOpts struct {
-	customModules        map[string][]byte
+	mountedSources       map[string][]byte // source modules by name, mounted at the root (Module)
 	customBuiltinModules map[string]module
 	symbols              map[string]core.Value
 	skip2ndPass          bool
@@ -269,7 +285,7 @@ func testOptimization(oc *compiler.OptimizationConfig) *compiler.OptimizationCon
 
 func Opts() *testOpts {
 	return &testOpts{
-		customModules:        make(map[string][]byte),
+		mountedSources:       make(map[string][]byte),
 		customBuiltinModules: make(map[string]module),
 		symbols:              make(map[string]core.Value),
 		skip2ndPass:          false,
@@ -278,13 +294,13 @@ func Opts() *testOpts {
 
 func (o *testOpts) copy() *testOpts {
 	c := &testOpts{
-		customModules:        make(map[string][]byte),
+		mountedSources:       make(map[string][]byte),
 		customBuiltinModules: make(map[string]module),
 		symbols:              make(map[string]core.Value),
 		skip2ndPass:          o.skip2ndPass,
 		optimization:         o.optimization,
 	}
-	maps.Copy(c.customModules, o.customModules)
+	maps.Copy(c.mountedSources, o.mountedSources)
 	maps.Copy(c.customBuiltinModules, o.customBuiltinModules)
 	maps.Copy(c.symbols, o.symbols)
 	return c
@@ -292,7 +308,7 @@ func (o *testOpts) copy() *testOpts {
 
 func (o *testOpts) Module(name string, mod string) *testOpts {
 	c := o.copy()
-	c.customModules[name] = []byte(mod)
+	c.mountedSources[name] = []byte(mod)
 	return c
 }
 
@@ -334,7 +350,7 @@ func expectErrorAs(t *testing.T, input string, opts *testOpts, expected any) {
 	}
 
 	// compiler/VM
-	_, trace, err := traceCompileRun(program, opts.symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
+	_, trace, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
 	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
 	require.True(t, errors.As(err, expected), "expected error as: %v, got: %v\n%s", expected, err, strings.Join(trace, "\n"))
 }
@@ -352,7 +368,7 @@ func expectErrorIs(t *testing.T, input string, opts *testOpts, expected error) {
 	}
 
 	// compiler/VM
-	_, trace, err := traceCompileRun(program, opts.symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
+	_, trace, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
 	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
 	require.True(t, errors.Is(err, expected), "expected error is: %s, got: %s\n%s", expected.Error(), err.Error(), strings.Join(trace, "\n"))
 }
@@ -375,7 +391,7 @@ func expectError(t *testing.T, input string, opts *testOpts, expected string) {
 	}
 
 	// compiler/VM
-	_, trace, err := traceCompileRun(program, opts.symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
+	_, trace, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
 	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
 	require.True(t, strings.Contains(err.Error(), expected), "expected error string: %s, got: %s\n%s", expected, err.Error(), strings.Join(trace, "\n"))
 	// a pin ending in a trace line must match the whole line: "at test:1:1 in f" is a substring of "at test:1:11 in f",
@@ -401,7 +417,7 @@ func expectErrorHint(t *testing.T, input string, opts *testOpts, expected, wantH
 	if program == nil {
 		return
 	}
-	_, _, err := traceCompileRun(program, opts.symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
+	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
 	require.Error(t, err)
 	got := testErrorHint(err)
 	require.Equal(t, wantHint, got, "hint of: %s", err.Error())
@@ -449,7 +465,7 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		}
 
 		// compiler/VM
-		res, trace, err := traceCompileRun(file, symbols, opts.customModules, opts.customBuiltinModules, opts.optimization)
+		res, trace, err := traceCompileRun(file, symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
 		require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
 		a := res[testOut]
 		e := kavun.MustValueOf(expected)
@@ -464,7 +480,7 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		}
 
 		symbols[testOut] = core.Undefined
-		modules := maps.Clone(opts.customModules)
+		modules := maps.Clone(opts.mountedSources)
 		modules["__code__"] = []byte(fmt.Sprintf("out := undefined; %s; export out", input))
 		res, trace, err := traceCompileRun(file, symbols, modules, opts.customBuiltinModules, opts.optimization)
 		if notAModule(err, input) {
@@ -1515,7 +1531,7 @@ func TestLiteralChecks(t *testing.T) {
 		s := kavun.NewScript([]byte(src))
 		s.SetOptimizationConfig(oc)
 		s.SetBindings("out")
-		s.AddCustomModule("script_mod", []byte(`export a := 1`)) // a module that is not builtin
+		require.NoError(t, s.MountModules("", fstest.MapFS{"script_mod.kvn": {Data: []byte(`export a := 1`)}})) // a module that is not builtin
 		c, err := s.Compile()
 		if err != nil {
 			return "", err
@@ -15508,7 +15524,7 @@ a + import("mod1").s`, Opts().Module(
 export f := func() {
 	b := 5
 	return b + "foo"
-}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod1:4:11 in mod1.f\n\tat test:1:21 in test")
+}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod1.kvn:4:11 in mod1.f\n\tat test:1:21 in test")
 
 	expectError(t, `a := import("mod1").r`,
 		Opts().Module(
@@ -15518,7 +15534,7 @@ export f := func() {
 export f := func() {
 	b := 5
 	return b + "foo"
-}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod2:4:11 in mod2.f\n\tat mod1:1:28 in mod1\n\tat test:1:6 in test")
+}`), "Runtime Error: invalid_binary_operator: int + string\n\tat mod2.kvn:4:11 in mod2.f\n\tat mod1.kvn:1:28 in mod1\n\tat test:1:6 in test")
 
 	expectError(t, `a := [1, 2, 3]; b := a[:"invalid"];`, nil, "Runtime Error: invalid_index_type: (slice) expected int, got string")
 
@@ -15689,19 +15705,19 @@ export r := func() {
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `import("mod2")`).
 			Module("mod2", `import("mod1")`),
-		"Compile Error: cyclic module import: mod1\n\tat mod2:1:1")
+		"Compile Error: cyclic module import: mod1\n\tat mod2.kvn:1:1")
 	// (main) -> mod1 -> mod2 -> mod3 -> mod1
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `import("mod2")`).
 			Module("mod2", `import("mod3")`).
 			Module("mod3", `import("mod1")`),
-		"Compile Error: cyclic module import: mod1\n\tat mod3:1:1")
+		"Compile Error: cyclic module import: mod1\n\tat mod3.kvn:1:1")
 	// (main) -> mod1 -> mod2 -> mod3 -> mod2
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `import("mod2")`).
 			Module("mod2", `import("mod3")`).
 			Module("mod3", `import("mod2")`),
-		"Compile Error: cyclic module import: mod2\n\tat mod3:1:1")
+		"Compile Error: cyclic module import: mod2\n\tat mod3.kvn:1:1")
 
 	// unknown modules
 	expectError(t, `import("mod0")`,
@@ -15730,22 +15746,22 @@ export r := func() {
 	// 'export' is written at the module's top level
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `func() { export a := 5 }()`),
-		"Compile Error: export not allowed inside function\n\tat mod1:1:10")
+		"Compile Error: export not allowed inside function\n\tat mod1.kvn:1:10")
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `func() { func() { a := 5; export a }() }()`),
-		"Compile Error: export not allowed inside function\n\tat mod1:1:27")
+		"Compile Error: export not allowed inside function\n\tat mod1.kvn:1:27")
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `if true { export a := 1 }`),
-		"Compile Error: export is written at a module's top level, not inside a block\n\tat mod1:1:11")
+		"Compile Error: export is written at a module's top level, not inside a block\n\tat mod1.kvn:1:11")
 	// a module's body answers its exports: a top-level return is refused, as in the main script
 	expectError(t, `import("mod1")`,
 		Opts().Module("mod1", `a := 1; return a`),
-		"Compile Error: a module's top level has no return: the import answers the module, with the names it exports\n\tat mod1:1:9")
+		"Compile Error: a module's top level has no return: the import answers the module, with the names it exports\n\tat mod1.kvn:1:9")
 
 	// module cannot access outer scope
 	expectError(t, `a := 5; import("mod1")`,
 		Opts().Module("mod1", `export a`),
-		"Compile Error: unresolved reference 'a'\n\tat mod1:1:8")
+		"Compile Error: unresolved reference 'a'\n\tat mod1.kvn:1:8")
 
 	// runtime error within modules
 	expectError(t, `
@@ -15756,7 +15772,7 @@ b.f(a)`,
 export f := func(a) {
    a()
 }
-`), "Runtime Error: not_callable: type int is not callable\n\tat mod1:3:5 in mod1.f\n\tat test:4:3 in test")
+`), "Runtime Error: not_callable: type int is not callable\n\tat mod1.kvn:3:5 in mod1.f\n\tat test:4:3 in test")
 
 	// duplicate compiled functions
 	// NOTE: module "mod" has a function with some local variable, and it's
@@ -15790,9 +15806,7 @@ func TestModules(t *testing.T) {
 	compile := func(src string, mods map[string]string, oc *compiler.OptimizationConfig) (*kavun.Compiled, error) {
 		s := kavun.NewScript([]byte(src), "out")
 		s.SetOptimizationConfig(oc)
-		for name, m := range mods {
-			s.AddCustomModule(name, []byte(m))
-		}
+		require.NoError(t, s.MountModules("", moduleFS(mods)))
 		c, err := s.Compile()
 		if err != nil {
 			return nil, err
@@ -16099,7 +16113,9 @@ export w
 			"drop shape and write the type through the module: g.shape x = …")
 		works(t, `g := import("geometry"); area, circ := g; g.shape x = 1; out = [x, area(1)]`, geo, `[1, 3.14159265358979d]`)
 		refused(t, `g := import("geometry"); shape, area := g`, geo, "'shape' is a type alias of module 'geometry': an alias is no value, and destructuring takes values", "")
-		refused(t, `status, area := import("geometry")`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values", "")
+		refused(t, `status, area := import("geometry")`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values",
+			"write geometry.status, with geometry := import(\"geometry\")")
+		works(t, `geometry := import("geometry"); area := geometry.area; out = [geometry.status.done, area(1)]`, geo, `[geometry.status.done, 3.14159265358979d]`)
 		refused(t, `g := import("geometry"); status, area := g`, geo, "'status' is an enum of module 'geometry': an enum is no value, and destructuring takes values", "write g.status")
 		// a name list and a subset read values: an exported enum or alias there is a compile error, never a miss
 		enumList := "'status' is an enum of module 'geometry': an enum is no value, and a name list reads values"
@@ -16166,9 +16182,7 @@ out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.don
 		for _, oc := range levels {
 			s := kavun.NewScript([]byte(src), "out")
 			s.SetOptimizationConfig(oc)
-			for name, m := range mods {
-				s.AddCustomModule(name, []byte(m))
-			}
+			require.NoError(t, s.MountModules("", moduleFS(mods)))
 			c, err := s.Compile()
 			require.NoError(t, err)
 			var buf bytes.Buffer
@@ -16308,9 +16322,7 @@ export g := import("rand").generator(1)`}, `[59, 59, 59]`)
 			s := kavun.NewScript([]byte(src), "out")
 			s.SetOptimizationConfig(oc)
 			s.AllowAllModules()
-			for name, m := range mods {
-				s.AddCustomModule(name, []byte(m))
-			}
+			require.NoError(t, s.MountModules("", moduleFS(mods)))
 			c, err := s.Compile()
 			if err != nil {
 				return nil, err
@@ -16445,9 +16457,7 @@ x := f()`}, `true`)
 			for _, oc := range levels {
 				s := kavun.NewScript([]byte(src))
 				s.SetOptimizationConfig(oc)
-				for name, m := range mods {
-					s.AddCustomModule(name, []byte(m))
-				}
+				require.NoError(t, s.MountModules("", moduleFS(mods)))
 				_, err := s.Compile()
 				var ce *compiler.CompilerError
 				require.True(t, errors.As(err, &ce), "%s: %v", src, err)
@@ -21718,7 +21728,7 @@ out.push_in_place(xs...)
 	for idx, name := range vm.BuiltinFunctionNames {
 		symTable.DefineBuiltin(idx, name)
 	}
-	c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil)
 	require.NoError(t, c.CompileNode(file))
 	b := c.Bytecode()
 
@@ -21784,7 +21794,7 @@ out := [math.hypot(3, 4), yf.string(), type_name(yf), [1, 2].len(), 'x', 1.5]
 	for idx, name := range vm.BuiltinFunctionNames {
 		symTable.DefineBuiltin(idx, name)
 	}
-	c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil)
 	require.NoError(t, c.CompileNode(file))
 
 	var buf bytes.Buffer
@@ -26490,9 +26500,7 @@ func mistakeOutcome(t *testing.T, src string, oc *compiler.OptimizationConfig) (
 	s := kavun.NewScript([]byte(src))
 	s.SetOptimizationConfig(oc)
 	s.AllowAllModules()
-	for name, src := range mistakeModules {
-		s.AddCustomModule(name, []byte(src))
-	}
+	require.NoError(t, s.MountModules("", moduleFS(mistakeModules)))
 	c, err := s.Compile()
 	if err != nil {
 		var pe *parser.Error
@@ -28093,7 +28101,7 @@ func TestHintCompoundTargetFlag(t *testing.T) {
 			for idx, name := range vm.BuiltinFunctionNames {
 				symTable.DefineBuiltin(idx, name)
 			}
-			c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil, nil)
+			c := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, symTable, nil, nil)
 			require.NoError(t, c.CompileNode(file))
 			b := c.Bytecode()
 			flagged := 0
@@ -28178,23 +28186,21 @@ func TestHintModuleGrant(t *testing.T) {
 		core.ModuleGrantHint("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true)())
 }
 
-// An import of a name that is no builtin module and no file: the message says where the file was looked for, the
-// hint names the builtin modules close to the name — and a file that exists is imported, never hinted at.
-func TestHintUnknownModuleWithFileImport(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "maths.kvn"), []byte(`export one := 1`), 0o600))
+// An import of a name that is no builtin module and in no mount: the message says so, the hint names the builtin
+// modules close to the name — and a module a mount holds is imported, never hinted at.
+func TestHintUnknownModuleWithMount(t *testing.T) {
 	compile := func(src string) error {
 		s := kavun.NewScript([]byte(src))
-		require.NoError(t, s.EnableFileImport(dir))
+		require.NoError(t, s.MountModules("", fstest.MapFS{"maths.kvn": {Data: []byte(`export one := 1`)}}))
 		_, err := s.Compile()
 		return err
 	}
 	err := compile(`x := import("jsno")`)
 	var ce *compiler.CompilerError
 	require.True(t, errors.As(err, &ce), "%v", err)
-	require.True(t, strings.Contains(ce.Error(), "module file path error: module 'jsno' not found at: "), ce.Error())
+	require.Equal(t, "module 'jsno' not found", ce.Err.Error())
 	require.Equal(t, "did you mean json?", ce.Hint)
-	require.NoError(t, compile(`x := import("maths")`)) // the file
+	require.NoError(t, compile(`x := import("maths")`)) // the mounted module
 	err = compile(`x := import("zzzzzz")`)
 	require.True(t, errors.As(err, &ce), "%v", err)
 	require.Equal(t, "", ce.Hint)

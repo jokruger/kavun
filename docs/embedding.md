@@ -282,7 +282,7 @@ A builtin module either only computes (`math`, `json`, `fin`, … — *pure*) or
 `exec`, `fs`, `io`, `os`). By default a script may import **only the pure modules** (`core.PureModuleNames()`); anything
 else must be granted. The grant is checked twice — by the compiler, and again by the VM that runs the bytecode —
 so bytecode compiled elsewhere under a wider grant cannot run under a narrower one. The bytecode lists every builtin module its
-code can import (`Bytecode.Imports`, collected by the compiler, custom and file modules included); the VM checks
+code can import (`Bytecode.Imports`, collected by the compiler, source modules included); the VM checks
 that list once, when the bytecode first meets it (`Reset`), and nothing is checked while the script runs. The list
 is part of the bytecode, so the VM's check holds only for bytecode you trust — see "Bytecode" below:
 
@@ -508,30 +508,77 @@ script imports the modules it needs; a host decides which it may import (the mod
 host builds are not searched for a module nested deeper in a container: a module placed there is unsupported, and
 a script that reaches one finds it has no truth value (an `invalid_value` raise).
 
-### Imports from source
+### Source modules
 
-`EnableFileImport(dir)` lets `import("name")` compile the file `<dir>/name.kvn`; an import inside such a module is
-read relative to that module's own directory (inside a custom module, relative to `dir`). Every file import stays
-inside `dir`: a name that climbs above it (`../x`), an absolute name and a symbolic link leading out of it are
-compile errors (`module '…' is outside the import directory`). A relative symbolic link that stays inside `dir` is
-followed; an absolute one is refused wherever it points.
+A source module — a library written in Kavun — comes from a **mount**: a prefix and a read-only `fs.FS` the host
+gives the script with `MountModules(prefix, fsys)`. Nothing else is read: a script compiled with no mount imports
+builtin modules only.
+
+```go
+// in memory
+script.MountModules("", fstest.MapFS{
+    "helpers.kvn":   {Data: []byte(`export add := func(a, b) { return a + b }`)},
+    "rules/vat.kvn": {Data: []byte(`export rate := 0.2d`)},
+})
+
+// a directory on disk, contained
+root, err := os.OpenRoot("scripts/lib")
+if err != nil { /* … */ }
+defer root.Close() // after Compile: the bytecode holds the modules' code
+script.MountModules("", root.FS())
+
+// a vendored library under a prefix, from files compiled into the host binary
+//go:embed fin_rules
+var finRules embed.FS
+sub, _ := fs.Sub(finRules, "fin_rules")
+script.MountModules("vendor/fin_rules", sub) // import("vendor/fin_rules/vat") reads vat.kvn from sub
+```
+
+**A module is named by its path from the mount root, without the extension**: `import("rules/vat")` reads
+`rules/vat.kvn` from the mount at `""` (the root), or `vat.kvn` from a mount at `rules`. The name is the same from
+anywhere — the main script or a module in any directory — so there are no relative names: `./x`, `../x`, an absolute
+path, an empty path element (`a//b`), a `\` or `:` and the extension written out (`import("vat.kvn")`) are compile
+errors at the import, with a hint where the name meant resolves (`write import("vat")`). Every element of the name
+must be a directory entry under exactly that name: on a file system that finds a file whatever its case or Unicode
+normalisation (macOS, Windows), `import("Rules/Vat")` does not reach `rules/vat.kvn` — it is `module 'Rules/Vat' not
+found`. That path is the module's identity: one
+module however many imports reach it, and the name in its messages (`module 'rules/vat' has no member 'rat'`), its
+functions (`rules/vat.area`) and its trace lines (`at rules/vat.kvn:3:5 in rules/vat.area`). A module is its name,
+not its file: a symbolic link inside a mount (`link.kvn -> vat.kvn`) is another name, so `import("link")` is a second
+module — initialised on its own, with enums of its own, unequal to the other's.
+
+**Mounts may nest.** A mount covers the names under its prefix — the root covers every name, `rules` covers
+`rules/vat` but not `rulesets/x` — and a name is read from the covering mount with the **longest** prefix, which owns
+that subtree: a name it does not hold is `module 'rules/x' not found`, even when a shorter covering mount (the root)
+has a file `rules/x.kvn`. A name the owning mount holds and another covering mount holds too is a compile error at
+its import (`module 'rules/vat' is ambiguous: the mounts "rules" and "" (the root) both hold rules/vat.kvn`), never
+one silently shadowing the other. The same prefix mounted
+twice, an invalid prefix (`.`, `/x`, `x/`, `../x`, a `\` or `:`; `""` is the root) and a nil file system are errors from
+`MountModules` itself.
+
+**A builtin module's name stays the builtin's.** A name that names a builtin module and that a covering mount holds
+too — `math.kvn` at the root — makes `import("math")` a compile error (`module name 'math' is ambiguous: a builtin
+module and the source module math.kvn`, hint: rename the file). A builtin module added in a later release therefore
+breaks such an import loudly instead of replacing the source module, or being replaced by it. A name only a builtin
+module has never depends on the mounts.
+
+**One extension.** Module files end in `.kvn`; `SetModuleFileExt(".rules")` replaces it, so one name maps to exactly
+one file (a `.kvn` file is then not a module). The extension is a `.` and one or more ASCII letters, digits, `_` or
+`-`.
+
+**Containment is the file system's.** `os.OpenRoot(dir).FS()` keeps every read inside `dir`: a symbolic link
+leading out of it is refused (`module 'x' cannot be read: … path escapes from parent`). `os.DirFS(dir)` refuses
+`..` and absolute names too, but follows a symbolic link out of the directory — mount an `os.Root` for a directory
+someone else writes to. A mount is read while the script compiles, never later: the modules' code is compiled into
+the bytecode, so a `Compiled` (and its encoded form) runs without the mounts, and the root may be closed after
+`Compile`. The `Compiler` has the same two methods (`compiler.Compiler.MountModules`, `SetModuleFileExt`) for a host
+that drives it directly.
 
 A source module initialises at most once per run: the first import runs its top-level code, and every later import
 — by the main script or another module — answers the same module. Every run initialises afresh (`VM.Reset`, which
 `Compiled.Run` calls), so a reused `Compiled` or VM shares nothing between runs through a module; an initialisation
 that raised is not kept, and the next import runs it again. A module holds nothing that changes: when its top-level
 code ends, every value its scope reaches is frozen, and so is every variable its closures captured.
-
-```go
-// Enable/disable file imports
-script.EnableFileImport("scripts/lib") // returns an error only if the directory cannot be made absolute
-script.DisableFileImport()
-
-// In-memory source module
-script.AddCustomModule("helpers", []byte(`
-export add := func(a, b) { return a + b }
-`))
-```
 
 ## Bytecode: persisting, signing, compatibility
 

@@ -2,7 +2,7 @@ package kavun
 
 import (
 	"fmt"
-	"path/filepath"
+	"io/fs"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
@@ -13,18 +13,24 @@ import (
 // Script represents a script with its source code, variables, and compilation settings. It simplifies the process of
 // compiling and executing embedded scripts by managing the necessary components and configurations.
 type Script struct {
-	oc               *compiler.OptimizationConfig
-	allowedModules   []string
-	allowAllModules  bool
-	customModules    map[string][]byte
-	bindings         []string
-	source           []byte
-	importDir        string
-	enableFileImport bool
+	oc              *compiler.OptimizationConfig
+	allowedModules  []string
+	allowAllModules bool
+	mounts          []moduleMount
+	moduleFileExt   string // "" = compiler.DefaultSourceFileExt
+	bindings        []string
+	source          []byte
+}
+
+// moduleMount is one MountModules call: a prefix and its file system.
+type moduleMount struct {
+	prefix string
+	fsys   fs.FS
 }
 
 // NewScript creates a Script instance with the given source code and bindings (optional). The script is initialized
-// with default settings: file import disabled and only the pure builtin modules allowed (core.PureModuleNames).
+// with default settings: no mounts (an import names a builtin module only) and only the pure builtin modules allowed
+// (core.PureModuleNames).
 //
 // A binding is a variable the host declares: the script assigns it with '=' and reads it without declaring it; every
 // other variable the script declares itself, with ':=' or a type name. Each binding is written as a script declares
@@ -77,30 +83,41 @@ func (s *Script) AllowAllModules() {
 	s.allowAllModules = true
 }
 
-// AddCustomModule adds a custom module with the given name and source code.
-func (s *Script) AddCustomModule(name string, source []byte) {
-	if s.customModules == nil {
-		s.customModules = make(map[string][]byte)
+// MountModules mounts fsys at prefix: the source modules a script imports come from mounts only. A source module is
+// named by its path from the mount root without the module-file extension: with fsys mounted at "" (the root),
+// `import("rules/vat")` reads `rules/vat.kvn` from it; mounted at "rules", `vat.kvn`. A name is read from the mount
+// with the longest prefix covering it (`rules` covers `rules/vat`, not `rulesets/x`), which owns its subtree: a name
+// it does not hold is not found, whatever a shorter mount holds. A name that mount and another covering mount both
+// hold, and one that also names a builtin module, are compile errors at the import.
+//
+// fsys is read when the script compiles, never later: the module code is compiled into the bytecode. For a directory
+// on disk mount os.OpenRoot(dir).FS(), which keeps every read inside dir (os.DirFS follows a symbolic link out of
+// it); for sources in memory, fstest.MapFS; embed.FS and archives work as any fs.FS. The same prefix mounted twice,
+// an invalid prefix (compiler.ValidateMountPrefix) and a nil fsys are errors, and nothing is mounted.
+func (s *Script) MountModules(prefix string, fsys fs.FS) error {
+	if fsys == nil {
+		return fmt.Errorf("mount %q: no file system", prefix)
 	}
-	s.customModules[name] = source
-}
-
-// EnableFileImport enables file import for the script, allowing it to import other scripts from the specified
-// directory.
-func (s *Script) EnableFileImport(path string) error {
-	dir, err := filepath.Abs(path)
-	if err != nil {
+	if err := compiler.ValidateMountPrefix(prefix); err != nil {
 		return err
 	}
-	s.importDir = dir
-	s.enableFileImport = true
+	for _, m := range s.mounts {
+		if m.prefix == prefix {
+			return fmt.Errorf("mount %q: the prefix is already mounted", prefix)
+		}
+	}
+	s.mounts = append(s.mounts, moduleMount{prefix: prefix, fsys: fsys})
 	return nil
 }
 
-// DisableFileImport disables file import for the script.
-func (s *Script) DisableFileImport() {
-	s.enableFileImport = false
-	s.importDir = ""
+// SetModuleFileExt replaces the module-file extension, ".kvn" by default, with ext: one extension, so a module name
+// names exactly one file. An invalid extension (compiler.ValidateModuleFileExt) is an error, and the extension stays.
+func (s *Script) SetModuleFileExt(ext string) error {
+	if err := compiler.ValidateModuleFileExt(ext); err != nil {
+		return err
+	}
+	s.moduleFileExt = ext
+	return nil
 }
 
 // Compile compiles the script and returns a Compiled instance containing bytecode and global variable indexes.
@@ -131,12 +148,20 @@ func (s *Script) Compile() (*Compiled, error) {
 	fileSet := ast.NewFileSet()
 	srcFile := fileSet.AddFile("(main)", -1, len(s.source))
 
-	c := compiler.NewCompiler(s.oc, nil, srcFile, symbolTable, s.allowedModules, s.customModules, nil)
+	c := compiler.NewCompiler(s.oc, nil, srcFile, symbolTable, s.allowedModules, nil)
 	if s.allowAllModules {
 		c.AllowAllModules()
 	}
-	c.EnableFileImport(s.enableFileImport)
-	c.SetImportDir(s.importDir)
+	for _, m := range s.mounts {
+		if err := c.MountModules(m.prefix, m.fsys); err != nil {
+			return nil, err // checked by MountModules already
+		}
+	}
+	if s.moduleFileExt != "" {
+		if err := c.SetModuleFileExt(s.moduleFileExt); err != nil {
+			return nil, err
+		}
+	}
 	if err := c.Compile(srcFile, s.source, nil); err != nil {
 		return nil, err
 	}

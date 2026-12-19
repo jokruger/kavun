@@ -1,10 +1,8 @@
 package compiler
 
 import (
-	"errors"
 	"fmt"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1399,6 +1397,11 @@ func (c *Compiler) moduleAllowed(def *core.ModuleDef) bool {
 func (c *Compiler) compileImportExpr(node *expression.Import, read, asValue bool) (err error) {
 	if node.ModuleName == "" {
 		return c.errorf(node, "empty module name")
+	}
+	if _, ok := core.LookupModule(node.ModuleName); ok {
+		if err := c.builtinCollision(node); err != nil {
+			return err
+		}
 	}
 	if !read && c.checksLiterals() {
 		if key := c.importKey(node); key != "" {
@@ -3182,10 +3185,10 @@ func (c *Compiler) leaveScope() (instructions bc.Instructions, sourceMap map[int
 	return
 }
 
-func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *SymbolTable, isFile bool) *Compiler {
-	child := NewCompiler(c.oc, c.sb, file, symbolTable, nil, c.customModules, c.trace)
+func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *SymbolTable) *Compiler {
+	child := NewCompiler(c.oc, c.sb, file, symbolTable, nil, c.trace)
 	child.allowedModules = c.allowedModules // the set itself: an empty grant must stay empty, not turn into nil
-	child.modulePath = modulePath           // module file path
+	child.modulePath = modulePath           // the module's name
 	child.parent = c                        // parent to set to current compiler
 	child.funcNames = c.funcNames
 	child.recordNames = c.recordNames
@@ -3193,10 +3196,7 @@ func (c *Compiler) fork(file *ast.SourceFile, modulePath string, symbolTable *Sy
 	child.moduleFiles = c.moduleFiles
 	child.usage = c.usage
 	child.allowAll = c.allowAll
-	child.allowFileImport = c.allowFileImport
-	child.importRoot = c.importRootDir()
-	child.importFileExt = c.importFileExt
-	child.importDir = c.moduleImportDir(modulePath, isFile)
+	child.sources = c.sources
 	return child
 }
 
@@ -3210,17 +3210,15 @@ func (c *Compiler) moduleSymbolTable() *SymbolTable {
 	return symbolTable.Fork(false)
 }
 
-// newShadowCompiler builds a compiler that shares no mutable state with c (own static builder, own symbol table,
-// own compiled-module cache, no parent) but otherwise mirrors c's compile-time configuration, forced to O0.
-func (c *Compiler) newShadowCompiler(file *ast.SourceFile, modulePath string, symbolTable *SymbolTable, isFile bool) *Compiler {
-	shadow := NewCompiler(O0(), nil, file, symbolTable, nil, c.customModules, nil)
+// newShadowCompiler builds a compiler that shares no compile state with c (own static builder, own symbol table,
+// own compiled-module cache, no parent) but otherwise mirrors c's compile-time configuration, forced to O0; it reads
+// the module sources through c's, so each module file is read once per compile.
+func (c *Compiler) newShadowCompiler(file *ast.SourceFile, modulePath string, symbolTable *SymbolTable) *Compiler {
+	shadow := NewCompiler(O0(), nil, file, symbolTable, nil, nil)
 	shadow.allowedModules = c.allowedModules
 	shadow.modulePath = modulePath
 	shadow.allowAll = c.allowAll
-	shadow.allowFileImport = c.allowFileImport
-	shadow.importRoot = c.importRootDir()
-	shadow.importFileExt = c.importFileExt
-	shadow.importDir = c.moduleImportDir(modulePath, isFile)
+	shadow.sources = c.sources // the mounts, and the files this compile read: the same source in every compile
 	return shadow
 }
 
@@ -3233,7 +3231,7 @@ func (c *Compiler) newShadowCompiler(file *ast.SourceFile, modulePath string, sy
 // recorded in funcNames, where the compile of the optimized AST finds it — the optimizer rewrites around a literal
 // but keeps the node itself, so a function is named the same at every optimization level (an optimized-away index
 // variable does not turn `obj[k] = func…` into `obj.h`).
-func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, moduleName string, node ast.Node, symbolTable *SymbolTable, isFile bool) error {
+func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, moduleName string, node ast.Node, symbolTable *SymbolTable) error {
 	if c.oc == nil || c.oc.MaxPasses <= 0 {
 		return nil
 	}
@@ -3243,7 +3241,7 @@ func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, mod
 	if c.moduleForms == nil {
 		c.moduleForms = make(map[ast.Node]string)
 	}
-	shadow := c.newShadowCompiler(file, modulePath, symbolTable, isFile)
+	shadow := c.newShadowCompiler(file, modulePath, symbolTable)
 	shadow.moduleName = moduleName
 	shadow.funcNames = c.funcNames
 	shadow.moduleForms = c.moduleForms
@@ -3320,8 +3318,8 @@ func declareHint(name string, rhs ast.Expression) string {
 	return hint.Fit("declare it: " + name + " := " + value)
 }
 
-// moduleNotFoundError is the compile error of an import of a name that is neither a builtin module nor a custom
-// or file module (message the error's text, as the caller words it): its hint is an import row of table B (a
+// moduleNotFoundError is the compile error of an import of a name that is neither a builtin module nor in a mount
+// (message the error's text, as the caller words it): its hint is an import row of table B (a
 // builtin module's former name: `fmt` → `io`), else did-you-mean over the registered module names.
 func (c *Compiler) moduleNotFoundError(node ast.Node, name, message string) error {
 	free := func(target string) bool { return core.HintTarget(target, nil) }
@@ -3368,7 +3366,7 @@ func (c *Compiler) errorHint(node ast.Node, hint, format string, args ...any) er
 }
 
 // addImport records a builtin module import on the root compiler, so the bytecode lists every module its code —
-// custom and file modules included — can import; the VM checks that list against its grant once, at Reset.
+// source modules included — can import; the VM checks that list against its grant once, at Reset.
 func (c *Compiler) addImport(t uint8) {
 	for c.parent != nil {
 		c = c.parent
@@ -3549,121 +3547,6 @@ func (c *Compiler) printTrace(a ...any) {
 	_, _ = fmt.Fprintln(c.trace, a...)
 }
 
-// errOutsideImportDir and errModuleFileRead classify readModuleFile's refusals: a name that leaves the import root,
-// and a file found but not read.
-var (
-	errOutsideImportDir = errors.New("outside the import directory")
-	errModuleFileRead   = errors.New("module file read error")
-)
-
-// importRootDir answers the absolute import root: the directory no file import may leave — the top compiler's
-// import directory (the working directory when none was set), inherited by every module compiler.
-func (c *Compiler) importRootDir() string {
-	if c.importRoot != "" {
-		return c.importRoot
-	}
-	root, err := filepath.Abs(c.importDir)
-	if err != nil {
-		return c.importDir // only when the working directory cannot be read; readModuleFile then refuses every import
-	}
-	return root
-}
-
-// moduleImportDir answers the import directory of the compiler of a module at modulePath: a file module's imports
-// are read relative to its own directory (relative to the working directory when the import directory is unset,
-// as the top compiler's); a custom module (AddCustomModule) has no location, so its file imports are read relative
-// to the import root. A compiler that compiles no module keeps c's.
-func (c *Compiler) moduleImportDir(modulePath string, isFile bool) string {
-	switch {
-	case !isFile:
-		return c.importDir
-	case !filepath.IsAbs(modulePath): // a custom module, named by the embedder's key
-		return c.importRootDir()
-	case c.importDir == "":
-		return ""
-	default:
-		return filepath.Dir(modulePath)
-	}
-}
-
-// readModuleFile finds and reads the file module moduleName: <importDir>/<moduleName>[ext] for each import extension
-// in order, the first that exists. The file is resolved and read through an os.Root opened on the import root, so
-// neither `..` above the root, an absolute name nor a symbolic link leading out of it reaches a file
-// (errOutsideImportDir); os.Root refuses an absolute symbolic link wherever it points. pathFile, the module's
-// identity (cycle check, module cache, positions), is the absolute path <root>/<name> as written, symbolic links
-// not resolved. A file that exists but cannot be read is errModuleFileRead; a missing one (or a missing import
-// directory) answers "not found".
-func (c *Compiler) readModuleFile(moduleName string) (pathFile string, src []byte, err error) {
-	if filepath.IsAbs(moduleName) || filepath.VolumeName(moduleName) != "" {
-		return "", nil, errOutsideImportDir
-	}
-	rootDir := c.importRootDir()
-	dir, err := filepath.Abs(c.importDir)
-	if err != nil {
-		return "", nil, err
-	}
-	relDir, err := filepath.Rel(rootDir, dir)
-	if err != nil {
-		return "", nil, err
-	}
-	names := make([]string, 0, len(c.importFileExt))
-	for _, ext := range c.importFileExt {
-		nameFile := moduleName
-		if !strings.HasSuffix(nameFile, ext) {
-			nameFile += ext
-		}
-		name := filepath.Join(relDir, nameFile)
-		if !filepath.IsLocal(name) {
-			return "", nil, errOutsideImportDir
-		}
-		names = append(names, name)
-	}
-	notFound := func() error {
-		last := ""
-		if len(names) > 0 {
-			last = filepath.Join(rootDir, names[len(names)-1])
-		}
-		return fmt.Errorf("module '%s' not found at: %s", moduleName, last)
-	}
-
-	root, err := os.OpenRoot(rootDir)
-	if err != nil {
-		return "", nil, notFound()
-	}
-	defer root.Close()
-	// os.Root's refusal of a path leaving the root (a symbolic link leading out of it) is not exported by the os
-	// package: take it by identity from the root itself, by asking it for its parent.
-	var escape error = errOutsideImportDir // never matched if the root answers ".." otherwise
-	var pe *os.PathError
-	if _, e := root.Stat(".."); errors.As(e, &pe) {
-		escape = pe.Err
-	}
-
-	for _, name := range names {
-		pathFile = filepath.Join(rootDir, name)
-		if _, err := root.Stat(name); err != nil {
-			switch {
-			case errors.Is(err, os.ErrNotExist):
-				continue
-			case errors.Is(err, escape):
-				return "", nil, errOutsideImportDir
-			default:
-				return "", nil, fmt.Errorf("%w: %w", errModuleFileRead, err)
-			}
-		}
-		src, err := root.ReadFile(name)
-		if err != nil {
-			if errors.Is(err, escape) {
-				return "", nil, errOutsideImportDir
-			}
-			return "", nil, fmt.Errorf("%w: %w", errModuleFileRead, err)
-		}
-		return pathFile, src, nil
-	}
-
-	return "", nil, notFound()
-}
-
 // joinNamePath extends the static name path prefix by segment: "x" and "a" make "x.a"; an empty prefix (no path
 // so far) answers segment alone.
 func joinNamePath(prefix, segment string) string {
@@ -3715,8 +3598,8 @@ func joinSegment(segment, path string) string {
 	return segment + "." + path
 }
 
-// fileStem answers a file's name without its directory and extension — what a file names: the main script body
-// ("q.kvn" → "q") and a module imported from a file ("./lib/math_utils.kvn" → "math_utils").
+// fileStem answers a file's name without its directory and extension — what the main script's file names its body
+// ("q.kvn" → "q"); a source module's body is named by the module (bodyName).
 func fileStem(name string) string {
 	base := filepath.Base(name)
 	if stem := strings.TrimSuffix(base, filepath.Ext(base)); stem != "" {

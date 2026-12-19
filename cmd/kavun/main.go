@@ -37,7 +37,7 @@ var (
 	showInfo      bool
 	showHelp      bool
 	showVersion   bool
-	resolvePath   bool
+	mounts        mountFlags
 	noHints       bool
 	colorMode     string
 	colorErrors   bool
@@ -57,7 +57,7 @@ func init() {
 	flag.BoolVar(&genKey, "genkey", false, "Generate a key file (-o)")
 	flag.BoolVar(&showInfo, "info", false, "Print a compiled file's metadata")
 	flag.BoolVar(&showVersion, "version", false, "Show version")
-	flag.BoolVar(&resolvePath, "resolve", false, "Resolve relative import paths")
+	flag.Var(&mounts, "mount", "Mount a directory of source modules: prefix=dir, dir relative to the working directory (repeatable; the root is the script's directory)")
 	flag.BoolVar(&noHints, "no-hints", false, "Do not print the hint line after an error")
 	flag.StringVar(&colorMode, "color", "auto", "Colour errors: auto, always or never")
 	flag.BoolVar(&o0, "O0", false, "Optimization level 0")
@@ -372,15 +372,56 @@ func listOrNone(names []string) string {
 	return strings.Join(names, ", ")
 }
 
+// mountFlags is the -mount flag, repeatable: each value is prefix=dir.
+type mountFlags []mountFlag
+
+type mountFlag struct {
+	prefix, dir string
+}
+
+func (m *mountFlags) String() string {
+	parts := make([]string, len(*m))
+	for i, f := range *m {
+		parts[i] = f.prefix + "=" + f.dir
+	}
+	return strings.Join(parts, ",")
+}
+
+func (m *mountFlags) Set(v string) error {
+	prefix, dir, ok := strings.Cut(v, "=")
+	if !ok || dir == "" {
+		return fmt.Errorf("want prefix=dir, got %q", v)
+	}
+	if prefix == "" {
+		return fmt.Errorf("the root is the script's directory: mount %s under a prefix (-mount <prefix>=%s)", dir, dir)
+	}
+	if err := compiler.ValidateMountPrefix(prefix); err != nil {
+		return err
+	}
+	*m = append(*m, mountFlag{prefix: prefix, dir: dir})
+	return nil
+}
+
+// compileSrc compiles the script read from inputFile. Its source modules come from mounts: the script's own
+// directory at the root, so `import("lib/rates")` reads lib/rates.kvn beside the script from any working directory,
+// and each -mount prefix=dir. Every directory is opened as an os.Root: no import reads a file outside it, a symbolic
+// link leading out included.
 func compileSrc(src []byte, inputFile string, oc *compiler.OptimizationConfig) (*vm.Bytecode, error) {
 	fileSet := ast.NewFileSet()
 	srcFile := fileSet.AddFile(filepath.Base(inputFile), -1, len(src))
 
-	c := compiler.NewCompiler(oc, nil, srcFile, nil, nil, nil, nil)
+	c := compiler.NewCompiler(oc, nil, srcFile, nil, nil, nil)
 	c.AllowAllModules() // the CLI runs the user's own scripts: every builtin module is granted
-	c.EnableFileImport(true)
-	if resolvePath {
-		c.SetImportDir(filepath.Dir(inputFile))
+	all := append(mountFlags{{prefix: "", dir: filepath.Dir(inputFile)}}, mounts...)
+	for _, m := range all {
+		root, err := os.OpenRoot(m.dir)
+		if err != nil {
+			return nil, fmt.Errorf("mount %q: %w", m.prefix, err)
+		}
+		defer root.Close() // the compile reads the modules; the bytecode holds their code
+		if err := c.MountModules(m.prefix, root.FS()); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := c.Compile(srcFile, src, nil); err != nil {
@@ -402,6 +443,9 @@ func doHelp() {
 	fmt.Println("	          (default: $KAVUN_KEY_FILE; unset: unsigned, and run without a check)")
 	fmt.Println("	-genkey   generate a key file (-o), never overwriting one")
 	fmt.Println("	-info     print a compiled file's versions, signature, imports and bindings")
+	fmt.Println("	-mount    mount a directory of source modules: prefix=dir (repeatable), dir resolved against the")
+	fmt.Println("	          working directory; the root is the script's own directory, so import(\"lib/rates\")")
+	fmt.Println("	          reads lib/rates.kvn beside the script")
 	fmt.Println("	-no-hints do not print the hint line after an error")
 	fmt.Println("	-color    colour errors: auto (a terminal, NO_COLOR unset), always or never")
 	fmt.Println("	-version  show version")
@@ -417,6 +461,10 @@ func doHelp() {
 	fmt.Println()
 	fmt.Println("	          Compile and run source file (myapp.kvn)")
 	fmt.Println("	          Source file must have .kvn extension")
+	fmt.Println()
+	fmt.Println("	kavun -mount vendor/fin=../shared/fin myapp.kvn")
+	fmt.Println()
+	fmt.Println("	          import(\"vendor/fin/vat\") reads ../shared/fin/vat.kvn")
 	fmt.Println()
 	fmt.Println("	kavun -o myapp myapp.kvn")
 	fmt.Println()

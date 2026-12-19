@@ -28,7 +28,7 @@ install: build
 
 test: generate
     @go test -race -timeout 60s ./...
-    @go run ./cmd/kavun -resolve ./testdata/cli/test.kvn
+    @go run ./cmd/kavun ./testdata/cli/test.kvn
 
 # the harness scripts again at an optimization level (default O3): the optimizer must not change a result
 test-opt level="O3": generate

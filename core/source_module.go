@@ -11,13 +11,13 @@ import (
 	"github.com/jokruger/kavun/internal/hint"
 )
 
-// SourceModule is the value `import` answers for a module written in Kavun — a file, or a source the embedder adds
-// (Script.AddCustomModule): the names the module exports (`export limit := 10`, `export f, g`), each read as a member,
+// SourceModule is the value `import` answers for a module written in Kavun — a file in a mount the embedder gives the
+// compiler (Script.MountModules): the names the module exports (`export limit := 10`, `export f, g`), each read as a member,
 // the way a builtin module's functions and constants are. Its Kavun type is `module`, the builtin modules' one; its
 // own type id, value.SourceModule, is the kind every source module shares, as value.Enum is every enum's. The
 // module's types (an exported alias or enum) are no members: the compiler resolves them, and they reach no value.
 type SourceModule struct {
-	name   string // the module's name: the import's, or the file's stem
+	name   string // the module's name: its path from the mount root, without the extension (`rules/vat`)
 	roster Value  // a frozen record: export name -> value
 }
 

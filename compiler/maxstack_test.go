@@ -20,7 +20,7 @@ func compileSrc(t *testing.T, src string) *vm.Bytecode {
 	fileSet := ast.NewFileSet()
 	srcFile := fileSet.AddFile("test", -1, len(src))
 
-	c := compiler.NewCompiler(compiler.O0(), nil, srcFile, nil, nil, nil, nil)
+	c := compiler.NewCompiler(compiler.O0(), nil, srcFile, nil, nil, nil)
 	err := c.Compile(srcFile, []byte(src), nil)
 	require.NoError(t, err, "compile error for src: %s", src)
 	return c.Bytecode()

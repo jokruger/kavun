@@ -1,4 +1,4 @@
 export fn := func(a, b, c) {
-    four := import("./two/four/four.kvn")
+    four := import("two/four/four")
     return four.fn(a, b, c, "three")
 }

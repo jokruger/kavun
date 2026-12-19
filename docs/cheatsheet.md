@@ -555,6 +555,11 @@ m.sqare(2)                          // compile error: module 'math_utils' has no
 A module is no function (`import("m")(x)` is a compile error); `export` is written at the top level, and has no
 effect in the main script, so a module file also runs on its own.
 
+A source module is named by its path from the module root, without the extension: `import("rules/vat")` is
+`rules/vat.kvn` from anywhere. `./x`, `../x`, `/x`, `a//b` and `import("vat.kvn")` are compile errors; so is a name
+that is a builtin module's and a file's (`math.kvn`). The host mounts the module sources (`Script.MountModules(prefix,
+fsys)`, `fstest.MapFS` or `os.OpenRoot(dir).FS()`); the CLI mounts the script's directory, plus `-mount prefix=dir`.
+
 A module initialises once per run, at its first import (every later import is the same module; a top-level raise
 leaves it uninitialised, and the next import runs it again), and holds nothing that changes: when its top-level code
 ends, everything its scope reaches is frozen, the variables its closures captured included (a `rand.generator` kept

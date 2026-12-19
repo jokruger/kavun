@@ -3,15 +3,19 @@ package kavun_test
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"math/rand"
 	"os"
+	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jokruger/kavun"
@@ -613,7 +617,7 @@ func TestModuleGrant(t *testing.T) {
 
 	// bytecode compiled elsewhere and decoded is checked by the VM like any other
 	file := parse(t, `x := import("os").args`)
-	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil, nil)
+	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil)
 	cc.AllowAllModules()
 	require.NoError(t, cc.CompileNode(file))
 	var buf bytes.Buffer
@@ -668,7 +672,7 @@ func TestHostModuleRefused(t *testing.T) {
 	st := compiler.NewSymbolTable()
 	sym, err := st.DefineBinding("x", nil)
 	require.NoError(t, err)
-	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, st, nil, nil, nil)
+	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, st, nil, nil)
 	require.NoError(t, cc.CompileNode(file))
 	globals := make([]core.Value, vm.GlobalsSize)
 	globals[sym.Index] = math
@@ -737,7 +741,7 @@ func TestCompiledEncode(t *testing.T) {
 
 	// bytecode without bindings (the kavun CLI's) decodes too: it runs, and has nothing to Set or Get
 	file := parse(t, `x := 1 + 2`)
-	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil, nil)
+	cc := compiler.NewCompiler(compiler.O0(), nil, file.InputFile, nil, nil, nil)
 	require.NoError(t, cc.CompileNode(file))
 	buf.Reset()
 	require.NoError(t, cc.Bytecode().Encode(&buf, nil))
@@ -1335,7 +1339,7 @@ export check := func(ctx) {
 }`
 
 	s := kavun.NewScript([]byte(m), "ctx", "r")
-	s.AddCustomModule("expression", []byte(src))
+	require.NoError(t, s.MountModules("", fstest.MapFS{"expression.kvn": {Data: []byte(src)}}))
 
 	c, err := s.Compile()
 	require.NoError(t, err)
@@ -1346,7 +1350,7 @@ export check := func(ctx) {
 	err = c.Run(machine)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), `key_not_found: (field access) "actiontimes" not found in record`), err.Error())
-	require.True(t, strings.Contains(err.Error(), "expression:4:"), err.Error())
+	require.True(t, strings.Contains(err.Error(), "expression.kvn:4:"), err.Error())
 
 	require.NoError(t, c.Set("ctx", kavun.MustValueOf(MAP{"actiontimes": 3})))
 	require.NoError(t, c.Run(machine))
@@ -1355,15 +1359,346 @@ export check := func(ctx) {
 	require.Equal(t, false, r.Interface())
 }
 
-// TestFileImportContainment pins that a file import stays inside the import directory given to EnableFileImport:
-// `..` above it, an absolute name and a symbolic link leading out of it are compile errors at the import, nested
-// imports included (a file module's imports are read relative to its own directory, a custom module's relative to
-// the root, bounded by the same root); `..` that
-// stays inside the root and a relative symbolic link that stays inside it work; an absolute symbolic link is refused
-// wherever it points (os.Root's rule).
-func TestFileImportContainment(t *testing.T) {
+// TestModuleMounts pins where source modules come from (docs/embedding.md § Source modules): mounts only, a module
+// named by its path from the mount root without the extension, read from the one covering mount that holds it.
+func TestModuleMounts(t *testing.T) {
+	mod := func(src string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(src)} }
+	type mount struct {
+		prefix string
+		fsys   fstest.MapFS
+	}
+	// compile compiles `r = <src>` under the mounts and answers r, or the compile error
+	compile := func(src string, ext string, mounts ...mount) (any, error) {
+		s := kavun.NewScript([]byte(`r = `+src), "r")
+		for _, m := range mounts {
+			require.NoError(t, s.MountModules(m.prefix, m.fsys))
+		}
+		if ext != "" {
+			require.NoError(t, s.SetModuleFileExt(ext))
+		}
+		c, err := s.Compile()
+		if err != nil {
+			return nil, err
+		}
+		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		return c.MustGet("r").Interface(), nil
+	}
+	works := func(src string, want any, mounts ...mount) {
+		t.Helper()
+		got, err := compile(src, "", mounts...)
+		require.NoError(t, err, src)
+		require.True(t, reflect.DeepEqual(want, got), "%s: %#v", src, got)
+	}
+	refused := func(src, msg, h string, mounts ...mount) {
+		t.Helper()
+		_, err := compile(src, "", mounts...)
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+		require.Equal(t, msg, ce.Err.Error(), src)
+		require.Equal(t, h, ce.Hint, src)
+	}
+
+	root := mount{"", fstest.MapFS{
+		"c.kvn":           mod(`export v := 2`),
+		"rules/vat.kvn":   mod(`export rate := 20; export v := import("rules/rates").v + import("c").v`),
+		"rules/rates.kvn": mod(`export v := 1`),
+		"lib/a.kvn":       mod(`export v := import("c").v`), // the importer's location plays no part
+		"math.kvn":        mod(`export v := 9`),
+		"jsno.kvn":        mod(`export v := 3`),
+	}}
+	vendor := mount{"vendor/fin", fstest.MapFS{
+		"vat.kvn":     mod(`export v := 10`),
+		"sub/x.kvn":   mod(`export v := import("vendor/fin/vat").v + 1`), // names are full paths inside a mount too
+		"inner/y.kvn": mod(`export v := 30`),
+		"inner/w.kvn": mod(`export v := 32`),
+	}}
+	inner := mount{"vendor/fin/inner", fstest.MapFS{
+		"z.kvn": mod(`export v := 40`),
+		"y.kvn": mod(`export v := 31`),
+	}}
+
+	// names are paths from the mount root, the same from anywhere
+	works(`import("c").v`, int64(2), root)
+	works(`import("rules/vat").v`, int64(3), root)
+	works(`import("lib/a").v`, int64(2), root)
+	works(`[import("rules/vat").rate, import("rules/vat").v]`, []any{int64(20), int64(3)}, root)
+	// a mount at a prefix; mounts nest; a prefix covers whole path elements only
+	works(`import("vendor/fin/vat").v`, int64(10), root, vendor)
+	works(`import("vendor/fin/sub/x").v`, int64(11), root, vendor)
+	works(`import("vendor/fin/inner/z").v`, int64(40), root, vendor, inner)
+	refused(`import("vendor/finvat").v`, "module 'vendor/finvat' not found", "", vendor)
+	refused(`import("vendor/fin/vat").v`, "module 'vendor/fin/vat' not found", "", root) // no mount covers it
+	// a name two covering mounts hold
+	refused(`import("vendor/fin/inner/y").v`,
+		`module 'vendor/fin/inner/y' is ambiguous: the mounts "vendor/fin/inner" and "vendor/fin" both hold vendor/fin/inner/y.kvn`,
+		"keep the module in one mount only", root, vendor, inner)
+	works(`import("vendor/fin/inner/y").v`, int64(30), root, vendor) // one mount: fine
+	refused(`import("lib/a").v`, `module 'lib/a' is ambiguous: the mounts "lib" and "" (the root) both hold lib/a.kvn`,
+		"keep the module in one mount only", root, mount{"lib", fstest.MapFS{"a.kvn": mod(`export v := 0`)}})
+	works(`[import("lib/b").v, import("c").v]`, []any{int64(0), int64(2)}, root, mount{"lib", fstest.MapFS{"b.kvn": mod(`export v := 0`)}})
+	// the longest covering mount owns its subtree: a name it does not hold is not found, whatever a shorter one holds
+	refused(`import("lib/a").v`, "module 'lib/a' not found", "", root, mount{"lib", fstest.MapFS{"b.kvn": mod(`export v := 0`)}})
+	works(`import("vendor/fin/inner/w").v`, int64(32), root, vendor)
+	refused(`import("vendor/fin/inner/w").v`, "module 'vendor/fin/inner/w' not found", "", root, vendor, inner)
+	works(`import("vendor/fin/inner/z").v`, int64(40), vendor, inner) // no root mount: fine
+
+	// the names no source module has: refused at the import, a hint only where the meant name resolves
+	refused(`import("./c").v`, "module name './c' is a relative path: a source module is named by its path from the mount root", `write import("c")`, root)
+	refused(`import("lib/../c").v`, "module name 'lib/../c' is a relative path: a source module is named by its path from the mount root", `write import("c")`, root)
+	refused(`import("../c").v`, "module name '../c' is a relative path: a source module is named by its path from the mount root", "", root)
+	refused(`import("./zz").v`, "module name './zz' is a relative path: a source module is named by its path from the mount root", "", root)
+	refused(`import("/c").v`, "module name '/c' is an absolute path: a source module is named by its path from the mount root", `write import("c")`, root)
+	refused(`import("rules//vat").v`, "module name 'rules//vat' has an empty path element", `write import("rules/vat")`, root)
+	refused(`import("rules/").v`, "module name 'rules/' has an empty path element", "", root)
+	refused(`import(".").v`, "module name '.' is a relative path: a source module is named by its path from the mount root", "", root)
+	refused(`import("c.kvn").v`, "module name 'c.kvn' carries the file extension: a source module is named without it", `write import("c")`, root)
+	refused(`import("rules/vat.kvn").v`, "module name 'rules/vat.kvn' carries the file extension: a source module is named without it", `write import("rules/vat")`, root)
+	refused(`import("zz.kvn").v`, "module name 'zz.kvn' carries the file extension: a source module is named without it", "", root)
+	refused(`import("./json").encode(1)`, "module name './json' is a relative path: a source module is named by its path from the mount root", `write import("json")`)
+	refused(`import("\xff").v`, "module name '\xff' is not a module path: a source module is named by its path from the mount root", "", root)
+	const sepMsg = "has a '\\' or ':': a source module is named by its path from the mount root, its elements separated by '/'"
+	refused(`import("lib\\a").v`, "module name 'lib\\a' "+sepMsg, "", root)
+	refused(`import("c:x").v`, "module name 'c:x' "+sepMsg, "", root)
+	refused(`import("C:/c").v`, "module name 'C:/c' "+sepMsg, "", root)
+	// a name in no mount
+	refused(`import("zz").v`, "module 'zz' not found", "", root)
+	refused(`import("c").v`, "module 'c' not found", "") // no mounts: builtin modules only
+
+	// a builtin module's name a covering mount holds too: ambiguous at the import, however it is used
+	const mathMsg = "module name 'math' is ambiguous: a builtin module and the source module math.kvn"
+	const mathHint = "rename math.kvn and the imports that name it"
+	refused(`import("math").pi`, mathMsg, mathHint, root)
+	refused(`import("math").v`, mathMsg, mathHint, root)
+	refused(`func() { m := import("math"); return m.pi }()`, mathMsg, mathHint, root)
+	refused(`len([import("math")])`, mathMsg, mathHint, root)
+	refused(`import("rules/vat").v`, "module name 'json' is ambiguous: a builtin module and the source module json.kvn",
+		"rename json.kvn and the imports that name it",
+		mount{"", fstest.MapFS{"rules/vat.kvn": mod(`export v := import("json").encode(1)`), "json.kvn": mod(`export v := 1`)}})
+	// a name only a builtin module has keeps working, mounts or not; a source module may be named close to one
+	plain := mount{"", fstest.MapFS{"c.kvn": mod(`export v := 2`), "jsno.kvn": mod(`export v := 3`)}}
+	works(`import("math").hypot(3, 4)`, 5.0, plain, vendor)
+	works(`import("math").hypot(3, 4)`, 5.0)
+	works(`import("jsno").v`, int64(3), plain)
+	works(`import("json").encode(1)`, []byte("1"), plain)
+	works(`import("rules/vat").v`, int64(3), root, mount{"math", fstest.MapFS{"x.kvn": mod(`export v := 1`)}}) // covers math/x only
+
+	// one extension, replaced as a whole
+	yb := mount{"", fstest.MapFS{"a.yb": mod(`export v := import("b").v + 1`), "b.yb": mod(`export v := 1`), "c.kvn": mod(`export v := 5`)}}
+	got, err := compile(`import("a").v`, ".yb", yb)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), got)
+	_, err = compile(`import("c").v`, ".yb", yb)
+	require.True(t, err != nil && strings.Contains(err.Error(), "module 'c' not found"), "%v", err)
+	_, err = compile(`import("a.yb").v`, ".yb", yb)
+	require.True(t, err != nil && strings.Contains(err.Error(), "module name 'a.yb' carries the file extension"), "%v", err)
+	_, err = compile(`import("c").v`, "", yb)
+	require.NoError(t, err) // .kvn by default
+	_, err = compile(`import("a").v`, "", yb)
+	require.True(t, err != nil && strings.Contains(err.Error(), "module 'a' not found"), "%v", err)
+
+	// the setup errors
+	s := kavun.NewScript([]byte(`1`))
+	require.NoError(t, s.MountModules("", fstest.MapFS{}))
+	require.NoError(t, s.MountModules("rules", fstest.MapFS{}))
+	require.NoError(t, s.MountModules("rules/inner", fstest.MapFS{}))
+	for _, c := range []struct {
+		prefix string
+		fsys   fstest.MapFS
+		msg    string
+	}{
+		{"", fstest.MapFS{}, `mount "": the prefix is already mounted`},
+		{"rules", fstest.MapFS{}, `mount "rules": the prefix is already mounted`},
+		{"rules", nil, `mount "rules": no file system`},
+		{".", fstest.MapFS{}, `invalid mount prefix "."`},
+		{"/rules", fstest.MapFS{}, `invalid mount prefix "/rules"`},
+		{"rules/", fstest.MapFS{}, `invalid mount prefix "rules/"`},
+		{"../x", fstest.MapFS{}, `invalid mount prefix "../x"`},
+		{"a//b", fstest.MapFS{}, `invalid mount prefix "a//b"`},
+		{"./a", fstest.MapFS{}, `invalid mount prefix "./a"`},
+		{`a\b`, fstest.MapFS{}, `invalid mount prefix "a\\b"`},
+		{"a:b", fstest.MapFS{}, `invalid mount prefix "a:b"`},
+		{"C:/x", fstest.MapFS{}, `invalid mount prefix "C:/x"`},
+	} {
+		var fsys fs.FS
+		if c.fsys != nil {
+			fsys = c.fsys
+		}
+		err := s.MountModules(c.prefix, fsys)
+		require.True(t, err != nil && strings.HasPrefix(err.Error(), c.msg), "%q: %v", c.prefix, err)
+	}
+	for _, ext := range []string{"", ".", "kvn", "x.kvn", ".a.b", ".a/b", `.a\b`, "./", ". ", ".\x00", ".k v", ".k:v", ".é", ".a*"} {
+		require.True(t, s.SetModuleFileExt(ext) != nil, ext)
+	}
+	for _, ext := range []string{".kvn", ".yb", ".rules", ".fin_v2", ".k-1", ".KVN"} {
+		require.NoError(t, s.SetModuleFileExt(ext), ext)
+	}
+}
+
+// TestModuleMountNames pins a source module's name as its identity everywhere: the cache (one module however it is
+// reached), messages, the names of its functions and body in a trace, its enums, the hints that write it.
+func TestModuleMountNames(t *testing.T) {
+	fsys := fstest.MapFS{
+		"rules/geo.kvn": {Data: []byte(`export type status = enum { pending, done }
+export f := func() {
+	return 1 + "a"
+}
+export area := r => r * r
+export n := import("rules/count").next()`)},
+		"rules/count.kvn": {Data: []byte(`export next := func() { return 1 }`)},
+		"lib/x.kvn":       {Data: []byte(`export s := import("rules/geo").status.done`)},
+	}
+	compile := func(src string) (*kavun.Compiled, error) {
+		s := kavun.NewScript([]byte(src), "r")
+		require.NoError(t, s.MountModules("", fsys))
+		return s.Compile()
+	}
+	run := func(src string) (*kavun.Compiled, error) {
+		c, err := compile(src)
+		if err != nil {
+			return nil, err
+		}
+		return c, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	}
+	// one module from the main script and from another module: one enum type
+	c, err := run(`g := import("rules/geo"); r = [import("lib/x").s == g.status.done, import("lib/x").s, g.n]`)
+	require.NoError(t, err)
+	require.Equal(t, "[true, rules/geo.status.done, 1]", c.MustGet("r").String())
+	// a trace names the module's function and file by the module's path
+	_, err = run(`r = import("rules/geo").f()`)
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "%v", err)
+	require.Equal(t, "Runtime Error: invalid_binary_operator: int + string\n\tat rules/geo.kvn:3:11 in rules/geo.f\n\tat (main):1:25 in (main)", err.Error())
+	// messages name the module by its path; a hint that writes it imports it by its path
+	for src, want := range map[string][2]string{
+		`g := import("rules/geo"); r = g.aera`:    {"module 'rules/geo' has no member 'aera'", "did you mean area?"},
+		`status, area := import("rules/geo")`:     {"'status' is an enum of module 'rules/geo': an enum is no value, and destructuring takes values", `write import("rules/geo").status`},
+		`g := import("rules/geo"); g.shape x = 1`: {"module 'rules/geo' exports no type 'shape'", ""},
+	} {
+		_, err := compile(src)
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+		require.Equal(t, want[0], ce.Err.Error(), src)
+		require.Equal(t, want[1], ce.Hint, src)
+	}
+	_, err = run(`area := import("rules/geo").area; r = import("rules/geo").status.done`) // the hint, followed
+	require.NoError(t, err)
+}
+
+// foldFS is a file system that finds a name whatever its case, as macOS's and Windows's usually do, and lists its
+// directories under their true names.
+type foldFS struct{ fstest.MapFS }
+
+// canonical answers the true name of name: a file or directory whose path equals it ignoring case; name itself when
+// none does.
+func (f foldFS) canonical(name string) string {
+	if name == "." {
+		return name
+	}
+	for p := range f.MapFS {
+		for q := p; q != "."; q = path.Dir(q) {
+			if strings.EqualFold(q, name) {
+				return q
+			}
+		}
+	}
+	return name
+}
+
+func (f foldFS) Open(name string) (fs.File, error)     { return f.MapFS.Open(f.canonical(name)) }
+func (f foldFS) Stat(name string) (fs.FileInfo, error) { return f.MapFS.Stat(f.canonical(name)) }
+func (f foldFS) ReadFile(name string) ([]byte, error)  { return f.MapFS.ReadFile(f.canonical(name)) }
+func (f foldFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	return f.MapFS.ReadDir(f.canonical(name))
+}
+
+// TestModuleNameExactMatch pins that a module name matches the directory entries exactly, element by element, on a
+// file system that finds a name whatever its case: one file is one module, reached by one name.
+func TestModuleNameExactMatch(t *testing.T) {
+	fsys := foldFS{fstest.MapFS{
+		"lib/e.kvn":     {Data: []byte(`export type status = enum { a, b }; export v := 1`)},
+		"Rules/Vat.kvn": {Data: []byte(`export v := 2`)},
+		"math.kvn":      {Data: []byte(`export v := 3`)},
+	}}
+	// the fake finds every spelling
+	_, err := fs.Stat(fsys, "LIB/E.kvn")
+	require.NoError(t, err)
+	compile := func(src string, lib ...fs.FS) error {
+		s := kavun.NewScript([]byte(src), "r")
+		require.NoError(t, s.MountModules("", fsys))
+		for _, l := range lib {
+			require.NoError(t, s.MountModules("lib", l))
+		}
+		c, err := s.Compile()
+		if err != nil {
+			return err
+		}
+		return c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	}
+	notFound := func(src, name string, lib ...fs.FS) {
+		t.Helper()
+		err := compile(src, lib...)
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
+		require.Equal(t, "module '"+name+"' not found", ce.Err.Error(), src)
+	}
+	require.NoError(t, compile(`r = import("lib/e").v`))
+	require.NoError(t, compile(`r = import("Rules/Vat").v`))
+	notFound(`r = import("Lib/E").v`, "Lib/E")
+	notFound(`r = import("lib/E").v`, "lib/E")
+	notFound(`r = import("rules/vat").v`, "rules/vat")
+	notFound(`r = import("Math").v`, "Math")
+	// a builtin module's name meets a source file only under its exact name
+	require.True(t, compile(`m := import("math"); r = m.pi`) != nil) // math.kvn: ambiguous
+	fsys2 := foldFS{fstest.MapFS{"Math.kvn": {Data: []byte(`export v := 3`)}}}
+	s := kavun.NewScript([]byte(`r = import("math").pi`), "r")
+	require.NoError(t, s.MountModules("", fsys2))
+	_, err = s.Compile()
+	require.NoError(t, err)
+	// the owning mount and the ambiguity check match exactly too
+	lib := foldFS{fstest.MapFS{"e.kvn": {Data: []byte(`export v := 5`)}, "F.kvn": {Data: []byte(`export v := 6`)}}}
+	err = compile(`r = import("lib/e").v`, lib)
+	require.True(t, err != nil && strings.Contains(err.Error(), "is ambiguous"), "%v", err)
+	notFound(`r = import("lib/E").v`, "lib/E", lib)
+	notFound(`r = import("lib/f").v`, "lib/f", lib)
+	require.NoError(t, compile(`r = import("lib/F").v`, lib))
+	upper := foldFS{fstest.MapFS{"Lib/E.kvn": {Data: []byte(`export v := 1`)}}} // the root's Lib/E is no lib/e
+	s = kavun.NewScript([]byte(`r = import("lib/e").v`), "r")
+	require.NoError(t, s.MountModules("", upper))
+	require.NoError(t, s.MountModules("lib", lib))
+	_, err = s.Compile()
+	require.NoError(t, err)
+}
+
+// TestModuleNameExactMatchOnDisk pins the same on the real file system, when it finds a name whatever its case
+// (macOS, Windows): skipped on a case-sensitive one.
+func TestModuleNameExactMatchOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "lib"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "lib", "e.kvn"), []byte(`export v := 1`), 0o600))
+	if _, err := os.Stat(filepath.Join(dir, "LIB", "E.kvn")); err != nil {
+		t.Skip("the file system is case-sensitive")
+	}
+	r, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer r.Close()
+	compile := func(src string) error {
+		s := kavun.NewScript([]byte(src), "r")
+		require.NoError(t, s.MountModules("", r.FS()))
+		_, err := s.Compile()
+		return err
+	}
+	require.NoError(t, compile(`r = import("lib/e").v`))
+	for _, name := range []string{"Lib/E", "lib/E", "LIB/e"} {
+		err := compile(`r = import("` + name + `").v`)
+		require.True(t, err != nil && strings.Contains(err.Error(), "module '"+name+"' not found"), "%s: %v", name, err)
+	}
+}
+
+// TestModuleMountOnDisk pins a directory mounted through os.OpenRoot: its files are modules, a relative symbolic link
+// that stays inside works, and one leading out of it is refused at the import (os.DirFS would follow it).
+func TestModuleMountOnDisk(t *testing.T) {
 	base := t.TempDir()
-	root := filepath.Join(base, "root")
+	dir := filepath.Join(base, "root")
 	write := func(name, src string) {
 		path := filepath.Join(base, name)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
@@ -1371,84 +1706,56 @@ func TestFileImportContainment(t *testing.T) {
 	}
 	write("secret.kvn", `export v := 99`)
 	write("root/c.kvn", `export v := 2`)
-	write("root/lib/a.kvn", `b := import("sub/b").v; c := import("../c").v; export v := b + c`)
+	write("root/lib/a.kvn", `export v := import("lib/sub/b").v + import("c").v`)
 	write("root/lib/sub/b.kvn", `export v := 1`)
-	write("root/lib/up.kvn", `export v := import("../../secret").v`)
-	write("root/lib/abs.kvn", `export v := import("`+filepath.Join(base, "secret")+`").v`)
-	write("root/lib/sub/deep.kvn", `export v := import("../../c").v`) // root/c: inside
-	write("root/lib/via_link.kvn", `export v := import("../link_out").v`)
-	symlinks := true
-	for _, l := range [][2]string{
-		{"../secret.kvn", "root/link_out.kvn"},
-		{filepath.Join(base, "secret.kvn"), "root/link_abs_out.kvn"},
-		{"c.kvn", "root/link_in.kvn"},
-		{filepath.Join(root, "c.kvn"), "root/link_abs_in.kvn"}, // absolute: os.Root refuses it, inside or not
-		{"..", "root/outdir"},
-		{"lib", "root/libdir"},
-	} {
-		if err := os.Symlink(l[0], filepath.Join(base, l[1])); err != nil {
-			symlinks = false // a platform without symbolic links: the link cases are skipped
-			break
-		}
-	}
-
-	custom := map[string]string{ // a custom module has no location: its file imports are read relative to the root
-		"helpers":     `export v := import("c").v`,
-		"sub/helpers": `export v := import("c").v`,
-		"escape":      `export v := import("../secret").v`,
-	}
-	run := func(src string) (int64, error) {
+	write("root/lib/via_link.kvn", `export v := import("link_out").v`)
+	r, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	defer r.Close()
+	run := func(src string) (any, error) {
 		s := kavun.NewScript([]byte(`r = `+src+`.v`), "r")
-		require.NoError(t, s.EnableFileImport(root))
-		for name, src := range custom {
-			s.AddCustomModule(name, []byte(src))
-		}
+		require.NoError(t, s.MountModules("", r.FS()))
 		c, err := s.Compile()
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
-		r, err := c.Get("r")
-		require.NoError(t, err)
-		return r.Interface().(int64), nil
+		return c.MustGet("r").Interface(), nil
 	}
-	works := func(src string, want int64) {
-		t.Helper()
-		got, err := run(src)
-		require.NoError(t, err, src)
-		require.Equal(t, want, got, src)
+	got, err := run(`import("c")`)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), got)
+	got, err = run(`import("lib/a")`)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), got)
+
+	if err := os.Symlink("../secret.kvn", filepath.Join(dir, "link_out.kvn")); err != nil {
+		t.Skip("no symbolic links on this platform:", err)
 	}
-	refused := func(src, name string) {
-		t.Helper()
+	require.NoError(t, os.Symlink("c.kvn", filepath.Join(dir, "link_in.kvn")))
+	require.NoError(t, os.Symlink("..", filepath.Join(dir, "outdir")))
+	require.NoError(t, os.Symlink(filepath.Join(base, "secret.kvn"), filepath.Join(dir, "link_abs_out.kvn")))
+	require.NoError(t, os.Symlink(filepath.Join(dir, "c.kvn"), filepath.Join(dir, "link_abs_in.kvn")))
+	require.NoError(t, os.Symlink("lib", filepath.Join(dir, "libdir")))
+	got, err = run(`import("link_in")`)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), got)
+	got, err = run(`import("libdir/a")`) // a directory link that stays inside
+	require.NoError(t, err)
+	require.Equal(t, int64(3), got)
+	// an absolute link is refused by os.Root wherever it points, inside the root included
+	for _, src := range []string{`import("link_out")`, `import("outdir/secret")`, `import("lib/via_link")`,
+		`import("link_abs_out")`, `import("link_abs_in")`} {
 		_, err := run(src)
 		var ce *compiler.CompilerError
 		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
-		require.True(t, strings.Contains(ce.Error(), "module '"+name+"' is outside the import directory"), ce.Error())
-		require.Equal(t, "", ce.Hint, src)
+		require.True(t, strings.Contains(ce.Err.Error(), "cannot be read") && strings.Contains(ce.Err.Error(), "escapes"), "%s: %v", src, ce.Err)
 	}
-
-	works(`import("c")`, 2)
-	works(`import("lib/a")`, 3)        // nested: sub/b relative to lib/, ../c back to the root
-	works(`import("lib/sub/deep")`, 2) // ../../c from lib/sub stays inside
-	works(`import("lib/../c")`, 2)
-	works(`import("helpers")`, 2)     // <root>/c, though the working directory is outside the root
-	works(`import("sub/helpers")`, 2) // <root>/c too, not <root>/sub/c
-	refused(`import("escape")`, "../secret")
-	refused(`import("../secret")`, "../secret")
-	refused(`import("lib/../../secret")`, "lib/../../secret")
-	refused(`import("`+filepath.Join(base, "secret")+`")`, filepath.Join(base, "secret"))
-	refused(`import("lib/up")`, "../../secret") // a nested module climbing above the root
-	refused(`import("lib/abs")`, filepath.Join(base, "secret"))
-	if !symlinks {
-		return
-	}
-	works(`import("link_in")`, 2)
-	works(`import("libdir/a")`, 3)
-	refused(`import("link_out")`, "link_out")
-	refused(`import("link_abs_out")`, "link_abs_out")
-	refused(`import("link_abs_in")`, "link_abs_in")
-	refused(`import("outdir/secret")`, "outdir/secret")
-	refused(`import("lib/via_link")`, "../link_out")
+	// os.DirFS follows the same link out: the reason to mount os.OpenRoot(dir).FS()
+	s := kavun.NewScript([]byte(`r = import("link_out").v`), "r")
+	require.NoError(t, s.MountModules("", os.DirFS(dir)))
+	_, err = s.Compile()
+	require.NoError(t, err)
 }
 
 // Verifies that reassigning a builtin in a script does not leak across independently compiled scripts that share the
@@ -1543,7 +1850,7 @@ len := 999
 fn := import("mod")
 out = fn.size("abcd")
 `), "out")
-	scr.AddCustomModule("mod", []byte(`export size := func(s) { return len(s) }`))
+	require.NoError(t, scr.MountModules("", fstest.MapFS{"mod.kvn": {Data: []byte(`export size := func(s) { return len(s) }`)}}))
 
 	c, err := scr.Compile()
 	require.NoError(t, err)
@@ -1719,12 +2026,12 @@ out = c1()
 	require.Equal(t, int64(15), v.Interface())
 }
 
-func TestScriptCustomModule(t *testing.T) {
+func TestScriptMountedModule(t *testing.T) {
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	// script1 imports "mod1"
 	scr := kavun.NewScript([]byte(`out = import("mod1").five`), "out")
-	scr.AddCustomModule("mod1", []byte(`export five := 5`))
+	require.NoError(t, scr.MountModules("", fstest.MapFS{"mod1.kvn": {Data: []byte(`export five := 5`)}}))
 	c, err := scr.Compile()
 	require.NoError(t, err)
 	err = c.Run(machine)
@@ -1735,7 +2042,7 @@ func TestScriptCustomModule(t *testing.T) {
 
 	// executing module function
 	scr = kavun.NewScript([]byte(`m := import("mod1"); out = m.fn()`), "out")
-	scr.AddCustomModule("mod1", []byte(`a := 3; export fn := func() { return a + 5 }`))
+	require.NoError(t, scr.MountModules("", fstest.MapFS{"mod1.kvn": {Data: []byte(`a := 3; export fn := func() { return a + 5 }`)}}))
 	c, err = scr.Compile()
 	require.NoError(t, err)
 	err = c.Run(machine)
@@ -1753,7 +2060,7 @@ func TestScriptCustomModule(t *testing.T) {
 	defer func() { require.NoError(t, core.UnregisterModule(kavun.UserDefinedType)) }()
 
 	scr = kavun.NewScript([]byte(`out = import("mod1").title`), "out")
-	scr.AddCustomModule("mod1", []byte(`text := import("text1"); export title := text.title("foo")`))
+	require.NoError(t, scr.MountModules("", fstest.MapFS{"mod1.kvn": {Data: []byte(`text := import("text1"); export title := text.title("foo")`)}}))
 	c, err = scr.Compile()
 	require.NoError(t, err)
 	err = c.Run(machine)

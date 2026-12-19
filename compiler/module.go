@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -22,8 +21,8 @@ import (
 	"github.com/jokruger/kavun/parser"
 )
 
-// Source modules. A module written in Kavun — a file (EnableFileImport) or a source the embedder adds
-// (AddCustomModule) — is compiled once per program, with its importer: its body is a function whose end builds the
+// Source modules. A module written in Kavun — a file in a mount (MountModules, module_sources.go) — is compiled once
+// per program, with its importer: its body is a function whose end builds the
 // module value (MAKE_MODULE) from the names it exports. `import` always answers a module; the module's exports are
 // its members (`m.foo`, `foo := import("mod").foo`, `foo, bar := import("mod")`, `import("mod").(foo, bar)`).
 //
@@ -38,8 +37,8 @@ import (
 
 // sourceModule is what a compile knows of a source module it compiled: its body and its exports.
 type sourceModule struct {
-	path    string // the cache key: the file path, or the custom module's name
-	name    string // the module's name: the custom module's key, or the file's stem
+	path    string // the cache key: the module's name
+	name    string // the module's name: its path from the mount root, without the extension (`rules/vat`)
 	spec    string // the import's name as first written: what a hint's import writes
 	slot    int    // the module's slot in the program: the VM's cache of the modules a run initialised (ImportModule)
 	body    core.CompiledFunction
@@ -93,39 +92,71 @@ func sourcePath(key string) (string, bool) {
 	return strings.CutPrefix(key, sourceKeyPrefix)
 }
 
-// loadSourceModule answers the source module node imports, compiling it first when this compile has not: a custom
-// module (the embedder's), else a file when file import is enabled; a name neither is refused.
+// loadSourceModule answers the source module node imports, compiling it first when this compile has not: the file
+// of its name in the one mount that holds it (module_sources.go). A name no source module can have, a name in two
+// mounts, a file that cannot be read and a name in no mount are refused at the import.
 func (c *Compiler) loadSourceModule(node *expression.Import) (*sourceModule, error) {
-	if src, ok := c.customModules[node.ModuleName]; ok {
-		return c.compileModule(node, node.ModuleName, node.ModuleName, src, true) // named by the embedder's key
+	name := node.ModuleName
+	if msg, meant := c.sources.checkModuleName(name); msg != "" {
+		h := ""
+		if meant != "" && c.moduleResolves(meant) {
+			h = hint.Fit("write import(" + strconv.Quote(meant) + ")")
+		}
+		return nil, c.errorHint(node, h, "%s", msg)
 	}
-	if !c.allowFileImport {
-		return nil, c.moduleNotFoundError(node, node.ModuleName, fmt.Sprintf("module '%s' not found", node.ModuleName))
-	}
-	moduleName := node.ModuleName
-	modulePath, moduleSrc, err := c.readModuleFile(moduleName)
-	switch {
-	case errors.Is(err, errOutsideImportDir):
-		return nil, c.errorf(node, "module '%s' is outside the import directory", moduleName)
-	case errors.Is(err, errModuleFileRead):
-		return nil, c.errorf(node, "%s", err.Error()) // "module file read error: …"
-	case err != nil:
-		return nil, c.moduleNotFoundError(node, moduleName, "module file path error: "+err.Error())
-	}
-	return c.compileModule(node, modulePath, fileStem(modulePath), moduleSrc, true)
-}
-
-// compileModule compiles the source module at modulePath (named moduleName: its value's name, the root of its
-// exported functions' names and its body's name) once per compile, and answers it.
-func (c *Compiler) compileModule(node ast.Node, modulePath, moduleName string, src []byte, isFile bool) (*sourceModule, error) {
-	if err := c.checkCyclicImports(node, modulePath); err != nil {
+	if err := c.checkCyclicImports(node, name); err != nil {
 		return nil, err
 	}
-	if m, ok := c.loadedModule(modulePath); ok {
+	if m, ok := c.loadedModule(name); ok {
+		return m, nil
+	}
+	f := c.sources.lookup(name)
+	switch {
+	case f.msg != "":
+		return nil, c.errorHint(node, hint.Fit(f.hint), "%s", f.msg)
+	case f.notFound:
+		return nil, c.moduleNotFoundError(node, name, fmt.Sprintf("module '%s' not found", name))
+	}
+	return c.compileModule(node, name, f.file, f.src)
+}
+
+// moduleResolves reports whether an import of name compiles as far as its module goes: a builtin module no mount
+// also holds, or a source module exactly one mount holds.
+func (c *Compiler) moduleResolves(name string) bool {
+	if msg, _ := c.sources.checkModuleName(name); msg != "" {
+		return false
+	}
+	f := c.sources.lookup(name)
+	if _, ok := core.LookupModule(name); ok {
+		return f.notFound
+	}
+	return f.msg == "" && !f.notFound
+}
+
+// builtinCollision refuses an import of a builtin module's name that a covering mount holds too (`math.kvn` at the
+// root): which one is meant is ambiguous, and a builtin module added later must not silently replace a source module
+// (or be shadowed by one). nil when no mount holds the name.
+func (c *Compiler) builtinCollision(node *expression.Import) error {
+	f := c.sources.lookup(node.ModuleName)
+	if f.notFound {
+		return nil
+	}
+	return c.errorHint(node, hint.Fit("rename "+f.file+" and the imports that name it"),
+		"module name '%s' is ambiguous: a builtin module and the source module %s", node.ModuleName, f.file)
+}
+
+// compileModule compiles the source module name, read from file (its name in positions and traces: the module name
+// with the extension), once per compile, and answers it. The name is its value's name, the root of its exported
+// functions' names and its body's name.
+func (c *Compiler) compileModule(node ast.Node, name, file string, src []byte) (*sourceModule, error) {
+	if err := c.checkCyclicImports(node, name); err != nil {
+		return nil, err
+	}
+	if m, ok := c.loadedModule(name); ok {
 		return m, nil
 	}
 
-	modFile := c.moduleFile(modulePath, len(src))
+	modFile := c.moduleFile(name, file, len(src))
 	p := parser.NewParser(modFile, src, nil)
 	f, err := p.ParseFile()
 	if err != nil {
@@ -134,23 +165,23 @@ func (c *Compiler) compileModule(node ast.Node, modulePath, moduleName string, s
 	f, _ = desugarPlaceholders(f).(*ast.File)
 
 	symbolTable := c.moduleSymbolTable()
-	moduleCompiler := c.fork(modFile, modulePath, symbolTable, isFile)
-	moduleCompiler.moduleName = moduleName
+	moduleCompiler := c.fork(modFile, name, symbolTable)
+	moduleCompiler.moduleName = name
 	if err := moduleCompiler.lowerDeclarations(f); err != nil {
 		return nil, err
 	}
-	if err := c.validatePreOptimization(modFile, modulePath, moduleName, f, c.moduleSymbolTable(), isFile); err != nil {
+	if err := c.validatePreOptimization(modFile, name, name, f, c.moduleSymbolTable()); err != nil {
 		return nil, err
 	}
-	file, err := c.Optimize(f)
+	optimized, err := c.Optimize(f)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := moduleCompiler.CompileNode(file); err != nil {
+	if err := moduleCompiler.CompileNode(optimized); err != nil {
 		return nil, err
 	}
-	if err := moduleCompiler.emitModuleValue(file); err != nil {
+	if err := moduleCompiler.emitModuleValue(optimized); err != nil {
 		return nil, err
 	}
 	if err := moduleCompiler.optimizeFunc(node); err != nil {
@@ -159,24 +190,24 @@ func (c *Compiler) compileModule(node ast.Node, modulePath, moduleName string, s
 
 	t := moduleCompiler.Bytecode().MainFunction // a fresh proto, owned here: its Info is the module body's
 	t.NumLocals = symbolTable.MaxSymbols()
-	spec := moduleName
+	spec := name
 	if imp, ok := node.(*expression.Import); ok {
 		spec = imp.ModuleName
 	}
-	m := &sourceModule{path: modulePath, name: moduleName, spec: spec, body: *t, exports: moduleCompiler.exports}
-	c.storeModule(modulePath, m)
+	m := &sourceModule{path: name, name: name, spec: spec, body: *t, exports: moduleCompiler.exports}
+	c.storeModule(name, m)
 	return m, nil
 }
 
-// moduleFile answers the source file of the module at modulePath: one per program, shared by every compile of it
-// (the compile of the AST as written and of the optimized one), so its positions — an enum's identity among them —
-// are the same in each.
-func (c *Compiler) moduleFile(modulePath string, size int) *ast.SourceFile {
-	if f, ok := c.moduleFiles[modulePath]; ok && f.Size == size {
+// moduleFile answers the source file of the module name (file: its name in positions): one per program, shared by
+// every compile of it (the compile of the AST as written and of the optimized one), so its positions — an enum's
+// identity among them — are the same in each.
+func (c *Compiler) moduleFile(name, file string, size int) *ast.SourceFile {
+	if f, ok := c.moduleFiles[name]; ok && f.Size == size {
 		return f
 	}
-	f := c.file.Set().AddFile(modulePath, -1, size)
-	c.moduleFiles[modulePath] = f
+	f := c.file.Set().AddFile(file, -1, size)
+	c.moduleFiles[name] = f
 	return f
 }
 
