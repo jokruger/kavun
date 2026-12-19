@@ -98,7 +98,15 @@ foldable expression, and a read that raises is left to raise at run time.
 | Hook | Reason |
 | --- | --- |
 | `Next`, `Key`, `Value` (on iterator values only) | Advance and read the iterator's cursor. The iterator itself is expected to be held by a single consumer for the duration of the iteration; the optimizer never speculatively evaluates iterator advancement. |
-| `rand.generator` draws (`draw_int`, `draw_float`, `draw_bytes`, `draw_perm`, `draw_norm`, `draw_exp`) and `array.shuffle(g)` | Move the generator's state — the same localized write as an iterator's cursor, registered with `NewMethod` so the optimizer never folds a draw. The `rand` module itself is pure (it reads nothing from the world); only `os.rand_generator()` reads entropy. |
+| `rand.generator` draws (`draw_int`, `draw_float`, `draw_bytes`, `draw_perm`, `draw_norm`, `draw_exp`) and `array.shuffle(g)` | Move the generator's state — the same localized write as an iterator's cursor, registered with `NewMethod` so the optimizer never folds a draw. The `rand` module itself is pure (it reads nothing from the world); only `os.rand_generator()` reads entropy. A frozen generator refuses every draw (`not_mutable`): see below. |
+
+A member or hook that changes a value a script holds — a draw, an `_in_place` twin, an assignment hook — refuses a
+frozen receiver before it changes anything (`not_mutable`; an assignment hook `not_assignable`): **a frozen value
+changes nothing it holds**, for every type, and a type whose members change the value is created mutable. A
+function's receiver and captured variables are not frozen by `freeze` (they are by a module's freeze at the end of
+initialisation). Like the purity contract, a host type keeps this by
+review ([extending_types.md](extending_types.md#a-frozen-value-changes-nothing)); it is what makes a value safe in a
+source module's scope, frozen when the module's initialisation ends ([language.md § Modules](language.md#modules)).
 
 ### 4. Mutate-dependent: takes an explicit `mutate bool`
 

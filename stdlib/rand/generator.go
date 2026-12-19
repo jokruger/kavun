@@ -3,6 +3,7 @@ package rand
 import (
 	crand "crypto/rand"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"math/bits"
 	mrand "math/rand/v2"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 )
 
 // rand.generator is a source of pseudo-random (or, from os.rand_generator(), truly random) numbers, owned by the
@@ -17,7 +19,9 @@ import (
 // generator (array.shuffle, a user function) accepts either. Every draw is derived here from the source's raw uint64
 // stream — not from math/rand's helpers, whose algorithms Go does not promise to keep — so a seed's sequence
 // depends only on PCG-DXSM, a specified algorithm, and is the same on every build. Draws move the generator's
-// state (localized state, like an iterator's cursor); two generators are equal only when they are the same one.
+// state (localized state, like an iterator's cursor), so a generator is created mutable and a frozen one refuses
+// every draw (not_mutable): a frozen value changes nothing it holds (docs/extending_types.md). Two generators are equal only
+// when they are the same one.
 
 const generatorTypeName = "rand.generator"
 
@@ -75,8 +79,9 @@ func NewEntropyValue() core.Value {
 	return newValue(&Generator{src: entropy{}})
 }
 
+// newValue is a new, mutable generator value: its draws change it.
 func newValue(g *Generator) core.Value {
-	return core.Value{Type: value.RandGenerator, Immutable: true, Ptr: unsafe.Pointer(g)}
+	return core.Value{Type: value.RandGenerator, Ptr: unsafe.Pointer(g)}
 }
 
 // GeneratorOf unwraps a rand.generator value.
@@ -100,6 +105,25 @@ func GeneratorOf(v core.Value) *Generator {
 // floats, Box–Muller normals, Fisher–Yates permutations), so a seeded sequence depends only on PCG-DXSM — a specified
 // algorithm — and not on Go's library helpers. A draw moves the generator's state: it is the value's own, never shared
 // with another script.
+//
+// A draw changes the generator, so a frozen generator refuses every draw with `not_mutable` — its own `draw_*`
+// members, and every function that draws from it (`array.shuffle(g)`, [`uuid.v4(g)`](kavun:module/uuid/v4), …). That
+// holds for a generator kept in a source module's scope too, which is frozen when the module's initialisation ends
+// ([Modules](kavun:doc/language#modules)): such a generator can draw while the module initialises, not afterwards. A
+// module function that needs draws takes a generator as an argument, or creates one per call.
+//
+// `freeze` answers a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state
+// (it cannot draw, and the receiver draws on unaffected); an entropy generator's frozen value shares the receiver's
+// source, which holds no sequence to protect. A seeded generator's [`copy`](#copy) is a mutable clone, so
+// `copy(f)` draws on from a frozen `f`'s state; an entropy generator's copy is the generator itself, mutable.
+//
+// ```go
+// g := import("rand").generator(1)
+// f := freeze(g)
+// f.draw_int(100)             // Error: not_mutable — a draw changes the generator
+// g.draw_int(100)             // => 59 — g is unaffected
+// copy(f).draw_int(100)       // => 59 — a copy at f's state, mutable
+// ```
 //
 // ```go
 // g := import("rand").generator(1)
@@ -137,6 +161,7 @@ var TypeGenerator = core.ValueTypeDescr{
 	Format: core.RenderFormat,                       // PURE by contract
 	IsTrue: core.Const2Hook[bool, error](true, nil), // PURE by contract
 	Equal:  core.SamePtrEqual,                       // PURE by contract
+	Copy:   generatorTypeCopy,                       // PURE by contract
 
 	Methods: generatorMethods,
 }
@@ -147,6 +172,23 @@ func generatorTypeString(v core.Value) string {
 		return "<" + generatorTypeName + ":entropy>"
 	}
 	return "<" + generatorTypeName + ":seeded>"
+}
+
+// generatorTypeCopy is copy(g) and g.copy(), and the copy freeze(g) freezes: a seeded generator's independent,
+// mutable clone at the same state, its uuid state with it; an entropy generator answers itself with a mutable
+// header — it holds no sequence a copy could detach (deep plays no role: a generator holds no values).
+func generatorTypeCopy(v core.Value, _ bool) (core.Value, error) {
+	g := GeneratorOf(v)
+	if g.pcg == nil {
+		v.Immutable = false
+		return v, nil
+	}
+	state, _ := g.pcg.MarshalBinary()
+	pcg := &mrand.PCG{}
+	if err := pcg.UnmarshalBinary(state); err != nil {
+		return core.Undefined, errs.NewInternalError(fmt.Sprintf("(%s.copy) %v", generatorTypeName, err))
+	}
+	return newValue(&Generator{src: pcg, pcg: pcg, UUID: g.UUID}), nil
 }
 
 // --- the derivations, the same for both sources

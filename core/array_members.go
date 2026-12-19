@@ -1287,7 +1287,8 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // member cannot read the world on its own.
 //
 // The same seeded generator gives the same order on every run; `os.rand_generator()` gives an unpredictable one.
-// Fisher–Yates over `g.draw_int(i + 1)`, so the generator's state moves:
+// Fisher–Yates over `g.draw_int(i + 1)`, so the generator's state moves — and a frozen generator, which changes
+// nothing, raises `not_mutable` whatever the array's length:
 //
 // ```go
 // g := import("rand").generator(7)
@@ -1295,6 +1296,7 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // a := [1, 2, 3]
 // a.shuffle_in_place(import("rand").generator(3))   // a is [2, 3, 1]
 // [1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument g expects type rand.generator, got int
+// [1, 2].shuffle(freeze(g))         // Error: not_mutable: (shuffle) argument g is a frozen rand.generator: the call changes it
 // ```
 //
 //kavun:member shuffle impure func(rand.generator g) array
@@ -2528,10 +2530,13 @@ func arrayShuffleInPlace(vm VM, v Value, id member.ID, args []Value) (Value, err
 // shuffleWith permutes elems in place with the generator g: Fisher–Yates over its draws, g.draw_int(i + 1). The
 // generator is required — a member cannot read the world on its own — and it is reached through its own draw_int
 // member, so core never names the rand module. One argument slot serves every draw: draw_int neither retains nor
-// changes its arguments.
+// changes its arguments. A frozen g raises not_mutable before any draw, whatever the length: the call draws from it.
 func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 	if g.Type != value.RandGenerator {
 		return paramTypeError(id.String(), "g", "rand.generator", g)
+	}
+	if g.Immutable {
+		return FrozenArgError(id.String(), "g", g)
 	}
 	arg := make([]Value, 1)
 	for i := len(elems) - 1; i > 0; i-- {

@@ -18,6 +18,25 @@ floats, Box–Muller normals, Fisher–Yates permutations), so a seeded sequence
 algorithm — and not on Go's library helpers. A draw moves the generator's state: it is the value's own, never shared
 with another script.
 
+A draw changes the generator, so a frozen generator refuses every draw with `not_mutable` — its own `draw_*`
+members, and every function that draws from it (`array.shuffle(g)`, [`uuid.v4(g)`](../modules/uuid.md#v4), …). That
+holds for a generator kept in a source module's scope too, which is frozen when the module's initialisation ends
+([Modules](../../language.md#modules)): such a generator can draw while the module initialises, not afterwards. A
+module function that needs draws takes a generator as an argument, or creates one per call.
+
+`freeze` answers a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state
+(it cannot draw, and the receiver draws on unaffected); an entropy generator's frozen value shares the receiver's
+source, which holds no sequence to protect. A seeded generator's [`copy`](#copy) is a mutable clone, so
+`copy(f)` draws on from a frozen `f`'s state; an entropy generator's copy is the generator itself, mutable.
+
+```go
+g := import("rand").generator(1)
+f := freeze(g)
+f.draw_int(100)             // Error: not_mutable — a draw changes the generator
+g.draw_int(100)             // => 59 — g is unaffected
+copy(f).draw_int(100)       // => 59 — a copy at f's state, mutable
+```
+
 ```go
 g := import("rand").generator(1)
 g.draw_int(100)             // => 59 — then 8, then 71: seed 1 always starts this way
@@ -73,10 +92,10 @@ import("rand").generator(1).array().len()   // => 1
 <a id="copy"></a>
 ### `copy() rand.generator`
 
-Answer an independent clone at the same state for a seeded generator; an entropy generator answers itself.
+Answer an independent, mutable clone at the same state for a seeded generator; an entropy generator answers itself, mutable.
 
 The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](../modules/uuid.md)
-identifiers: the module's ordering state is copied with the source.
+identifiers: the module's ordering state is copied with the source. The clone of a frozen generator draws.
 
 <a id="draw_bytes"></a>
 ### `draw_bytes(int n) bytes`
@@ -98,6 +117,8 @@ Draw a float in [0, 1), [0, hi) or [lo, hi); bounds must be finite and non-empty
 
 Draw an int in [0, 2^63), [0, hi) or [lo, hi); an empty range raises `invalid_value`.
 
+Every draw changes the generator, so on a frozen generator each `draw_*` member raises `not_mutable`.
+
 <a id="draw_norm"></a>
 ### `draw_norm() float`
 
@@ -116,7 +137,17 @@ Render the generator by its source: `<rand.generator:seeded>` or `<rand.generato
 <a id="freeze"></a>
 ### `freeze() rand.generator`
 
-Answer the generator itself.
+Answer a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state, an entropy generator frozen over the same source.
+
+A frozen generator refuses every draw with `not_mutable`; the receiver draws on unaffected.
+
+```go
+g := import("rand").generator(1)
+f := g.freeze()
+is_immutable(f)         // => true
+f.draw_int(100)         // Error: not_mutable
+g.draw_int(100)         // => 59
+```
 
 <a id="is_true"></a>
 ### `is_true() bool`

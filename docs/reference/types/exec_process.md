@@ -19,6 +19,22 @@ st := p.wait()             // {pid: …, exited: true, success: true, status: "e
 st.success                 // => true
 ```
 
+## Frozen processes
+
+A frozen handle answers reads only: `pid` works on a frozen process, and every other member — `wait`, `release`,
+`kill`, `signal` — raises `not_mutable`; so does a frozen command's process, which it answers frozen. A handle cannot
+be duplicated, so `freeze` answers the same handle frozen: nothing changes it through the frozen value, while the
+receiver can still wait for it (and `copy` answers the process itself, frozen or not).
+
+```go
+exec := import("exec")
+p := exec.start_process("/bin/sleep", ["sleep", "0"], "", [])
+z := freeze(p)
+z.wait()                   // Error: not_mutable
+z.pid() == p.pid()         // => true
+p.wait().success           // => true
+```
+
 ## Operators
 
 | operator | reading |
@@ -57,7 +73,7 @@ c.wait()
 <a id="copy"></a>
 ### `copy() exec.process`
 
-Answer the process itself.
+Answer the process itself: a handle cannot be duplicated (a frozen process's copy is that frozen process).
 
 <a id="format"></a>
 ### `format([string spec]) string`
@@ -67,7 +83,7 @@ Render the process per the [format mini-language](../../format_mini_language.md)
 <a id="freeze"></a>
 ### `freeze() exec.process`
 
-Answer the process itself; see [`copy`](#copy).
+Answer the same process, frozen: it answers reads only, every other member raises `not_mutable` (see [Frozen processes](#frozen-processes)); the receiver is unaffected.
 
 <a id="is_true"></a>
 ### `is_true() bool`

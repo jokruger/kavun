@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
-	mrand "math/rand/v2"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
@@ -35,11 +34,22 @@ func generatorFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 	return core.FormatWithSpec(v, id, args)
 }
 
-// Answer the generator itself.
+// Answer a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state, an
+// entropy generator frozen over the same source.
+//
+// A frozen generator refuses every draw with `not_mutable`; the receiver draws on unaffected.
+//
+// ```go
+// g := import("rand").generator(1)
+// f := g.freeze()
+// is_immutable(f)         // => true
+// f.draw_int(100)         // Error: not_mutable
+// g.draw_int(100)         // => 59
+// ```
 //
 //kavun:member freeze pure func() rand.generator
 func generatorFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v, nil
+	return v.Freeze()
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -63,23 +73,21 @@ func generatorContext(id member.ID) string {
 	return "rand.generator." + id.String()
 }
 
-// Answer an independent clone at the same state for a seeded generator; an entropy generator answers itself.
+// Answer an independent, mutable clone at the same state for a seeded generator; an entropy generator answers itself,
+// mutable.
 //
 // The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](kavun:module/uuid)
-// identifiers: the module's ordering state is copied with the source.
+// identifiers: the module's ordering state is copied with the source. The clone of a frozen generator draws.
 //
 //kavun:member copy pure func() rand.generator
-func generatorCopy(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	g := GeneratorOf(v)
-	if g.pcg == nil {
-		return v, nil
-	}
-	state, _ := g.pcg.MarshalBinary()
-	pcg := &mrand.PCG{}
-	if err := pcg.UnmarshalBinary(state); err != nil {
-		return core.Undefined, errs.NewInternalError(fmt.Sprintf("(%s) %v", generatorContext(id), err))
-	}
-	return newValue(&Generator{src: pcg, pcg: pcg, UUID: g.UUID}), nil
+func generatorCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
+	return generatorTypeCopy(v, true)
+}
+
+// frozenError is the not_mutable refusal of the draw id on a frozen generator, checked before anything is read: a
+// draw changes the generator, and a frozen value changes nothing it holds.
+func frozenError(id member.ID, v core.Value) error {
+	return errs.NewNotMutableError(generatorContext(id), v.TypeName())
 }
 
 // intArg reads an int bound of a draw: an int parameter (core.IntArg).
@@ -89,8 +97,13 @@ func intArg(id member.ID, pos string, a core.Value) (int64, error) {
 
 // Draw an int in [0, 2^63), [0, hi) or [lo, hi); an empty range raises `invalid_value`.
 //
+// Every draw changes the generator, so on a frozen generator each `draw_*` member raises `not_mutable`.
+//
 //kavun:member draw_int impure func() | func(int hi) | func(int lo, int hi) int
 func generatorDrawInt(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	g := GeneratorOf(v)
 	switch len(args) {
 	case 0:
@@ -131,6 +144,9 @@ func floatArg(id member.ID, pos string, a core.Value) (float64, error) {
 //
 //kavun:member draw_float impure func() | func(float hi) | func(float lo, float hi) float
 func generatorDrawFloat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	g := GeneratorOf(v)
 	lo, hi := 0.0, 1.0
 	var err error
@@ -158,6 +174,9 @@ func generatorDrawFloat(_ core.VM, v core.Value, id member.ID, args []core.Value
 //
 //kavun:member draw_bytes impure func(int n) bytes
 func generatorDrawBytes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	n, err := intArg(id, "n", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -179,6 +198,9 @@ func generatorDrawBytes(_ core.VM, v core.Value, id member.ID, args []core.Value
 //
 //kavun:member draw_exp impure func() float
 func generatorDrawExp(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	return core.FloatValue(GeneratorOf(v).expFloat64()), nil
 }
 
@@ -186,6 +208,9 @@ func generatorDrawExp(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 //
 //kavun:member draw_norm impure func() float
 func generatorDrawNorm(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	return core.FloatValue(GeneratorOf(v).normFloat64()), nil
 }
 
@@ -193,6 +218,9 @@ func generatorDrawNorm(_ core.VM, v core.Value, id member.ID, args []core.Value)
 //
 //kavun:member draw_perm impure func(int n) array
 func generatorDrawPerm(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	n, err := intArg(id, "n", args[0])
 	if err != nil {
 		return core.Undefined, err

@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T210**
+Next free ID: **T211**
 
 ## 1. Diagnostics and hints
 
@@ -382,6 +382,11 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
 - **T170** · Abort during a long `sort_with` with a native comparator — the comparator is not polled for abort
   (a script comparator is, at its calls), so a long sort with a builtin or host comparator ignores `VM.Abort` /
   the deadline until it ends.
+- **T210** · `freeze` of a function freezes nothing it reaches — `freeze(xs.push_in_place)(2)` changes `xs`,
+  `freeze(g.draw_int)` draws from the live `g`, a frozen closure's captured variables stay writable
+  (`Value.Freeze` / `MarkImmutableDeep` stop at a function; only a module's freeze at the end of initialisation,
+  `freezeReachable`, reaches receivers and captures). Open: an independent frozen copy (receiver copied, captures
+  copied into frozen `FreeVar`s), or keep it documented as is.
 
 ## 14. Performance
 

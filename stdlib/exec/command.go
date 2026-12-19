@@ -11,13 +11,15 @@ import (
 
 // exec.command is a prepared external command. It is owned by the exec module — answered by exec.exec(name,
 // args...) — and registered by it (core.ModuleBuilder.Type). It is configured (set_dir, set_env, …) and
-// then run once; two values are equal only when they are the same command.
+// then run once; two values are equal only when they are the same command. A command is created mutable, and a
+// frozen one answers reads only — process(), itself frozen; every other member raises not_mutable: a frozen value
+// changes nothing it holds (docs/extending_types.md).
 
 const commandTypeName = "exec.command"
 
-// NewCommandValue wraps a prepared command.
+// NewCommandValue wraps a prepared command, as a mutable value: configuring and running change it.
 func NewCommandValue(c *exec.Cmd) core.Value {
-	return core.Value{Type: value.ExecCommand, Immutable: true, Ptr: unsafe.Pointer(c)}
+	return core.Value{Type: value.ExecCommand, Ptr: unsafe.Pointer(c)}
 }
 
 // CommandOf unwraps an exec.command value.
@@ -44,6 +46,22 @@ func CommandOf(v core.Value) *exec.Cmd {
 // c := exec.exec("sh", "-c", "exit 3")
 // c.start()
 // c.process().wait().success            // => false
+// ```
+//
+// ## Frozen commands
+//
+// A frozen handle answers reads only: `process()` works on a frozen command and answers the process frozen, and
+// every other member — `set_path`, `set_dir`, `set_env`, `run`, `start`, `wait`, `output`, `combined_output` — raises
+// `not_mutable`. A command cannot be duplicated, so `freeze` answers the same command frozen: nothing changes it
+// through the frozen value, while the receiver can still configure and run it (and `copy` answers the command itself,
+// frozen or not).
+//
+// ```go
+// exec := import("exec")
+// c := exec.exec("echo", "hi")
+// z := freeze(c)
+// z.run()                       // Error: not_mutable
+// string(c.output())            // => "hi\n"
 // ```
 //
 // ## Operators

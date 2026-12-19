@@ -16281,6 +16281,25 @@ export count, table`}, `[2, [5, 2], 3, 1]`)
 		raises(t, `import("m").g()()`, `mk := func() { n := 0; return func() { return func() { n += 1; return n } } }; export g := mk()`, frozenVar)
 		// a closure a module function makes when the importer calls it is the importer's, and counts
 		works(t, `m := import("m"); c := m.mk(); out = [c(), c(), m.mk()()]`, map[string]string{"m": ctr}, `[1, 2, 1]`)
+		// a value whose members change it is frozen with the rest: a generator kept in the module's scope refuses its
+		// next draw (a draw changes it), however it is reached; one used while the module initialises draws, and so
+		// does one a module function creates per call
+		const frozenGen = "not_mutable: (rand.generator.draw_int) type rand.generator is immutable"
+		gen := `g := import("rand").generator(1); export next := func() { return g.draw_int(100) }`
+		raises(t, `import("m").next()`, gen, frozenGen)
+		raises(t, `import("m").next()`, `gs := [import("rand").generator(1)]; export next := func() { return gs[0].draw_int(100) }`, frozenGen)
+		raises(t, `import("m").g.draw_int(100)`, `export g := import("rand").generator(1)`, frozenGen)
+		raises(t, `import("m").draw(100)`, `export draw := import("rand").generator(1).draw_int`, frozenGen)
+		raises(t, `[1, 2].shuffle(import("m").g)`, `export g := import("rand").generator(1)`, "not_mutable: (shuffle) argument g is a frozen rand.generator: the call changes it")
+		raises(t, `import("uuid").v4(import("m").g)`, `export g := import("rand").generator(1)`, "not_mutable: (uuid.v4) argument g is a frozen rand.generator: the call changes it")
+		works(t, `m := import("m"); out = [m.table, m.first]`, map[string]string{"m": `
+g := import("rand").generator(7)
+export table := [1, 2, 3, 4, 5].shuffle(g)
+export first := 0
+if true { h := import("rand").generator(1); first = h.draw_int(100) }`}, `[[3, 5, 4, 1, 2], 59]`)
+		works(t, `m := import("m"); out = [m.roll(1), m.roll(1), m.g.copy().draw_int(100)]`, map[string]string{"m": `
+export roll := func(seed) { return import("rand").generator(seed).draw_int(100) }
+export g := import("rand").generator(1)`}, `[59, 59, 59]`)
 	})
 
 	t.Run("no_world_effects_at_initialisation", func(t *testing.T) {

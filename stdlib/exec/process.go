@@ -11,12 +11,14 @@ import (
 
 // exec.process is a running (or finished) process. It is owned by the exec module — answered by
 // exec.start_process, exec.get_process and command.process() — and registered by it (core.ModuleBuilder.Type). Two values are equal when they name the same process (pid).
+// A process is created mutable, and a frozen one answers reads only — pid; every other member raises not_mutable: a
+// frozen value changes nothing it holds (docs/extending_types.md).
 
 const processTypeName = "exec.process"
 
-// NewProcessValue wraps a process.
+// NewProcessValue wraps a process, as a mutable value: a frozen one answers reads only.
 func NewProcessValue(p *os.Process) core.Value {
-	return core.Value{Type: value.ExecProcess, Immutable: true, Ptr: unsafe.Pointer(p)}
+	return core.Value{Type: value.ExecProcess, Ptr: unsafe.Pointer(p)}
 }
 
 // ProcessOf unwraps an exec.process value.
@@ -40,6 +42,22 @@ func ProcessOf(v core.Value) *os.Process {
 // p.pid() > 0                // => true
 // st := p.wait()             // {pid: …, exited: true, success: true, status: "exit status 0"}
 // st.success                 // => true
+// ```
+//
+// ## Frozen processes
+//
+// A frozen handle answers reads only: `pid` works on a frozen process, and every other member — `wait`, `release`,
+// `kill`, `signal` — raises `not_mutable`; so does a frozen command's process, which it answers frozen. A handle cannot
+// be duplicated, so `freeze` answers the same handle frozen: nothing changes it through the frozen value, while the
+// receiver can still wait for it (and `copy` answers the process itself, frozen or not).
+//
+// ```go
+// exec := import("exec")
+// p := exec.start_process("/bin/sleep", ["sleep", "0"], "", [])
+// z := freeze(p)
+// z.wait()                   // Error: not_mutable
+// z.pid() == p.pid()         // => true
+// p.wait().success           // => true
 // ```
 //
 // ## Operators

@@ -158,6 +158,9 @@ s.is_utf8(); s.is_ascii()   // string/runes/rune/bytes: well-formed UTF-8 (no oc
 freeze(x)         // deep copy, then deep-immutable -- the source is untouched
 freeze_shallow(x) // x's header marked immutable (array/dict/record); shares the body, so `x = freeze_shallow(x)`
                   // to make it stick. Mutating a frozen value raises not_mutable / not_assignable.
+                  // A frozen value changes nothing it holds, whatever its type: freeze(g).draw_int(6) raises
+                  // not_mutable (a rand.generator); a frozen fs.file / exec.command / exec.process is the same
+                  // handle, frozen, and answers reads only. A frozen function's receiver and captures stay live.
 ```
 
 ## Truthiness & equality
@@ -554,7 +557,8 @@ effect in the main script, so a module file also runs on its own.
 
 A module initialises once per run, at its first import (every later import is the same module; a top-level raise
 leaves it uninitialised, and the next import runs it again), and holds nothing that changes: when its top-level code
-ends, everything its scope reaches is frozen, the variables its closures captured included. In a module, `count += 1`
+ends, everything its scope reaches is frozen, the variables its closures captured included (a `rand.generator` kept
+there draws while the module initialises, then raises `not_mutable`). In a module, `count += 1`
 inside a function (`count` declared outside every function) and a world call at the top level (`io.print("x")`, or
 `p := io.print; p("x")`) are compile errors; any other world call while it initialises raises `module_not_allowed`. Import cycles are compile
 errors (hint: move the shared names into a third module). None of this applies to the main script.

@@ -164,6 +164,41 @@ is_immutable([1].freeze().copy())   // false
 `is_immutable(x)` is a free predicate with universal domain; it reads the header, so it answers `true` for
 every immutable value (`is_immutable("abc")`, `is_immutable(5)`, `is_immutable(1..3)` are all `true`).
 
+## A frozen value changes nothing
+
+The rule is not the containers' alone: **a frozen value changes nothing it holds, for every type**. A type whose
+members change the value itself is created mutable, and on a frozen value each such member raises `not_mutable`
+before it changes anything — so does a function that would change such a value given as an argument. The
+module-owned types:
+
+| type | refused on a frozen value (`not_mutable`) | work on a frozen value | `freeze()` answers |
+| --- | --- | --- | --- |
+| `rand.generator` | every `draw_*`; `array.shuffle(g)` / `shuffle_in_place(g)`, `uuid.v1` / `v4` / `v6` / `v7(g, …)` given it | `copy`, `format`, `array`, … | a seeded generator: a frozen copy at the same state; an entropy one: the same source, frozen |
+| `fs.file` | every other member: `read`, `write`, `write_string`, `seek`, `read_dir_names`, `close`, `sync`, `chmod`, `chown`, `chdir` | `name`, `stat` | the same handle, frozen |
+| `exec.command` | every other member: `set_path`, `set_dir`, `set_env`, `run`, `start`, `wait`, `output`, `combined_output` | `process` (answers the process frozen) | the same command, frozen |
+| `exec.process` | every other member: `wait`, `release`, `kill`, `signal` | `pid` | the same handle, frozen |
+
+**A frozen handle answers reads only.** A generator's state can be copied, so its `freeze()` is independent like a
+container's, and `copy()` thaws it. A file, a command and a process are handles on the world, which cannot be
+duplicated: `freeze()` answers the same handle with a frozen header — nothing changes the handle through it, while
+the receiver still can, as with `freeze_shallow()` — and `copy()` answers the handle itself, frozen or not.
+
+`freeze` freezes values, not what a function reaches: a frozen function's receiver and captured variables are not
+frozen (`freeze(xs.push_in_place)(2)` still pushes onto `xs`, `freeze(g.draw_int)` draws from the live `g`). A
+module's freeze at the end of its initialisation does reach them (below).
+
+```go
+g := import("rand").generator(1)
+f := freeze(g)
+f.draw_int(100)          // raises, kind "not_mutable": a draw changes the generator
+g.draw_int(100)          // 59 — the receiver draws on, unaffected
+copy(f).draw_int(100)    // 59 — a copy at f's state, mutable
+```
+
+This is what makes a value safe in a source module's scope, which is frozen when the module's initialisation ends
+([language.md § Modules](language.md#modules)): a generator kept there draws while the module initialises and
+refuses every draw afterwards. A host type follows the same contract ([extending_types.md](extending_types.md#a-frozen-value-changes-nothing)).
+
 ## Views
 
 `slice_view(i, j)` and `chunk_view(n)` are the storage-sharing twins of `slice`/`chunk`: the result is a

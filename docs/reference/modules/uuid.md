@@ -35,7 +35,8 @@ Identifiers that leave the script come from [`os.rand_generator()`](os.md#rand_g
 
 **Failures.** An argument of the wrong type (a `g` that is not a `rand.generator`, say) raises
 `invalid_argument_type`; a `t` before the version's epoch (1970-01-01 for v7, 1582-10-15 for v1 and v6) or past its
-timestamp field raises `invalid_value`.
+timestamp field raises `invalid_value`. Every generating function draws from `g`, which changes it, so a frozen
+generator raises `not_mutable`.
 
 ## Functions
 

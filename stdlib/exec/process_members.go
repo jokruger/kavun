@@ -32,18 +32,19 @@ func processFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 	return core.FormatWithSpec(v, id, args)
 }
 
-// Answer the process itself.
+// Answer the process itself: a handle cannot be duplicated (a frozen process's copy is that frozen process).
 //
 //kavun:member copy pure func() exec.process
 func processCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
-// Answer the process itself; see [`copy`](#copy).
+// Answer the same process, frozen: it answers reads only, every other member raises `not_mutable` (see
+// [Frozen processes](#frozen-processes)); the receiver is unaffected.
 //
 //kavun:member freeze pure func() exec.process
 func processFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v, nil
+	return v.Freeze()
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -81,6 +82,9 @@ func processPid(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.
 //
 //kavun:member kill impure func() undefined
 func processKill(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(processContext(id), v)
+	}
 	if err := ProcessOf(v).Kill(); err != nil {
 		return core.Undefined, errs.NewIOError(processContext(id), err)
 	}
@@ -91,6 +95,9 @@ func processKill(_ core.VM, v core.Value, id member.ID, args []core.Value) (core
 //
 //kavun:member signal impure func(int sig) undefined
 func processSignal(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(processContext(id), v)
+	}
 	sig, err := core.IntArg(processContext(id), "sig", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -109,6 +116,9 @@ func processSignal(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 //
 //kavun:member wait impure func() record
 func processWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(processContext(id), v)
+	}
 	p := ProcessOf(v)
 	var state *os.ProcessState
 	err := waitOrKill(vm, p, func() (err error) {
@@ -128,6 +138,9 @@ func processWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (cor
 //
 //kavun:member release impure func() undefined
 func processRelease(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(processContext(id), v)
+	}
 	if err := ProcessOf(v).Release(); err != nil {
 		return core.Undefined, errs.NewIOError(processContext(id), err)
 	}

@@ -1074,6 +1074,30 @@ f.close(); g.close()
 		require.Equal(t, tc.msg, re.Message, tc.buf)
 		require.Equal(t, "", re.Hint(), tc.buf)
 	}
+
+	// a file is created mutable; a frozen handle answers reads only (name, stat), every other member refuses — before
+	// reading its arguments — and freeze answers the same handle frozen (the receiver reads and writes on)
+	q := func(src string) string { return strings.ReplaceAll(src, "NAME", fmt.Sprintf("%q", name)) }
+	expect(t, q(`fs := import("fs"); f := fs.open_file(NAME, fs.o_rdwr, 420); z := freeze(f); y := f.freeze()
+out = [is_immutable(f), is_immutable(z), is_immutable(y), z == f, y == f, copy(z) == f, is_immutable(copy(z)), z.name() == NAME, y.name() == NAME, z.stat().size, y.stat().directory, f.write_string("ab")]
+f.close()`), []any{false, true, true, true, true, true, true, true, true, 5, false, 2})
+	for _, tc := range []struct{ call, msg string }{
+		{`read(bytes(b"\x00", 2))`, "(fs.file.read) type fs.file is immutable"},
+		{`read(5)`, "(fs.file.read) type fs.file is immutable"},
+		{`write(b"x")`, "(fs.file.write) type fs.file is immutable"},
+		{`write_string("x")`, "(fs.file.write_string) type fs.file is immutable"},
+		{`seek(0, 0)`, "(fs.file.seek) type fs.file is immutable"},
+		{`close()`, "(fs.file.close) type fs.file is immutable"},
+		{`sync()`, "(fs.file.sync) type fs.file is immutable"},
+		{`chmod(420)`, "(fs.file.chmod) type fs.file is immutable"},
+		{`chmod("x")`, "(fs.file.chmod) type fs.file is immutable"},
+		{`chown(-1, -1)`, "(fs.file.chown) type fs.file is immutable"},
+		{`chdir()`, "(fs.file.chdir) type fs.file is immutable"},
+	} {
+		expectNotMutable(t, q(`f := import("fs").open(NAME); defer f.close(); freeze(f).`+tc.call), tc.msg)
+	}
+	expectNotMutable(t, strings.ReplaceAll(`d := import("fs").open(DIR); defer d.close(); d.freeze().read_dir_names(0)`, "DIR", fmt.Sprintf("%q", dir)),
+		"(fs.file.read_dir_names) type fs.file is immutable")
 }
 
 // exec.command and exec.process are typed handles; process.wait() answers a frozen record of facts.
@@ -1095,6 +1119,52 @@ out = [before, type_name(p), p == c.process(), st.exited, st.success, st.status,
 	err = c.Run(newGrantedVM())
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "(exec.command.process) the command has not been started"), err.Error())
+
+	// a command and a process are created mutable; a frozen handle answers reads only (a command's process(), frozen
+	// itself; a process's pid), every other member refuses (before reading the arguments); freeze answers the same
+	// handle frozen
+	expect(t, `exec := import("exec"); c := exec.exec("sh", "-c", "exit 0"); z := freeze(c)
+c.start(); p := c.process(); zp := p.freeze()
+out = [is_immutable(c), is_immutable(z), z == c, copy(z) == c, is_immutable(copy(z)), is_immutable(p), is_immutable(zp), zp.pid() == p.pid(), z.process() == p, p.wait().success]`,
+		[]any{false, true, true, true, true, false, true, true, true, true})
+	for _, tc := range []struct{ call, msg string }{
+		{`set_path("/bin/echo")`, "(exec.command.set_path) type exec.command is immutable"},
+		{`set_dir(5)`, "(exec.command.set_dir) type exec.command is immutable"},
+		{`set_env(["K=V"])`, "(exec.command.set_env) type exec.command is immutable"},
+		{`run()`, "(exec.command.run) type exec.command is immutable"},
+		{`start()`, "(exec.command.start) type exec.command is immutable"},
+		{`wait()`, "(exec.command.wait) type exec.command is immutable"},
+		{`output()`, "(exec.command.output) type exec.command is immutable"},
+		{`combined_output()`, "(exec.command.combined_output) type exec.command is immutable"},
+	} {
+		expectNotMutable(t, `freeze(import("exec").exec("echo")).`+tc.call, tc.msg)
+	}
+	for _, tc := range []struct{ call, msg string }{
+		{`wait()`, "(exec.process.wait) type exec.process is immutable"},
+		{`release()`, "(exec.process.release) type exec.process is immutable"},
+		{`kill()`, "(exec.process.kill) type exec.process is immutable"},
+		{`signal(0)`, "(exec.process.signal) type exec.process is immutable"},
+		{`signal("x")`, "(exec.process.signal) type exec.process is immutable"},
+	} {
+		expectNotMutable(t, `c := import("exec").exec("sh", "-c", "exit 0"); c.start(); defer c.wait(); freeze(c.process()).`+tc.call, tc.msg)
+		// a frozen command answers its process frozen: it cannot be waited for through it
+		expectNotMutable(t, `c := import("exec").exec("sh", "-c", "exit 0"); c.start(); defer c.wait(); freeze(c).process().`+tc.call, tc.msg)
+	}
+	expect(t, `c := import("exec").exec("sh", "-c", "exit 0"); c.start(); pz := freeze(c).process()
+out = [is_immutable(pz), is_immutable(c.process()), pz.pid() == c.process().pid(), c.process().wait().success]`, []any{true, false, true, true})
+}
+
+// expectNotMutable runs src (granted) and requires the not_mutable refusal msg, with no hint.
+func expectNotMutable(t *testing.T, src, msg string) {
+	t.Helper()
+	c, err := compileGranted(src)
+	require.NoError(t, err, src)
+	err = c.Run(newGrantedVM())
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re), "%s: got %T: %v", src, err, err)
+	require.Equal(t, "not_mutable", re.Kind, src)
+	require.Equal(t, msg, re.Message, src)
+	require.Equal(t, "", re.Hint(), src)
 }
 
 // exec_look_path: a PATH search that finds nothing is a miss — not_found, the typed default answering it; the hint
@@ -1184,7 +1254,45 @@ out = [g.draw_int(100), g.draw_int(100), g.draw_int(100), g.draw_perm(6), g.draw
 		[]any{59, 8, 71, []any{1, 4, 2, 5, 3, 0}, 0.306040530804189, 1212783255158419406, []byte{179, 144, 67, 229}})
 	expect(t, `r := import("rand"); g := r.generator(42); g.draw_int(); c := g.copy()
 out = [c.draw_int() == g.draw_int(), c.draw_int(1000) == g.draw_int(1000), c == g, g == g, type_name(c), format(c), g.freeze() == g]`,
-		[]any{true, true, false, true, "rand.generator", "<rand.generator:seeded>", true})
+		[]any{true, true, false, true, "rand.generator", "<rand.generator:seeded>", false})
+	// a draw changes a generator: it is created mutable, a frozen one refuses every draw — its own and every function
+	// drawing from it — and freeze answers an independent frozen generator (a seeded one's copy at the same state, an
+	// entropy one over the same source); copy() and copy(g) answer a mutable clone of a seeded generator, so a frozen
+	// generator's copy draws on from its state
+	expect(t, `r := import("rand"); g := r.generator(1); f := freeze(g); h := g.freeze()
+out = [is_immutable(g), is_immutable(f), is_immutable(h), f == g, h == f, g.draw_int(100), is_immutable(copy(f)), copy(f).draw_int(100), f.copy().draw_int(100), copy(g) == g, g.draw_int(100)]`,
+		[]any{false, true, true, false, false, 59, false, 59, 59, false, 8})
+	expect(t, `e := import("os").rand_generator(); f := freeze(e); out = [is_immutable(e), is_immutable(f), f == e, e.copy() == e, copy(e) == e, e.draw_int(1, 2)]`,
+		[]any{false, true, true, true, true, 1})
+	// the copy of a frozen entropy generator is mutable (the same source): it draws; freezing it again freezes
+	expect(t, `f := freeze(import("os").rand_generator()); c := copy(f); m := f.copy()
+out = [is_immutable(c), is_immutable(m), c == f, copy(freeze(import("os").rand_generator())).draw_int(10) < 10, m.draw_int(1, 2), is_immutable(freeze(c)), is_immutable(c.freeze())]`,
+		[]any{false, false, true, true, 1, true, true})
+	expectNotMutable(t, `freeze(copy(freeze(import("os").rand_generator()))).draw_int(10)`, "(rand.generator.draw_int) type rand.generator is immutable")
+	for _, c := range []struct{ src, msg string }{
+		{`freeze(import("rand").generator(1)).draw_int(100)`, "(rand.generator.draw_int) type rand.generator is immutable"},
+		{`import("rand").generator(1).freeze().draw_int()`, "(rand.generator.draw_int) type rand.generator is immutable"},
+		{`freeze(import("rand").generator(1)).draw_int("x")`, "(rand.generator.draw_int) type rand.generator is immutable"}, // before the arguments
+		{`freeze(import("rand").generator(1)).draw_float()`, "(rand.generator.draw_float) type rand.generator is immutable"},
+		{`freeze(import("rand").generator(1)).draw_bytes(4)`, "(rand.generator.draw_bytes) type rand.generator is immutable"},
+		{`freeze(import("rand").generator(1)).draw_perm(3)`, "(rand.generator.draw_perm) type rand.generator is immutable"},
+		{`freeze(import("rand").generator(1)).draw_norm()`, "(rand.generator.draw_norm) type rand.generator is immutable"},
+		{`freeze(import("rand").generator(1)).draw_exp()`, "(rand.generator.draw_exp) type rand.generator is immutable"},
+		{`freeze(import("os").rand_generator()).draw_int()`, "(rand.generator.draw_int) type rand.generator is immutable"},
+		{`[1, 2].shuffle(freeze(import("rand").generator(1)))`, "(shuffle) argument g is a frozen rand.generator: the call changes it"},
+		{`[].shuffle(freeze(import("rand").generator(1)))`, "(shuffle) argument g is a frozen rand.generator: the call changes it"},
+		{`[1, 2].shuffle_in_place(freeze(import("rand").generator(1)))`, "(shuffle_in_place) argument g is a frozen rand.generator: the call changes it"},
+		{`import("uuid").v4(freeze(import("rand").generator(1)))`, "(uuid.v4) argument g is a frozen rand.generator: the call changes it"},
+		{`import("uuid").v7(freeze(import("rand").generator(1)), t"2026-01-02T03:04:05Z")`, "(uuid.v7) argument g is a frozen rand.generator: the call changes it"},
+		{`import("uuid").v1(freeze(import("rand").generator(1)), t"2026-01-02T03:04:05Z")`, "(uuid.v1) argument g is a frozen rand.generator: the call changes it"},
+		{`import("uuid").v6(freeze(import("rand").generator(1)), t"2026-01-02T03:04:05Z")`, "(uuid.v6) argument g is a frozen rand.generator: the call changes it"},
+	} {
+		expectNotMutable(t, c.src, c.msg)
+	}
+	// a refused shuffle_in_place leaves its receiver alone
+	expect(t, `a := [1, 2, 3]; try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+e := try(func() { return a.shuffle_in_place(freeze(import("rand").generator(1))) })
+out = [e != undefined, a]`, []any{true, []any{1, 2, 3}})
 	expect(t, `e := import("os").rand_generator()
 x := e.draw_int(1, 7)
 out = [type_name(e), format(e), x >= 1 && x < 7, e.copy() == e, [1, 2, 3].shuffle(e).sort(), e.draw_float(-1, 1) < 1]`,

@@ -1225,6 +1225,15 @@ func notMutableError(name string, v Value) error {
 	return e
 }
 
+// FrozenArgError is the not_mutable refusal of a frozen argument v, the parameter pos of name, that the call would
+// change (a rand.generator it draws from: array.shuffle's g, uuid.v4's g) — a frozen value changes nothing it holds,
+// argument or receiver. No hint: what to pass instead depends on where the frozen value came from.
+func FrozenArgError(name, pos string, v Value) error {
+	e := errs.NewNotMutableError(name, v.TypeName())
+	e.Message = "(" + name + ") argument " + pos + " is a frozen " + v.TypeName() + ": the call changes it"
+	return e
+}
+
 // notResizableError is the not_resizable refusal of the member name — one that can change its receiver's length —
 // on a view v (slice_view, a chunk_view chunk), whose position and length are fixed, with the hint of the
 // constructor of v's type, which materializes it: x = array(x), x = bytes(x), x = runes(x).

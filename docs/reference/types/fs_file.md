@@ -20,6 +20,24 @@ f.stat().size                // => 5
 f.close()
 ```
 
+## Frozen files
+
+A frozen handle answers reads only: `name` and `stat` work on a frozen file, and every other member — `read`,
+`write`, `write_string`, `seek`, `read_dir_names`, `close`, `sync`, `chmod`, `chown`, `chdir` — raises
+`not_mutable`. A handle cannot be duplicated, so `freeze` answers the same handle frozen: nothing changes it through
+the frozen value, while the receiver keeps reading and writing it (and `copy` answers the file itself, frozen or
+not).
+
+```go
+fs := import("fs")
+f := fs.create("./frozen.txt")
+z := freeze(f)
+z.write_string("x")          // Error: not_mutable
+z.name()                     // => "./frozen.txt"
+f.write_string("x")          // => 1
+f.close()
+```
+
 ## Operators
 
 | operator | reading |
@@ -84,7 +102,7 @@ Close the file.
 <a id="copy"></a>
 ### `copy() fs.file`
 
-Answer the file itself.
+Answer the file itself: a handle cannot be duplicated (a frozen file's copy is that frozen file).
 
 <a id="format"></a>
 ### `format([string spec]) string`
@@ -94,7 +112,7 @@ Render the file per the [format mini-language](../../format_mini_language.md).
 <a id="freeze"></a>
 ### `freeze() fs.file`
 
-Answer the file itself; see [`copy`](#copy).
+Answer the same handle, frozen: it answers reads only, every other member raises `not_mutable` (see [Frozen files](#frozen-files)); the receiver is unaffected.
 
 <a id="is_true"></a>
 ### `is_true() bool`

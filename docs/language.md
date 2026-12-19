@@ -2551,9 +2551,12 @@ own functions are all fine there); when that code ends, every value the module's
 name, exported or not, what it holds, and what the module's functions capture — is frozen, and so is every variable
 those functions capture: a closure the initialisation made cannot count (`counter := mk()` where `mk` returns `func()
 { n += 1; return n }` raises `not_mutable` at `n += 1`), while a closure a module function makes when the importer
-calls it is the importer's and keeps working (`c := m.mk(); c()`). A module function then
-depends on its arguments only (and, in a module that imports a world module, on the world the host granted); state
-that changes belongs to a value the caller holds.
+calls it is the importer's and keeps working (`c := m.mk(); c()`). A frozen value changes nothing it holds, whatever its type
+([container_semantics.md](container_semantics.md#a-frozen-value-changes-nothing)): a `rand.generator` kept in the
+module's scope draws while the module initialises and raises `not_mutable` at its next draw afterwards, since a draw
+changes it — a module function that needs draws takes a generator as an argument or creates one per call. A module
+function then depends on its arguments only (and, in a module that imports a world module, on the world the host
+granted); state that changes belongs to a value the caller holds.
 
 ```go
 // counter.kvn
@@ -2561,6 +2564,11 @@ table := []
 table.push_in_place(1)                           // initialisation: fine
 export add := func(xs, x) { return xs.push(x) }  // works on the caller's value
 export grow := func() { table.push_in_place(2) } // compiles; raises not_mutable when called: table is frozen
+
+g := import("rand").generator(7)
+export order := [1, 2, 3].shuffle(g)             // initialisation: g draws
+export next := func() { return g.draw_int(6) }   // compiles; raises not_mutable when called: g is frozen
+export roll := func(seed) { return import("rand").generator(seed).draw_int(6) } // works: the generator is the call's
 ```
 
 Initialising a module **has no world effects**: a module reaches the world (`clock`, `exec`, `fs`, `io`, `os`, or
@@ -2572,6 +2580,7 @@ a host's module registered not pure) only when a function the importer calls doe
 | a world module's function called in top-level code (also in a block, a loop, a `defer`), qualified — `io.print("x")`, `import("io").print("x")`, `x := fs.read_file(p)` — or through a top-level name declared once directly from it and never stored into again — `p := io.print; p("x")`, `print, write := io`, `p, w := io.(print, write)` | compile error `module 'lib' calls io.print at its top level: initialising a module has no world effects` (hint: `call it from a function the importer calls`) |
 | any other world call while a module initialises — through a function its top-level code calls, a callback (`xs.for_each(io.print)`), a record (`io@("print")`), a top-level deferred function, any value the compiler does not follow | raises `module_not_allowed` (`module 'lib' calls io.print while it initialises: …`), recoverable |
 | a part write after initialisation (`table.push_in_place(x)`, `table[k] = v`) in a module function or by an importer | raises: the value is frozen |
+| a member or function that changes a value of the module's scope after initialisation, the value's own (`g.draw_int(6)`, `[1, 2].shuffle(g)` with a generator `g` of the module) | raises `not_mutable`: the value is frozen |
 | a store into a variable a closure of the initialisation captured, after it ended | raises `not_mutable` |
 
 Both compile errors are decided on the source as written, the same at every optimization level. The main script is

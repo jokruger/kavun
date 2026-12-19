@@ -22,6 +22,22 @@ c.start()
 c.process().wait().success            // => false
 ```
 
+## Frozen commands
+
+A frozen handle answers reads only: `process()` works on a frozen command and answers the process frozen, and
+every other member — `set_path`, `set_dir`, `set_env`, `run`, `start`, `wait`, `output`, `combined_output` — raises
+`not_mutable`. A command cannot be duplicated, so `freeze` answers the same command frozen: nothing changes it
+through the frozen value, while the receiver can still configure and run it (and `copy` answers the command itself,
+frozen or not).
+
+```go
+exec := import("exec")
+c := exec.exec("echo", "hi")
+z := freeze(c)
+z.run()                       // Error: not_mutable
+string(c.output())            // => "hi\n"
+```
+
 ## Operators
 
 | operator | reading |
@@ -69,7 +85,7 @@ is left running) and ends the run; an abort before it starts runs nothing.
 <a id="copy"></a>
 ### `copy() exec.command`
 
-Answer the command itself.
+Answer the command itself: a command cannot be duplicated (a frozen command's copy is that frozen command).
 
 <a id="format"></a>
 ### `format([string spec]) string`
@@ -79,7 +95,7 @@ Render the command per the [format mini-language](../../format_mini_language.md)
 <a id="freeze"></a>
 ### `freeze() exec.command`
 
-Answer the command itself; see [`copy`](#copy).
+Answer the same command, frozen: it answers reads only, every other member raises `not_mutable` (see [Frozen commands](#frozen-commands)); the receiver is unaffected.
 
 <a id="is_true"></a>
 ### `is_true() bool`
@@ -98,6 +114,8 @@ is left running) and ends the run; an abort before it starts runs nothing.
 ### `process() exec.process`
 
 Answer the started command's [`exec.process`](exec_process.md); before `start()` it raises `invalid_value`.
+
+A frozen command answers its process frozen.
 
 <a id="run"></a>
 ### `run() undefined`

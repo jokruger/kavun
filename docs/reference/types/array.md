@@ -1675,7 +1675,8 @@ odds                                                      // => [6]
 Reorder the elements randomly, drawing from a [`rand.generator`](rand_generator.md) — required, because a member cannot read the world on its own.
 
 The same seeded generator gives the same order on every run; `os.rand_generator()` gives an unpredictable one.
-Fisher–Yates over `g.draw_int(i + 1)`, so the generator's state moves:
+Fisher–Yates over `g.draw_int(i + 1)`, so the generator's state moves — and a frozen generator, which changes
+nothing, raises `not_mutable` whatever the array's length:
 
 ```go
 g := import("rand").generator(7)
@@ -1683,6 +1684,7 @@ g := import("rand").generator(7)
 a := [1, 2, 3]
 a.shuffle_in_place(import("rand").generator(3))   // a is [2, 3, 1]
 [1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument g expects type rand.generator, got int
+[1, 2].shuffle(freeze(g))         // Error: not_mutable: (shuffle) argument g is a frozen rand.generator: the call changes it
 ```
 
 <a id="shuffle_in_place"></a>

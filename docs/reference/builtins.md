@@ -309,6 +309,14 @@ freeze(x)                                    // deep copy, then deep-immutable; 
 `freeze_shallow(x)` returns `x` with its own header flagged — the caller must reassign
 (`x = freeze_shallow(x)`), and a sibling binding that still points at the same body stays mutable.
 
+A frozen value changes nothing it holds, whatever its type: a member that would change it raises `not_mutable`
+(`freeze(g).draw_int(6)` on a [`rand.generator`](types/rand_generator.md)). A handle on the world, which no copy
+can duplicate ([`fs.file`](types/fs_file.md), [`exec.command`](types/exec_command.md),
+[`exec.process`](types/exec_process.md)), is answered as the same handle with a frozen header, which answers
+reads only. A function is not frozen through: its receiver and captured variables stay as they are
+(`freeze(xs.push_in_place)(2)` still pushes onto `xs`) — a module's freeze at the end of its initialisation reaches
+them ([container semantics](../container_semantics.md#a-frozen-value-changes-nothing)).
+
 <a id="freeze_shallow"></a>
 ### `freeze_shallow(array | dict | record x) array | dict | record`
 

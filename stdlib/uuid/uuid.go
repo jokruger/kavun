@@ -45,7 +45,8 @@ import (
 //
 // **Failures.** An argument of the wrong type (a `g` that is not a `rand.generator`, say) raises
 // `invalid_argument_type`; a `t` before the version's epoch (1970-01-01 for v7, 1582-10-15 for v1 and v6) or past its
-// timestamp field raises `invalid_value`.
+// timestamp field raises `invalid_value`. Every generating function draws from `g`, which changes it, so a frozen
+// generator raises `not_mutable`.
 //
 //kavun:module uuid id=value.ModuleUuid pure
 
@@ -74,10 +75,14 @@ var constNamespaceX500 = core.UUIDValue(gouuid.MustParse("6ba7b814-9dad-11d1-80b
 //kavun:const uuid max_uuid
 var constMaxUUID = core.UUIDValue(gouuid.Max())
 
-// generatorArg reads the generator parameter g of the generating functions, declared `rand.generator`.
+// generatorArg reads the generator parameter g of the generating functions, declared `rand.generator`: a frozen one
+// raises not_mutable — the call draws from it.
 func generatorArg(name string, a core.Value) (*rand.Generator, error) {
 	if a.Type != value.RandGenerator {
 		return nil, core.ParamTypeError(name, "g", "rand.generator", a)
+	}
+	if a.Immutable {
+		return nil, core.FrozenArgError(name, "g", a)
 	}
 	return rand.GeneratorOf(a), nil
 }

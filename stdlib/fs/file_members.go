@@ -32,18 +32,19 @@ func fileFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.
 	return core.FormatWithSpec(v, id, args)
 }
 
-// Answer the file itself.
+// Answer the file itself: a handle cannot be duplicated (a frozen file's copy is that frozen file).
 //
 //kavun:member copy pure func() fs.file
 func fileCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
-// Answer the file itself; see [`copy`](#copy).
+// Answer the same handle, frozen: it answers reads only, every other member raises `not_mutable` (see
+// [Frozen files](#frozen-files)); the receiver is unaffected.
 //
 //kavun:member freeze pure func() fs.file
 func fileFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v, nil
+	return v.Freeze()
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -69,6 +70,12 @@ func fileContext(id member.ID) string {
 	return "fs.file." + id.String()
 }
 
+// frozenError is the not_mutable refusal of the member id on a frozen file, checked before anything is read: a
+// frozen handle answers reads only (name, stat).
+func frozenError(id member.ID, v core.Value) error {
+	return errs.NewNotMutableError(fileContext(id), v.TypeName())
+}
+
 // fileDone answers undefined for a statement-like member, or the io error.
 func fileDone(id member.ID, err error) (core.Value, error) {
 	if err != nil {
@@ -92,6 +99,9 @@ func fileName(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member read impure func(bytes buffer) int
 func fileRead(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	a := args[0]
 	inPlace := func() (core.Value, error) {
 		return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) argument buffer is filled in place, so it must be bytes, got %s", fileContext(id), core.DeclaredTypeName(a)))
@@ -123,6 +133,9 @@ func fileRead(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member write impure func(bytes data) int
 func fileWrite(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	b, err := core.OctetsArg(fileContext(id), "data", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -138,6 +151,9 @@ func fileWrite(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member write_string impure func(string s) int
 func fileWriteString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	s, err := core.TextArg(fileContext(id), "s", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -153,6 +169,9 @@ func fileWriteString(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 //
 //kavun:member close impure func() undefined
 func fileClose(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	return fileDone(id, FileOf(v).Close())
 }
 
@@ -160,6 +179,9 @@ func fileClose(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member sync impure func() undefined
 func fileSync(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	return fileDone(id, FileOf(v).Sync())
 }
 
@@ -167,6 +189,9 @@ func fileSync(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member seek impure func(int offset, int whence) int
 func fileSeek(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	off, err := core.IntArg(fileContext(id), "offset", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -197,6 +222,9 @@ func fileStat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 //
 //kavun:member chmod impure func(int mode) undefined
 func fileChmod(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	mode, err := core.IntArg(fileContext(id), "mode", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -208,6 +236,9 @@ func fileChmod(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member chown impure func(int uid, int gid) undefined
 func fileChown(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	uid, err := core.IntArg(fileContext(id), "uid", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -223,6 +254,9 @@ func fileChown(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member chdir impure func() undefined
 func fileChdir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	return fileDone(id, FileOf(v).Chdir())
 }
 
@@ -230,6 +264,9 @@ func fileChdir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 //
 //kavun:member read_dir_names impure func(int n) array
 func fileReadDirNames(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(id, v)
+	}
 	n, err := core.IntArg(fileContext(id), "n", args[0])
 	if err != nil {
 		return core.Undefined, err

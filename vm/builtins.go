@@ -835,6 +835,14 @@ func builtinCopyShallow(vm core.VM, args []core.Value) (core.Value, error) {
 // `freeze_shallow(x)` returns `x` with its own header flagged — the caller must reassign
 // (`x = freeze_shallow(x)`), and a sibling binding that still points at the same body stays mutable.
 //
+// A frozen value changes nothing it holds, whatever its type: a member that would change it raises `not_mutable`
+// (`freeze(g).draw_int(6)` on a [`rand.generator`](kavun:type/rand.generator)). A handle on the world, which no copy
+// can duplicate ([`fs.file`](kavun:type/fs.file), [`exec.command`](kavun:type/exec.command),
+// [`exec.process`](kavun:type/exec.process)), is answered as the same handle with a frozen header, which answers
+// reads only. A function is not frozen through: its receiver and captured variables stay as they are
+// (`freeze(xs.push_in_place)(2)` still pushes onto `xs`) — a module's freeze at the end of its initialisation reaches
+// them ([container semantics](kavun:doc/container_semantics#a-frozen-value-changes-nothing)).
+//
 //kavun:builtin freeze slot=48 pure func(any x) any
 func builtinFreeze(vm core.VM, args []core.Value) (core.Value, error) {
 	// absence has no mutability; freezing it was a header-flag artifact

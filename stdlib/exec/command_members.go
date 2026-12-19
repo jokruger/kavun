@@ -32,18 +32,19 @@ func commandFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 	return core.FormatWithSpec(v, id, args)
 }
 
-// Answer the command itself.
+// Answer the command itself: a command cannot be duplicated (a frozen command's copy is that frozen command).
 //
 //kavun:member copy pure func() exec.command
 func commandCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
 	return v, nil
 }
 
-// Answer the command itself; see [`copy`](#copy).
+// Answer the same command, frozen: it answers reads only, every other member raises `not_mutable` (see
+// [Frozen commands](#frozen-commands)); the receiver is unaffected.
 //
 //kavun:member freeze pure func() exec.command
 func commandFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v, nil
+	return v.Freeze()
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -65,6 +66,12 @@ func commandArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 
 func commandContext(id member.ID) string {
 	return "exec.command." + id.String()
+}
+
+// frozenError is the not_mutable refusal of the member ctx on a frozen command or process, checked before anything
+// is read: a frozen handle answers reads only (a command's process(), a process's pid).
+func frozenError(ctx string, v core.Value) error {
+	return errs.NewNotMutableError(ctx, v.TypeName())
 }
 
 // commandDone answers undefined for a statement-like member, or the io error; an abort of the run passes through
@@ -91,6 +98,9 @@ func commandError(id member.ID, err error) error {
 //
 //kavun:member run impure func() undefined
 func commandRun(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	return commandDone(id, runCommand(vm, CommandOf(v)))
 }
 
@@ -98,6 +108,9 @@ func commandRun(vm core.VM, v core.Value, id member.ID, args []core.Value) (core
 //
 //kavun:member start impure func() undefined
 func commandStart(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	return commandDone(id, CommandOf(v).Start())
 }
 
@@ -107,6 +120,9 @@ func commandStart(_ core.VM, v core.Value, id member.ID, args []core.Value) (cor
 //
 //kavun:member wait impure func() undefined
 func commandWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	c := CommandOf(v)
 	return commandDone(id, waitOrKill(vm, c.Process, c.Wait))
 }
@@ -118,6 +134,9 @@ func commandWait(vm core.VM, v core.Value, id member.ID, args []core.Value) (cor
 //
 //kavun:member output impure func() bytes
 func commandOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	out, err := commandOutputOf(vm, CommandOf(v))
 	if err != nil {
 		return core.Undefined, commandError(id, err)
@@ -132,6 +151,9 @@ func commandOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (c
 //
 //kavun:member combined_output impure func() bytes
 func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	out, err := commandCombinedOutputOf(vm, CommandOf(v))
 	if err != nil {
 		return core.Undefined, commandError(id, err)
@@ -143,6 +165,9 @@ func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.V
 //
 //kavun:member set_path impure func(string p) undefined
 func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	s, err := core.TextArg(commandContext(id), "p", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -155,6 +180,9 @@ func commandSetPath(_ core.VM, v core.Value, id member.ID, args []core.Value) (c
 //
 //kavun:member set_dir impure func(string dir) undefined
 func commandSetDir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	s, err := core.TextArg(commandContext(id), "dir", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -167,6 +195,9 @@ func commandSetDir(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 //
 //kavun:member set_env impure func(array env) undefined
 func commandSetEnv(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	if v.Immutable {
+		return core.Undefined, frozenError(commandContext(id), v)
+	}
 	env, err := StringsArg(commandContext(id), "env", args[0])
 	if err != nil {
 		return core.Undefined, err
@@ -177,13 +208,17 @@ func commandSetEnv(_ core.VM, v core.Value, id member.ID, args []core.Value) (co
 
 // Answer the started command's [`exec.process`](kavun:type/exec.process); before `start()` it raises `invalid_value`.
 //
+// A frozen command answers its process frozen.
+//
 //kavun:member process impure func() exec.process
 func commandProcess(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	p := CommandOf(v).Process
 	if p == nil {
 		return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) the command has not been started", commandContext(id)))
 	}
-	return NewProcessValue(p), nil
+	pv := NewProcessValue(p)
+	pv.Immutable = v.Immutable // a frozen command's process is frozen too: waiting for it would change the command
+	return pv, nil
 }
 
 // StringsArg reads an array-of-text parameter pos (a command's argv or environment), declared `array`: an array whose

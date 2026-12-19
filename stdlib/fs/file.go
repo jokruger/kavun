@@ -13,13 +13,15 @@ import (
 
 // fs.file is an open file. It is owned by the fs module — answered by fs.open, fs.open_file and fs.create — and
 // registered by it (core.ModuleBuilder.Type). It is a handle on the world: every member is impure, and
-// two values are equal only when they are the same handle.
+// two values are equal only when they are the same handle. A file is created mutable, and a frozen one answers reads
+// only — name and stat; every other member raises not_mutable: a frozen value changes nothing it holds
+// (docs/extending_types.md).
 
 const fileTypeName = "fs.file"
 
-// NewFileValue wraps an open file.
+// NewFileValue wraps an open file, as a mutable value: a frozen one answers reads only.
 func NewFileValue(f *os.File) core.Value {
-	return core.Value{Type: value.FsFile, Immutable: true, Ptr: unsafe.Pointer(f)}
+	return core.Value{Type: value.FsFile, Ptr: unsafe.Pointer(f)}
 }
 
 // FileOf unwraps an fs.file value.
@@ -43,6 +45,24 @@ func FileOf(v core.Value) *os.File {
 // buf := bytes(b"\x00", 5)
 // f.read(buf)                  // => 5 — buf now holds "hello"
 // f.stat().size                // => 5
+// f.close()
+// ```
+//
+// ## Frozen files
+//
+// A frozen handle answers reads only: `name` and `stat` work on a frozen file, and every other member — `read`,
+// `write`, `write_string`, `seek`, `read_dir_names`, `close`, `sync`, `chmod`, `chown`, `chdir` — raises
+// `not_mutable`. A handle cannot be duplicated, so `freeze` answers the same handle frozen: nothing changes it through
+// the frozen value, while the receiver keeps reading and writing it (and `copy` answers the file itself, frozen or
+// not).
+//
+// ```go
+// fs := import("fs")
+// f := fs.create("./frozen.txt")
+// z := freeze(f)
+// z.write_string("x")          // Error: not_mutable
+// z.name()                     // => "./frozen.txt"
+// f.write_string("x")          // => 1
 // f.close()
 // ```
 //

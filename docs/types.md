@@ -33,8 +33,8 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [record](reference/types/record.md) | field bag with `r.field` access; **no member surface by design** — free builtins only |
 | [function](reference/types/function.md) | callables — script functions, builtins, host closures, bound members; `type_name()` answers `"function"` for all four |
 | [module](reference/types/module.md) | a namespace, not a value: `m := import("x")` declares a module name, read only by name (`m.x`, `m.x(…)`, `m.(a, b)`, `a, b := m`, `m@("a", "b")` a record); every other use is a compile error |
-| [fs.file](reference/types/fs_file.md), [exec.command](reference/types/exec_command.md), [exec.process](reference/types/exec_process.md) | handles on the world owned by the `fs` and `exec` modules: identity equality, every member impure |
-| [rand.generator](reference/types/rand_generator.md) | a random source owned by the `rand` module: seeded (reproducible) or entropy; draws are its own state |
+| [fs.file](reference/types/fs_file.md), [exec.command](reference/types/exec_command.md), [exec.process](reference/types/exec_process.md) | handles on the world owned by the `fs` and `exec` modules: identity equality, every member impure; a frozen handle refuses the members that change it |
+| [rand.generator](reference/types/rand_generator.md) | a random source owned by the `rand` module: seeded (reproducible) or entropy; draws are its own state, so a frozen generator refuses them |
 | [fin.year_fraction](reference/types/fin_year_fraction.md) | a length of time in years as an exact ratio, owned by the `fin` module: what a day-count convention counts |
 | [fin.tiered_rates](reference/types/fin_tiered_rates.md), [fin.tiered_charges](reference/types/fin_tiered_charges.md) | amount-banded rate and fee tables owned by the `fin` module: immutable, validated, built from text or band records |
 | [fin.dated_rates](reference/types/fin_dated_rates.md), [fin.dated_charges](reference/types/fin_dated_charges.md) | date-banded rate and fee tables owned by the `fin` module: immutable, validated, built from text or band records |

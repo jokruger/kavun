@@ -160,6 +160,38 @@ untranslated). Not being an `*errs.Error` makes it fatal, so no `recover()` or `
 `Run` answers it as the abort it is — no error (`RunContext` answers `ctx.Err()`). Answer it only when
 `vm.Context()` is done: from a run that was not aborted, `Run` reports it as a fatal `internal` error.
 
+### A frozen value changes nothing
+
+Immutability lives on the value's header (`core.Value.Immutable`), and its meaning is the same for every type: **a
+frozen value changes nothing it holds**. A host type keeps that contract itself:
+
+- **A type whose members or hooks change the value is created mutable** (`Immutable: false`). Creating such a value
+  frozen would leave `freeze` meaningless for it: every frozen copy would go on changing.
+- **Every member or hook that changes the value refuses a frozen receiver** with `not_mutable`, checked first —
+  before the arguments are read, before anything is written: `if v.Immutable { return core.Undefined,
+  errs.NewNotMutableError(name, v.TypeName()) }`. The message is `(name) type T is immutable`, with the name your
+  refusal passes and the type name the value renders: a frozen builtin container's `T` is its `immutable-` name
+  (`(sort_in_place) type immutable-array is immutable`), a module-owned type passes its member's context as `name`
+  (`(rand.generator.draw_int) type rand.generator is immutable`). A handle on the world is simplest kept to one
+  rule — **a frozen handle answers reads only**: `fs.file`'s `name` and `stat` work frozen, every other member
+  refuses.
+- **A function that changes such a value given as an argument refuses a frozen one** the same way:
+  `core.FrozenArgError(name, param, v)` (`(uuid.v4) argument g is a frozen rand.generator: the call changes it`).
+- **`freeze` answers what the `Copy` hook copies, frozen** (`Value.Freeze`: `Copy(true)`, then the header marked;
+  so a `Copy` that thaws — answers a mutable header — still freezes correctly).
+  A type whose state can be copied implements `Copy`, so `freeze(x)` is independent of `x` and `copy` thaws it
+  (`rand.generator`). Without a `Copy` hook (the default answers the value itself) `freeze(x)` is the same body with a
+  frozen header, sharing it with `x` — right for a handle that cannot be duplicated (`fs.file`, `exec.process`).
+  Declare the `freeze()` member as `return v.Freeze()` so the two spellings agree. A value that holds a function
+  holds it, not what it reaches: `freeze` does not freeze a bound member's receiver or a closure's captured variables.
+
+A source module's scope is frozen in place when its initialisation ends ([language.md §
+Modules](language.md#modules)): every value it reaches gets a frozen header, whatever its type — through a
+function's receiver and captured variables too. The contract above is
+what makes a value of your type safe there — a type that ignores the flag keeps changing inside a module that is
+meant to hold nothing that changes. Like the purity contract ([purity.md](purity.md)), it is documented and held by
+review, not checked: the runtime cannot know which of a type's members change it.
+
 ## Declining vs. delegating
 
 There is no shared "decline" sentinel error, and nothing inspects a hook's return value to

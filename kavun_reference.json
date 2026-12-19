@@ -339,7 +339,7 @@
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1939
+            "line": 1941
           }
         },
         {
@@ -376,12 +376,12 @@
             {
               "kind": "example",
               "code": "[{n: 1}, {n: 3}].avg(o => o.n)        // Error: invalid_argument_type\n[{n: 1}, {n: 3}].map(o => o.n).avg()  // => 2",
-              "line": 1516
+              "line": 1518
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1520
+            "line": 1522
           }
         },
         {
@@ -416,7 +416,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1876
+            "line": 1878
           }
         },
         {
@@ -452,12 +452,12 @@
             {
               "kind": "example",
               "code": "[1, 2, 3, 4, 5].chunk(2)       // => [[1, 2], [3, 4], [5]]\na := [1, 2, 3, 4]\nc := a.chunk_view(2)\nc[0][0] = 9\na                              // => [9, 2, 3, 4]",
-              "line": 1702
+              "line": 1704
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1709
+            "line": 1711
           }
         },
         {
@@ -493,12 +493,12 @@
             {
               "kind": "example",
               "code": "a := [4, 3, 2, 1]\ncs := a.chunk_view(2)\ncs[1].sort_in_place()\na                          // => [4, 3, 1, 2]\ncs[0].remove_in_place(4)   // Error: not_resizable: (remove_in_place) a view has a fixed length",
-              "line": 1733
+              "line": 1735
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1740
+            "line": 1742
           }
         },
         {
@@ -596,7 +596,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2009
+            "line": 2011
           }
         },
         {
@@ -624,7 +624,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2002
+            "line": 2004
           }
         },
         {
@@ -810,7 +810,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1956
+            "line": 1958
           }
         },
         {
@@ -836,7 +836,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1963
+            "line": 1965
           }
         },
         {
@@ -994,12 +994,12 @@
             {
               "kind": "example",
               "code": "[1, 2, 3, 4, 5].cut(2, 1)        // => [[1, 2], [3], [4, 5]]\n[1, 2, 3].cut(3)                 // => [[1, 2, 3], []]\nlayout := [1, 1]\n[1, 2, 3].cut(0, layout...)      // => [[], [1], [2], [3]]\n[1, 2, 3].cut(layout)            // Error: invalid_argument_type — hint: spread it: x.cut(xs...)\n[1, 2].cut()                     // => [[1, 2]]\nhead, rest := [1, 2, 3].cut(1)\nrest                             // => [2, 3]\n[1, 2].cut(3)                    // Error: index_out_of_bounds\n[1, 2].cut(-1)                   // Error: invalid_value",
-              "line": 1649
+              "line": 1651
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1661
+            "line": 1663
           }
         },
         {
@@ -1032,12 +1032,12 @@
             {
               "kind": "example",
               "code": "[1, 2, 3, 4].cut_exact(1, 3)     // => [[1], [2, 3, 4]]\nkey, value := [\"k\", \"v\"].cut_exact(1, 1)\nvalue                            // => [\"v\"]\n[].cut_exact()                   // => []\n[1, 2, 3].cut_exact(1, 1)        // Error: invalid_value\n[1, 2, 3].cut_exact(2, 2)        // Error: index_out_of_bounds",
-              "line": 1679
+              "line": 1681
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1687
+            "line": 1689
           }
         },
         {
@@ -1145,7 +1145,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2223
+            "line": 2225
           }
         },
         {
@@ -1171,7 +1171,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2253
+            "line": 2255
           }
         },
         {
@@ -1211,12 +1211,12 @@
             {
               "kind": "example",
               "code": "[[\"usd\", 100], [\"eur\", 90]].dict()   // => dict({\"eur\": 90, \"usd\": 100})\n[['a', \"x\"], [b\"b\", \"y\"]].dict()     // => dict({\"a\": \"x\", \"b\": \"y\"})\n[[1, \"x\"], [true, \"y\"]].dict()       // Error: conversion\n[[string(1), \"x\"]].dict()            // => dict({\"1\": \"x\"})\n[[1, \"x\"]].dict(dict())              // => dict({}) — the default\n[[\"a\", 1], [\"a\", 2]].dict()          // => dict({\"a\": 2}) — last wins\n[[\"a\", 1]].record()                  // => {\"a\": 1}",
-              "line": 1895
+              "line": 1897
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1904
+            "line": 1906
           }
         },
         {
@@ -1284,12 +1284,12 @@
             {
               "kind": "example",
               "code": "[3, 1].first(x => x > 1)     // Error: invalid_argument_type\n[3, 1].first_if(x => x > 1)  // => 3",
-              "line": 1315
+              "line": 1317
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1319
+            "line": 1321
           }
         },
         {
@@ -1330,12 +1330,12 @@
             {
               "kind": "example",
               "code": "[1, 2, 3, 4].first_if(func(x) { return x > 1 })     // => 2\n[1, 2, 3, 4].last_if(func(x) { return x < 4 })      // => 3\n[5, 6, 7].first_if(func(i, x) { return i == 2 })    // => 7 — the element, not the index\n[1, 2].first_if(func(x) { return x > 5 }, 0)        // => 0 — the default\n[1, 2].first_if(func(x) { return x > 5 })           // Error: not_found: (first_if) no element passes the test\n[].last_if(func(x) { return true })                 // Error: not_found",
-              "line": 1369
+              "line": 1371
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1377
+            "line": 1379
           }
         },
         {
@@ -1492,7 +1492,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1984
+            "line": 1986
           }
         },
         {
@@ -1518,7 +1518,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1970
+            "line": 1972
           }
         },
         {
@@ -1544,7 +1544,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1977
+            "line": 1979
           }
         },
         {
@@ -1585,12 +1585,12 @@
             {
               "kind": "example",
               "code": "a := [10, 20, 30]\na.get(1)               // => 20\na.get(-1)              // => 30\na.get(9, 0)            // => 0\na.get([0, 9], 0)       // => [10, 0]\na.get(0..2)            // => [10, 20]\na.get(9)               // Error: index_out_of_bounds\na.get(\"x\", 0)          // Error: invalid_index_type — a key of the wrong type is no miss",
-              "line": 2557
+              "line": 2562
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2567
+            "line": 2572
           }
         },
         {
@@ -1959,7 +1959,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2059
+            "line": 2061
           }
         },
         {
@@ -1985,7 +1985,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1562
+            "line": 1564
           }
         },
         {
@@ -2011,7 +2011,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1991
+            "line": 1993
           }
         },
         {
@@ -2049,12 +2049,12 @@
             {
               "kind": "example",
               "code": "[1, 2, 3].join(\", \")       // => \"1, 2, 3\"\n[1, 2, 3].join()           // => \"123\"\ntype status = enum { pending, shipped }\n[status.pending, status.shipped].join(\", \")   // => \"pending, shipped\"\n[1, 2].join(bytes(\"-\"))    // => bytes([49, 45, 50]) — \"1-2\" as bytes\n[1, 2].join(u\"-\")          // => u\"1-2\"\n[1, [2, 3]].join(\",\")      // Error: conversion: ... a nested collection is not renderable in join",
-              "line": 1770
+              "line": 1772
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1779
+            "line": 1781
           }
         },
         {
@@ -2165,7 +2165,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2154
+            "line": 2156
           }
         },
         {
@@ -2198,7 +2198,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2120
+            "line": 2122
           }
         },
         {
@@ -2235,12 +2235,12 @@
             {
               "kind": "example",
               "code": "[3, 1].last(x => x > 1)     // Error: invalid_argument_type\n[3, 1].last_if(x => x > 1)  // => 3",
-              "line": 1341
+              "line": 1343
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1345
+            "line": 1347
           }
         },
         {
@@ -2276,7 +2276,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1385
+            "line": 1387
           }
         },
         {
@@ -2302,7 +2302,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1554
+            "line": 1556
           }
         },
         {
@@ -2380,12 +2380,12 @@
             {
               "kind": "example",
               "code": "[3, 1].max(x => -x)     // Error: invalid_argument_type\n[3, 1].max_by(x => -x)  // => 1",
-              "line": 1438
+              "line": 1440
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1442
+            "line": 1444
           }
         },
         {
@@ -2458,12 +2458,12 @@
             {
               "kind": "example",
               "code": "[3, 1].min(x => -x)     // Error: invalid_argument_type\n[3, 1].min_by(x => -x)  // => 3",
-              "line": 1396
+              "line": 1398
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1400
+            "line": 1402
           }
         },
         {
@@ -2614,7 +2614,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2497
+            "line": 2499
           }
         },
         {
@@ -2698,7 +2698,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2478
+            "line": 2480
           }
         },
         {
@@ -2739,12 +2739,12 @@
             {
               "kind": "example",
               "code": "a := [10, 20, 30]\na.pick([2, 0, 0])      // => [30, 10, 10]\na.pick(1)              // => [20]\na.pick(0..2)           // => [10, 20]\na.pick([0, 9], 0)      // => [10, 0]\na@(0, ?9)              // => [10] — the syntax form drops a soft miss\na.pick([0, 9])         // Error: index_out_of_bounds",
-              "line": 2581
+              "line": 2586
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2590
+            "line": 2595
           }
         },
         {
@@ -2838,7 +2838,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2044
+            "line": 2046
           }
         },
         {
@@ -2866,7 +2866,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2029
+            "line": 2031
           }
         },
         {
@@ -2901,7 +2901,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1917
+            "line": 1919
           }
         },
         {
@@ -3061,7 +3061,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2137
+            "line": 2139
           }
         },
         {
@@ -3094,7 +3094,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2103
+            "line": 2105
           }
         },
         {
@@ -3170,7 +3170,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2408
+            "line": 2410
           }
         },
         {
@@ -3236,7 +3236,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2429
+            "line": 2431
           }
         },
         {
@@ -3272,12 +3272,12 @@
             {
               "kind": "example",
               "code": "[1, 2].repeat(3)       // => [1, 2, 1, 2, 1, 2]\n[1, 2] * 3             // => [1, 2, 1, 2, 1, 2] — the operator form\n[1, 2].repeat(int(2.0))  // => [1, 2, 1, 2]\n[1, 2].repeat(2.0)     // Error: invalid_argument_type: (repeat) argument n expects type int, got float",
-              "line": 1802
+              "line": 1804
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1808
+            "line": 1810
           }
         },
         {
@@ -3402,7 +3402,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2464
+            "line": 2466
           }
         },
         {
@@ -3437,7 +3437,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2450
+            "line": 2452
           }
         },
         {
@@ -3489,7 +3489,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2240
+            "line": 2242
           }
         },
         {
@@ -3601,7 +3601,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2192
+            "line": 2194
           }
         },
         {
@@ -3627,7 +3627,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2178
+            "line": 2180
           }
         },
         {
@@ -3662,7 +3662,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1863
+            "line": 1865
           }
         },
         {
@@ -3787,17 +3787,17 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "The same seeded generator gives the same order on every run; `os.rand_generator()` gives an unpredictable one.\nFisher–Yates over `g.draw_int(i + 1)`, so the generator's state moves:\n"
+              "markdown": "The same seeded generator gives the same order on every run; `os.rand_generator()` gives an unpredictable one.\nFisher–Yates over `g.draw_int(i + 1)`, so the generator's state moves — and a frozen generator, which changes\nnothing, raises `not_mutable` whatever the array's length:\n"
             },
             {
               "kind": "example",
-              "code": "g := import(\"rand\").generator(7)\n[1, 2, 3, 4, 5].shuffle(g)        // => [3, 5, 4, 1, 2]\na := [1, 2, 3]\na.shuffle_in_place(import(\"rand\").generator(3))   // a is [2, 3, 1]\n[1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument g expects type rand.generator, got int",
-              "line": 1293
+              "code": "g := import(\"rand\").generator(7)\n[1, 2, 3, 4, 5].shuffle(g)        // => [3, 5, 4, 1, 2]\na := [1, 2, 3]\na.shuffle_in_place(import(\"rand\").generator(3))   // a is [2, 3, 1]\n[1, 2].shuffle(5)                 // Error: invalid_argument_type: (shuffle) argument g expects type rand.generator, got int\n[1, 2].shuffle(freeze(g))         // Error: not_mutable: (shuffle) argument g is a frozen rand.generator: the call changes it",
+              "line": 1294
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1300
+            "line": 1302
           }
         },
         {
@@ -3828,7 +3828,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2516
+            "line": 2518
           }
         },
         {
@@ -3872,12 +3872,12 @@
             {
               "kind": "example",
               "code": "a := [1, 2, 3]\na.slice(1, 3)      // => [2, 3]\na.slice(-2)        // => [2, 3]\na.slice()          // => [1, 2, 3] — full copy\na.slice(1, 99)     // Error: index_out_of_bounds\na[1:?99]           // => [2, 3] — a soft bound clamps",
-              "line": 1576
+              "line": 1578
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1584
+            "line": 1586
           }
         },
         {
@@ -3921,12 +3921,12 @@
             {
               "kind": "example",
               "code": "a := [1, 2, 3, 4]\nb := a.slice_view(1, 3)\nb[0] = 99\na              // => [1, 99, 3, 4]\nis_view(b)     // => true\nb.reverse_in_place()\na              // => [1, 3, 99, 4] — the length kept: through the view\nb.push_in_place(5)   // Error: not_resizable: (push_in_place) a view has a fixed length\narray(b).push_in_place(5)   // => [3, 99, 5] — a new array",
-              "line": 1605
+              "line": 1607
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1616
+            "line": 1618
           }
         },
         {
@@ -4038,7 +4038,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2185
+            "line": 2187
           }
         },
         {
@@ -4064,7 +4064,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2171
+            "line": 2173
           }
         },
         {
@@ -4136,7 +4136,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2199
+            "line": 2201
           }
         },
         {
@@ -4240,7 +4240,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2079
+            "line": 2081
           }
         },
         {
@@ -4280,12 +4280,12 @@
             {
               "kind": "example",
               "code": "[72, 105].string()       // => \"Hi\"\n[72, 105].runes()        // => u\"Hi\"\n[72, 105].bytes()        // => bytes([72, 105])\n[72, true].bytes()       // => bytes([72, 1])\n[72, 300].bytes()        // Error: conversion: cannot convert array to bytes: element 1: byte value out of range [0, 255]: 300\n[72, 300].bytes(b\"\")     // => bytes([])\n[1, \"a\"].string()        // Error: conversion: cannot convert array to string",
-              "line": 1839
+              "line": 1841
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1848
+            "line": 1850
           }
         },
         {
@@ -4322,12 +4322,12 @@
             {
               "kind": "example",
               "code": "[{n: 1}, {n: 2}].sum(o => o.n)        // Error: invalid_argument_type\n[{n: 1}, {n: 2}].map(o => o.n).sum()  // => 3",
-              "line": 1480
+              "line": 1482
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 1484
+            "line": 1486
           }
         },
         {
@@ -4496,7 +4496,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2389
+            "line": 2391
           }
         },
         {
@@ -4524,7 +4524,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2325
+            "line": 2327
           }
         },
         {
@@ -4597,12 +4597,12 @@
             {
               "kind": "example",
               "code": "a := [0, 1, 0]\nb := a\na.trim_if_in_place(func(x) { return x == 0 })   // => [1]\nb                                               // => [1] — the shared body",
-              "line": 2345
+              "line": 2347
             }
           ],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2351
+            "line": 2353
           }
         },
         {
@@ -4630,7 +4630,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2287
+            "line": 2289
           }
         },
         {
@@ -4725,7 +4725,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2370
+            "line": 2372
           }
         },
         {
@@ -4753,7 +4753,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2306
+            "line": 2308
           }
         },
         {
@@ -4861,7 +4861,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2206
+            "line": 2208
           }
         },
         {
@@ -4887,7 +4887,7 @@
           "doc": [],
           "pos": {
             "file": "core/array_members.go",
-            "line": 2270
+            "line": 2272
           }
         }
       ]
@@ -16899,7 +16899,16 @@
         {
           "kind": "example",
           "code": "exec := import(\"exec\")\nstring(exec.exec(\"echo\", \"hi\").output())   // => \"hi\\n\" — output() answers bytes\nc := exec.exec(\"sh\", \"-c\", \"exit 3\")\nc.start()\nc.process().wait().success            // => false",
-          "line": 42
+          "line": 44
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Frozen commands\n\nA frozen handle answers reads only: `process()` works on a frozen command and answers the process frozen, and\nevery other member — `set_path`, `set_dir`, `set_env`, `run`, `start`, `wait`, `output`, `combined_output` — raises\n`not_mutable`. A command cannot be duplicated, so `freeze` answers the same command frozen: nothing changes it\nthrough the frozen value, while the receiver can still configure and run it (and `copy` answers the command itself,\nfrozen or not).\n"
+        },
+        {
+          "kind": "example",
+          "code": "exec := import(\"exec\")\nc := exec.exec(\"echo\", \"hi\")\nz := freeze(c)\nz.run()                       // Error: not_mutable\nstring(c.output())            // => \"hi\\n\"",
+          "line": 60
         },
         {
           "kind": "text",
@@ -16908,7 +16917,7 @@
       ],
       "pos": {
         "file": "stdlib/exec/command.go",
-        "line": 57
+        "line": 75
       },
       "members": [
         {
@@ -16948,12 +16957,12 @@
             {
               "kind": "example",
               "code": "import(\"exec\").exec(\"echo\").array().len()   // => 1 — building a command runs nothing",
-              "line": 54
+              "line": 55
             }
           ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 57
+            "line": 58
           }
         },
         {
@@ -16984,7 +16993,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 133
+            "line": 152
           }
         },
         {
@@ -17006,7 +17015,7 @@
               "type": "exec.command"
             }
           ],
-          "summary": "Answer the command itself.",
+          "summary": "Answer the command itself: a command cannot be duplicated (a frozen command's copy is that frozen command).",
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
@@ -17064,11 +17073,11 @@
               "type": "exec.command"
             }
           ],
-          "summary": "Answer the command itself; see [`copy`](kavun:type/exec.command/copy).",
+          "summary": "Answer the same command, frozen: it answers reads only, every other member raises `not_mutable` (see [Frozen commands](kavun:type/exec.command#frozen-commands)); the receiver is unaffected.",
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 44
+            "line": 45
           }
         },
         {
@@ -17125,7 +17134,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 119
+            "line": 135
           }
         },
         {
@@ -17148,10 +17157,15 @@
             }
           ],
           "summary": "Answer the started command's [`exec.process`](kavun:type/exec.process); before `start()` it raises `invalid_value`.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "A frozen command answers its process frozen."
+            }
+          ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 180
+            "line": 213
           }
         },
         {
@@ -17182,7 +17196,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 92
+            "line": 99
           }
         },
         {
@@ -17213,7 +17227,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 156
+            "line": 181
           }
         },
         {
@@ -17244,7 +17258,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 168
+            "line": 196
           }
         },
         {
@@ -17275,7 +17289,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 144
+            "line": 166
           }
         },
         {
@@ -17301,7 +17315,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 99
+            "line": 109
           }
         },
         {
@@ -17332,7 +17346,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/command_members.go",
-            "line": 108
+            "line": 121
           }
         }
       ]
@@ -17349,7 +17363,16 @@
         {
           "kind": "example",
           "code": "exec := import(\"exec\")\np := exec.start_process(\"/bin/sleep\", [\"sleep\", \"0\"], \"\", [])\np.pid() > 0                // => true\nst := p.wait()             // {pid: …, exited: true, success: true, status: \"exit status 0\"}\nst.success                 // => true",
-          "line": 38
+          "line": 40
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Frozen processes\n\nA frozen handle answers reads only: `pid` works on a frozen process, and every other member — `wait`, `release`,\n`kill`, `signal` — raises `not_mutable`; so does a frozen command's process, which it answers frozen. A handle cannot\nbe duplicated, so `freeze` answers the same handle frozen: nothing changes it through the frozen value, while the\nreceiver can still wait for it (and `copy` answers the process itself, frozen or not).\n"
+        },
+        {
+          "kind": "example",
+          "code": "exec := import(\"exec\")\np := exec.start_process(\"/bin/sleep\", [\"sleep\", \"0\"], \"\", [])\nz := freeze(p)\nz.wait()                   // Error: not_mutable\nz.pid() == p.pid()         // => true\np.wait().success           // => true",
+          "line": 55
         },
         {
           "kind": "text",
@@ -17358,7 +17381,7 @@
       ],
       "pos": {
         "file": "stdlib/exec/process.go",
-        "line": 53
+        "line": 71
       },
       "members": [
         {
@@ -17398,12 +17421,12 @@
             {
               "kind": "example",
               "code": "c := import(\"exec\").exec(\"echo\")\nc.start()\nc.process().array().len()   // => 1\nc.wait()",
-              "line": 54
+              "line": 55
             }
           ],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 60
+            "line": 61
           }
         },
         {
@@ -17425,7 +17448,7 @@
               "type": "exec.process"
             }
           ],
-          "summary": "Answer the process itself.",
+          "summary": "Answer the process itself: a handle cannot be duplicated (a frozen process's copy is that frozen process).",
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
@@ -17483,11 +17506,11 @@
               "type": "exec.process"
             }
           ],
-          "summary": "Answer the process itself; see [`copy`](kavun:type/exec.process/copy).",
+          "summary": "Answer the same process, frozen: it answers reads only, every other member raises `not_mutable` (see [Frozen processes](kavun:type/exec.process#frozen-processes)); the receiver is unaffected.",
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 44
+            "line": 45
           }
         },
         {
@@ -17539,7 +17562,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 82
+            "line": 83
           }
         },
         {
@@ -17565,7 +17588,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 75
+            "line": 76
           }
         },
         {
@@ -17591,7 +17614,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 129
+            "line": 139
           }
         },
         {
@@ -17622,7 +17645,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 92
+            "line": 96
           }
         },
         {
@@ -17653,7 +17676,7 @@
           ],
           "pos": {
             "file": "stdlib/exec/process_members.go",
-            "line": 110
+            "line": 117
           }
         }
       ]
@@ -21771,7 +21794,16 @@
         {
           "kind": "example",
           "code": "fs := import(\"fs\")\nf := fs.create(\"./out.txt\")\nf.write_string(\"hello\")      // => 5 — the number of bytes written\nf.seek(0, fs.seek_set)       // => 0\nbuf := bytes(b\"\\x00\", 5)\nf.read(buf)                  // => 5 — buf now holds \"hello\"\nf.stat().size                // => 5\nf.close()",
-          "line": 39
+          "line": 41
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Frozen files\n\nA frozen handle answers reads only: `name` and `stat` work on a frozen file, and every other member — `read`,\n`write`, `write_string`, `seek`, `read_dir_names`, `close`, `sync`, `chmod`, `chown`, `chdir` — raises\n`not_mutable`. A handle cannot be duplicated, so `freeze` answers the same handle frozen: nothing changes it through\nthe frozen value, while the receiver keeps reading and writing it (and `copy` answers the file itself, frozen or\nnot).\n"
+        },
+        {
+          "kind": "example",
+          "code": "fs := import(\"fs\")\nf := fs.create(\"./frozen.txt\")\nz := freeze(f)\nz.write_string(\"x\")          // Error: not_mutable\nz.name()                     // => \"./frozen.txt\"\nf.write_string(\"x\")          // => 1\nf.close()",
+          "line": 60
         },
         {
           "kind": "text",
@@ -21780,7 +21812,7 @@
       ],
       "pos": {
         "file": "stdlib/fs/file.go",
-        "line": 57
+        "line": 77
       },
       "members": [
         {
@@ -21820,12 +21852,12 @@
             {
               "kind": "example",
               "code": "f := import(\"fs\").create(\"array.txt\")\nf.array().len()   // => 1\nf.close()",
-              "line": 54
+              "line": 55
             }
           ],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 59
+            "line": 60
           }
         },
         {
@@ -21851,7 +21883,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 224
+            "line": 255
           }
         },
         {
@@ -21882,7 +21914,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 198
+            "line": 223
           }
         },
         {
@@ -21917,7 +21949,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 209
+            "line": 237
           }
         },
         {
@@ -21943,7 +21975,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 154
+            "line": 170
           }
         },
         {
@@ -21965,7 +21997,7 @@
               "type": "fs.file"
             }
           ],
-          "summary": "Answer the file itself.",
+          "summary": "Answer the file itself: a handle cannot be duplicated (a frozen file's copy is that frozen file).",
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
@@ -22023,11 +22055,11 @@
               "type": "fs.file"
             }
           ],
-          "summary": "Answer the file itself; see [`copy`](kavun:type/fs.file/copy).",
+          "summary": "Answer the same handle, frozen: it answers reads only, every other member raises `not_mutable` (see [Frozen files](kavun:type/fs.file#frozen-files)); the receiver is unaffected.",
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 44
+            "line": 45
           }
         },
         {
@@ -22079,7 +22111,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 82
+            "line": 89
           }
         },
         {
@@ -22115,7 +22147,7 @@
           ],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 93
+            "line": 100
           }
         },
         {
@@ -22146,7 +22178,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 231
+            "line": 265
           }
         },
         {
@@ -22181,7 +22213,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 168
+            "line": 190
           }
         },
         {
@@ -22207,7 +22239,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 187
+            "line": 212
           }
         },
         {
@@ -22233,7 +22265,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 161
+            "line": 180
           }
         },
         {
@@ -22269,7 +22301,7 @@
           ],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 124
+            "line": 134
           }
         },
         {
@@ -22300,7 +22332,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 139
+            "line": 152
           }
         }
       ]
@@ -23996,12 +24028,21 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "## Overview\n\n`rand.generator` is owned by the [`rand`](kavun:module/rand) module. It is ONE type over two sources, so anything\nthat takes a generator — `array.shuffle(g)`, a function of your own — accepts either:\n\n| constructor | source | sequence |\n| --- | --- | --- |\n| `rand.generator(seed)` (pure) | PCG-DXSM, seeded | the same for the same seed, on every build |\n| `os.rand_generator()` (needs the `os` grant) | `crypto/rand` | unpredictable |\n\nEvery draw is derived from the source's raw 64-bit output by Kavun's own code (bounded ints without bias, 53-bit\nfloats, Box–Muller normals, Fisher–Yates permutations), so a seeded sequence depends only on PCG-DXSM — a specified\nalgorithm — and not on Go's library helpers. A draw moves the generator's state: it is the value's own, never shared\nwith another script.\n"
+          "markdown": "## Overview\n\n`rand.generator` is owned by the [`rand`](kavun:module/rand) module. It is ONE type over two sources, so anything\nthat takes a generator — `array.shuffle(g)`, a function of your own — accepts either:\n\n| constructor | source | sequence |\n| --- | --- | --- |\n| `rand.generator(seed)` (pure) | PCG-DXSM, seeded | the same for the same seed, on every build |\n| `os.rand_generator()` (needs the `os` grant) | `crypto/rand` | unpredictable |\n\nEvery draw is derived from the source's raw 64-bit output by Kavun's own code (bounded ints without bias, 53-bit\nfloats, Box–Muller normals, Fisher–Yates permutations), so a seeded sequence depends only on PCG-DXSM — a specified\nalgorithm — and not on Go's library helpers. A draw moves the generator's state: it is the value's own, never shared\nwith another script.\n\nA draw changes the generator, so a frozen generator refuses every draw with `not_mutable` — its own `draw_*`\nmembers, and every function that draws from it (`array.shuffle(g)`, [`uuid.v4(g)`](kavun:module/uuid/v4), …). That\nholds for a generator kept in a source module's scope too, which is frozen when the module's initialisation ends\n([Modules](kavun:doc/language#modules)): such a generator can draw while the module initialises, not afterwards. A\nmodule function that needs draws takes a generator as an argument, or creates one per call.\n\n`freeze` answers a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state\n(it cannot draw, and the receiver draws on unaffected); an entropy generator's frozen value shares the receiver's\nsource, which holds no sequence to protect. A seeded generator's [`copy`](kavun:type/rand.generator/copy) is a mutable clone, so\n`copy(f)` draws on from a frozen `f`'s state; an entropy generator's copy is the generator itself, mutable.\n"
+        },
+        {
+          "kind": "example",
+          "code": "g := import(\"rand\").generator(1)\nf := freeze(g)\nf.draw_int(100)             // Error: not_mutable — a draw changes the generator\ng.draw_int(100)             // => 59 — g is unaffected\ncopy(f).draw_int(100)       // => 59 — a copy at f's state, mutable",
+          "line": 121
+        },
+        {
+          "kind": "text",
+          "markdown": ""
         },
         {
           "kind": "example",
           "code": "g := import(\"rand\").generator(1)\ng.draw_int(100)             // => 59 — then 8, then 71: seed 1 always starts this way\ng.draw_int(1, 7)            // a die roll in [1, 7)\ng.draw_float()              // [0, 1)\ng.draw_perm(4)              // a permutation of 0…3\nd := import(\"os\").rand_generator()\nd.draw_int(1, 7)            // unpredictable",
-          "line": 105
+          "line": 129
         },
         {
           "kind": "text",
@@ -24010,7 +24051,7 @@
       ],
       "pos": {
         "file": "stdlib/rand/generator.go",
-        "line": 131
+        "line": 155
       },
       "members": [
         {
@@ -24050,12 +24091,12 @@
             {
               "kind": "example",
               "code": "import(\"rand\").generator(1).array().len()   // => 1",
-              "line": 50
+              "line": 60
             }
           ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 53
+            "line": 63
           }
         },
         {
@@ -24077,16 +24118,16 @@
               "type": "rand.generator"
             }
           ],
-          "summary": "Answer an independent clone at the same state for a seeded generator; an entropy generator answers itself.",
+          "summary": "Answer an independent, mutable clone at the same state for a seeded generator; an entropy generator answers itself, mutable.",
           "doc": [
             {
               "kind": "text",
-              "markdown": "The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](kavun:module/uuid)\nidentifiers: the module's ordering state is copied with the source."
+              "markdown": "The seeded clone and the original then draw the same sequence, and generate the same [`uuid`](kavun:module/uuid)\nidentifiers: the module's ordering state is copied with the source. The clone of a frozen generator draws."
             }
           ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 71
+            "line": 82
           }
         },
         {
@@ -24117,7 +24158,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 159
+            "line": 175
           }
         },
         {
@@ -24143,7 +24184,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 180
+            "line": 199
           }
         },
         {
@@ -24189,7 +24230,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 132
+            "line": 145
           }
         },
         {
@@ -24232,10 +24273,15 @@
             }
           ],
           "summary": "Draw an int in [0, 2^63), [0, hi) or [lo, hi); an empty range raises `invalid_value`.",
-          "doc": [],
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "Every draw changes the generator, so on a frozen generator each `draw_*` member raises `not_mutable`."
+            }
+          ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 92
+            "line": 102
           }
         },
         {
@@ -24261,7 +24307,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 187
+            "line": 209
           }
         },
         {
@@ -24292,7 +24338,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 194
+            "line": 219
           }
         },
         {
@@ -24324,7 +24370,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 33
+            "line": 32
           }
         },
         {
@@ -24346,11 +24392,21 @@
               "type": "rand.generator"
             }
           ],
-          "summary": "Answer the generator itself.",
-          "doc": [],
+          "summary": "Answer a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state, an entropy generator frozen over the same source.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "A frozen generator refuses every draw with `not_mutable`; the receiver draws on unaffected.\n"
+            },
+            {
+              "kind": "example",
+              "code": "g := import(\"rand\").generator(1)\nf := g.freeze()\nis_immutable(f)         // => true\nf.draw_int(100)         // Error: not_mutable\ng.draw_int(100)         // => 59",
+              "line": 43
+            }
+          ],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 40
+            "line": 50
           }
         },
         {
@@ -24376,7 +24432,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/rand/generator_members.go",
-            "line": 22
+            "line": 21
           }
         }
       ]
@@ -39624,12 +39680,12 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 944
+            "line": 952
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 947
+          "line": 955
         }
       },
       {
@@ -39662,12 +39718,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1276
+            "line": 1284
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1280
+          "line": 1288
         }
       },
       {
@@ -39700,12 +39756,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1293
+            "line": 1301
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1296
+          "line": 1304
         }
       },
       {
@@ -39743,12 +39799,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 918
+            "line": 926
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 921
+          "line": 929
         }
       },
       {
@@ -39874,7 +39930,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1047
+          "line": 1055
         }
       },
       {
@@ -39907,12 +39963,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1258
+            "line": 1266
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1261
+          "line": 1269
         }
       },
       {
@@ -39944,7 +40000,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 981
+          "line": 989
         }
       },
       {
@@ -39976,7 +40032,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1328
+          "line": 1336
         }
       },
       {
@@ -40055,12 +40111,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1244
+            "line": 1252
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1247
+          "line": 1255
         }
       },
       {
@@ -40162,12 +40218,12 @@
           },
           {
             "kind": "text",
-            "markdown": "\n`freeze`/`freeze_shallow` differ in shape because immutability lives on the value header, not the shared body:\n`freeze(x)` detaches first (a deep copy) and marks the clone immutable, never affecting other bindings;\n`freeze_shallow(x)` returns `x` with its own header flagged — the caller must reassign\n(`x = freeze_shallow(x)`), and a sibling binding that still points at the same body stays mutable."
+            "markdown": "\n`freeze`/`freeze_shallow` differ in shape because immutability lives on the value header, not the shared body:\n`freeze(x)` detaches first (a deep copy) and marks the clone immutable, never affecting other bindings;\n`freeze_shallow(x)` returns `x` with its own header flagged — the caller must reassign\n(`x = freeze_shallow(x)`), and a sibling binding that still points at the same body stays mutable.\n\nA frozen value changes nothing it holds, whatever its type: a member that would change it raises `not_mutable`\n(`freeze(g).draw_int(6)` on a [`rand.generator`](kavun:type/rand.generator)). A handle on the world, which no copy\ncan duplicate ([`fs.file`](kavun:type/fs.file), [`exec.command`](kavun:type/exec.command),\n[`exec.process`](kavun:type/exec.process)), is answered as the same handle with a frozen header, which answers\nreads only. A function is not frozen through: its receiver and captured variables stay as they are\n(`freeze(xs.push_in_place)(2)` still pushes onto `xs`) — a module's freeze at the end of its initialisation reaches\nthem ([container semantics](kavun:doc/container_semantics#a-frozen-value-changes-nothing))."
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 838
+          "line": 846
         }
       },
       {
@@ -40199,14 +40255,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 850,
+            "line": 858,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 853
+          "line": 861
         }
       },
       {
@@ -40239,12 +40295,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1228
+            "line": 1236
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1233
+          "line": 1241
         }
       },
       {
@@ -40474,12 +40530,12 @@
           {
             "kind": "example",
             "code": "keys({b: 2, a: 1})                // => [\"a\", \"b\"]\nkeys(dict({z: 1, y: 2}))          // => [\"y\", \"z\"]\ntype status = enum { pending, shipped }\nkeys(status)                      // => [\"pending\", \"shipped\"]\nkeys([1, 2])                      // Error: invalid_argument_type",
-            "line": 1381
+            "line": 1389
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1388
+          "line": 1396
         }
       },
       {
@@ -40792,7 +40848,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 993
+          "line": 1001
         }
       },
       {
@@ -40824,7 +40880,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1352
+          "line": 1360
         }
       },
       {
@@ -40897,12 +40953,12 @@
           {
             "kind": "example",
             "code": "regex(\"[0-9]+\")          // => regex(\"[0-9]+\")\nregex(\"[0-9]+\") == re\"[0-9]+\"   // => true\nregex()                  // => regex(\"\")\nregex(\"(\")               // Error: conversion\nregex(1)                 // Error: conversion",
-            "line": 1108
+            "line": 1116
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1115
+          "line": 1123
         }
       },
       {
@@ -40938,14 +40994,14 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1419,
+            "line": 1427,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1422
+          "line": 1430
         }
       },
       {
@@ -40981,14 +41037,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1430,
+            "line": 1438,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1433
+          "line": 1441
         }
       },
       {
@@ -41068,12 +41124,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1311
+            "line": 1319
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1318
+          "line": 1326
         }
       },
       {
@@ -41111,12 +41167,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 894
+            "line": 902
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 897
+          "line": 905
         }
       },
       {
@@ -41154,12 +41210,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 868
+            "line": 876
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 873
+          "line": 881
         }
       },
       {
@@ -41204,12 +41260,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1006
+            "line": 1014
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1010
+          "line": 1018
         }
       },
       {
@@ -41283,12 +41339,12 @@
           {
             "kind": "example",
             "code": "uuid(\"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid()                                         // => uuid(\"00000000-0000-0000-0000-000000000000\")\nuuid(\"bad\")                                    // Error: conversion\nuuid(1)                                        // Error: conversion",
-            "line": 1087
+            "line": 1095
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1093
+          "line": 1101
         }
       },
       {
@@ -41324,12 +41380,12 @@
           {
             "kind": "example",
             "code": "values({b: 2, a: 1})              // => [1, 2]\ntype status = enum { pending, shipped }\nvalues(status)                    // => [status.pending, status.shipped]\nvalues(\"ab\")                      // Error: invalid_argument_type",
-            "line": 1402
+            "line": 1410
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1408
+          "line": 1416
         }
       }
     ]
@@ -49262,12 +49318,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nA v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier\nleaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](kavun:module/os/uuid_v4)).\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n\n**Failures.** An argument of the wrong type (a `g` that is not a `rand.generator`, say) raises\n`invalid_argument_type`; a `t` before the version's epoch (1970-01-01 for v7, 1582-10-15 for v1 and v6) or past its\ntimestamp field raises `invalid_value`."
+          "markdown": "\nA v7 UUID carries its creation time to the millisecond, readable by anyone with `time(u)`. Where an identifier\nleaves the system and its creation time is sensitive, use v4 ([`os.uuid_v4()`](kavun:module/os/uuid_v4)).\n\nWith a seeded `rand.generator(seed)` the UUIDs are reproducible, and so predictable: for tests and simulations.\nIdentifiers that leave the script come from [`os.rand_generator()`](kavun:module/os/rand_generator) or the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7) (RFC 9562 §6.9).\n\n**Failures.** An argument of the wrong type (a `g` that is not a `rand.generator`, say) raises\n`invalid_argument_type`; a `t` before the version's epoch (1970-01-01 for v7, 1582-10-15 for v1 and v6) or past its\ntimestamp field raises `invalid_value`. Every generating function draws from `g`, which changes it, so a frozen\ngenerator raises `not_mutable`."
         }
       ],
       "pos": {
         "file": "stdlib/uuid/uuid.go",
-        "line": 50
+        "line": 51
       },
       "functions": [
         {
@@ -49307,12 +49363,12 @@
             {
               "kind": "example",
               "code": "v1 := import(\"uuid\").v1\ng := import(\"rand\").generator(1)\na := v1(g, t\"2026-01-02T03:04:05Z\")\na                     // => uuid(\"b282c080-e787-11f0-9356-0329edab29a1\")\na.version()           // => 1\ntime(a)               // => time(\"2026-01-02T03:04:05Z\")",
-              "line": 287
+              "line": 292
             }
           ],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 295
+            "line": 300
           }
         },
         {
@@ -49348,12 +49404,12 @@
             {
               "kind": "example",
               "code": "v4 := import(\"uuid\").v4\ng := import(\"rand\").generator(1)\nu := v4(g)\nu                     // => uuid(\"0329edab-29a1-4799-9653-604a8c07d016\")\nu.version()           // => 4",
-              "line": 106
+              "line": 111
             }
           ],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 113
+            "line": 118
           }
         },
         {
@@ -49393,12 +49449,12 @@
             {
               "kind": "example",
               "code": "v6 := import(\"uuid\").v6\ng := import(\"rand\").generator(1)\na := v6(g, t\"2026-01-02T03:04:05Z\")\na                     // => uuid(\"1f0e787b-282c-6080-9356-0329edab29a1\")\na < v6(g, t\"2026-01-02T03:04:06Z\")   // => true\ntime(a)               // => time(\"2026-01-02T03:04:05Z\")",
-              "line": 344
+              "line": 349
             }
           ],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 352
+            "line": 357
           }
         },
         {
@@ -49438,12 +49494,12 @@
             {
               "kind": "example",
               "code": "v7 := import(\"uuid\").v7\ng := import(\"rand\").generator(1)\na := v7(g, t\"2026-01-02T03:04:05.678Z\")\nb := v7(g, t\"2026-01-02T03:04:05.678Z\")\na                     // => uuid(\"019b7ca9-8f2e-7000-8329-edab29a12799\")\na < b                 // => true\ntime(a)               // => time(\"2026-01-02T03:04:05.678Z\")\nv7(g, t\"1969-12-31T23:59:59Z\")   // Error: invalid_value",
-              "line": 207
+              "line": 212
             }
           ],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 217
+            "line": 222
           }
         },
         {
@@ -49483,12 +49539,12 @@
             {
               "kind": "example",
               "code": "v8, namespace_dns := import(\"uuid\")\nv8(namespace_dns, \"www.example.com\")    // => uuid(\"5c146b14-3c52-8afd-938a-375d0df1fbf6\")\nv8(namespace_dns, u\"www.example.com\")   // => uuid(\"5c146b14-3c52-8afd-938a-375d0df1fbf6\")",
-              "line": 385
+              "line": 390
             }
           ],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 390
+            "line": 395
           }
         }
       ],
@@ -49500,7 +49556,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 74
+            "line": 75
           }
         },
         {
@@ -49510,7 +49566,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 54
+            "line": 55
           }
         },
         {
@@ -49520,7 +49576,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 64
+            "line": 65
           }
         },
         {
@@ -49530,7 +49586,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 59
+            "line": 60
           }
         },
         {
@@ -49540,7 +49596,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/uuid/uuid.go",
-            "line": 69
+            "line": 70
           }
         }
       ]
