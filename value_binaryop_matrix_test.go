@@ -132,6 +132,7 @@ func matrixUnaryErr(t *testing.T, name string, op token.Token, rhs core.Value) {
 // dispatch to BinaryOp for any type, undefined/error included (confirmed by reading vm/vm.go); they run
 // core.EqualOperator, which is Value.Equal for every operand but a function (TestMatrix_Function).
 func TestMatrix_Universal(t *testing.T) {
+	t.Parallel()
 	i := core.IntValue(1)
 	s := core.NewStringValue("x")
 	b := core.True
@@ -215,6 +216,7 @@ func TestMatrix_Universal(t *testing.T) {
 // UnaryNot opcode calls IsTrue() directly for every type, confirmed by reading vm/vm.go), so its
 // rows are tested against IsTrue() instead, matching how the VM actually computes it.
 func TestMatrix_Unary(t *testing.T) {
+	t.Parallel()
 	t.Run("! undefined -> true (IsTrue is false, negated)", func(t *testing.T) {
 		ut, uerr := core.Undefined.IsTrue()
 		require.NoError(t, uerr)
@@ -270,6 +272,7 @@ func TestMatrix_Unary(t *testing.T) {
 // directions via matrixBoth — the reversed rows are the only thing that would catch one half of a
 // mirror drifting from the other, or being written with its operands inverted.
 func TestMatrix_NumericArithmetic(t *testing.T) {
+	t.Parallel()
 	dec := func(i int64) core.Value { return core.NewDecimalValue(dec128.FromInt64(i)) }
 	decs := func(s string) core.Value { return core.NewDecimalValue(dec128.FromString(s)) }
 
@@ -317,6 +320,7 @@ func TestMatrix_NumericArithmetic(t *testing.T) {
 // ## Bitwise — byte and int; byte with byte stays a byte, byte with int widens to int; a shift keeps the type of the
 // shifted operand (a byte shifted by an int stays a byte, modular; an int shifted by a byte stays an int)
 func TestMatrix_Bitwise(t *testing.T) {
+	t.Parallel()
 	matrixOK(t, "byte & byte -> byte", core.ByteValue(0xF0), tokens.And, core.ByteValue(0x0F), core.ByteValue(0))
 	matrixOK(t, "int & int -> int", core.IntValue(0xF0), tokens.And, core.IntValue(0x0F), core.IntValue(0))
 	matrixOK(t, "byte << byte -> byte", core.ByteValue(1), tokens.Shl, core.ByteValue(4), core.ByteValue(16))
@@ -346,6 +350,7 @@ func TestMatrix_Bitwise(t *testing.T) {
 // it is an offset (rune's own rules), next to a time / date an offset of 1 ns / 1 day. Two bools add as ints. The
 // bitwise operators are AND / OR / XOR between two bools and raise next to anything else (D-14).
 func TestMatrix_Bool(t *testing.T) {
+	t.Parallel()
 	dec := func(i int64) core.Value { return core.NewDecimalValue(dec128.FromInt64(i)) }
 	decs := func(s string) core.Value { return core.NewDecimalValue(dec128.FromString(s)) }
 	T, F := core.True, core.False
@@ -475,6 +480,7 @@ func TestMatrix_Bool(t *testing.T) {
 
 // ## Ordinal — byte, rune arithmetic against int and same-type
 func TestMatrix_Ordinal(t *testing.T) {
+	t.Parallel()
 	// byte with byte is modular; byte with int widens to int, either side, every arithmetic operator (D-15)
 	matrixOK(t, "byte - byte -> byte (ring subtraction, not a distance)", core.ByteValue(0), tokens.Sub, core.ByteValue(1), core.ByteValue(255))
 	matrixOK(t, "byte + byte -> byte, wraps", core.ByteValue(255), tokens.Add, core.ByteValue(1), core.ByteValue(0))
@@ -554,6 +560,7 @@ func TestMatrix_Ordinal(t *testing.T) {
 // text (not transitive). `in` on text refuses an int (not every int is a code point); bytes reads an in-range int as
 // its octet; a dict or record reads a key as text, a rune or a byte, and refuses a number or a bool.
 func TestMatrix_TextEquality(t *testing.T) {
+	t.Parallel()
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	run := func(s string) core.Value { return core.NewRunesValue([]rune(s), false) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
@@ -644,6 +651,7 @@ func TestMatrix_TextEquality(t *testing.T) {
 
 // ## Sequence/text — concatenation, fixed rank bytes > runes > string
 func TestMatrix_SequenceConcat(t *testing.T) {
+	t.Parallel()
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
 	run := func(s string) core.Value { return core.NewRunesValue([]rune(s), false) }
@@ -716,6 +724,7 @@ func matrixDate(y, m, d int) core.Value {
 }
 
 func TestMatrix_SequenceRemoval(t *testing.T) {
+	t.Parallel()
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
 	run := func(s string) core.Value { return core.NewRunesValue([]rune(s), false) }
@@ -748,6 +757,7 @@ func TestMatrix_SequenceRemoval(t *testing.T) {
 
 // ## Collections — array, dict, record
 func TestMatrix_Collections(t *testing.T) {
+	t.Parallel()
 	arr := func(vs ...int64) core.Value {
 		vals := make([]core.Value, len(vs))
 		for i, v := range vs {
@@ -821,6 +831,7 @@ func TestMatrix_Collections(t *testing.T) {
 // time.Duration is nanoseconds) — not seconds, despite how that might read at a glance. See
 // docs/types.md's "time" section and docs/reference/types/time.md.
 func TestMatrix_Time(t *testing.T) {
+	t.Parallel()
 	baseTime := time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC)
 	epoch := core.NewTimeValue(baseTime)
 	later := core.NewTimeValue(baseTime.Add(5 * time.Nanosecond))
@@ -837,6 +848,7 @@ func TestMatrix_Time(t *testing.T) {
 // .date() member, not an operator). A date has no common order with time or int, and no meaning
 // for date+date, scaling or float days.
 func TestMatrix_Date(t *testing.T) {
+	t.Parallel()
 	day := func(y, m, d int) core.Value {
 		v, _ := civil.New(y, civil.Month(m), d)
 		return core.DateValue(v)
@@ -872,6 +884,7 @@ func TestMatrix_Date(t *testing.T) {
 // An identifier: == compares the 16 octets (false against any non-uuid, its own text included), ordering is the
 // octet order between two uuids only, and no arithmetic, bitwise or unary operator has a meaning.
 func TestMatrix_UUID(t *testing.T) {
+	t.Parallel()
 	u := func(s string) core.Value { return core.UUIDValue(uuid.MustParse(s)) }
 	octets := uuid.MustParse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
 	lo, hi := u("017f22e2-79b0-7cc3-98c4-dc0c0c07398f"), u("017f22e2-79b1-7cc3-98c4-dc0c0c07398f")
@@ -927,6 +940,7 @@ func TestMatrix_UUID(t *testing.T) {
 // derived (regex(), the empty pattern, is the one falsy value), and every other operator raises — a pattern has no
 // order, no arithmetic and no elements.
 func TestMatrix_Regex(t *testing.T) {
+	t.Parallel()
 	re := func(s string) core.Value { return core.RegexValue(regexp.MustCompile(s)) }
 	a, b := re("a+"), re("b")
 	src := core.NewStringValue("a+")
@@ -992,6 +1006,7 @@ func TestMatrix_Regex(t *testing.T) {
 // orders by declaration against an element of its own enum. Every other cell raises: no arithmetic, no bitwise, no
 // concatenation, no order across enums or against any other type, no unary operator; truthiness raises too.
 func TestMatrix_Enum(t *testing.T) {
+	t.Parallel()
 	status := core.NewEnum("status", []string{"pending", "shipped"})
 	color := core.NewEnum("color", []string{"red", "pending"})
 	p, s := status.Element(0), status.Element(1)
@@ -1079,6 +1094,7 @@ func TestMatrix_Enum(t *testing.T) {
 // An exact year fraction adds to a fraction and scales by an int (both sides); ordering is exact against another
 // fraction only. A result outside the type's bounds raises rather than producing a fraction that could not be rebuilt.
 func TestMatrix_FinYearFraction(t *testing.T) {
+	t.Parallel()
 	yf := func(n1, d1, n2, d2 int32) core.Value {
 		return fin.NewYearFractionValue(daycount.Fraction{N1: n1, D1: d1, N2: n2, D2: d2})
 	}
@@ -1107,6 +1123,7 @@ func TestMatrix_FinYearFraction(t *testing.T) {
 // The precision rows below stay explicit, since their whole point is an asymmetric result that a
 // symmetric helper would hide.
 func TestMatrix_Comparisons(t *testing.T) {
+	t.Parallel()
 	dec := func(i int64) core.Value { return core.NewDecimalValue(dec128.FromInt64(i)) }
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
@@ -1176,6 +1193,7 @@ func TestMatrix_Comparisons(t *testing.T) {
 
 // ## Deliberate non-definitions — explicitly decided vm errors, not merely absent
 func TestMatrix_DeliberateNonDefinitions(t *testing.T) {
+	t.Parallel()
 	arr := core.NewArrayValue([]core.Value{core.IntValue(1)}, false)
 
 	matrixErr(t, "int - rune -> vm error (position type, asymmetric)", core.IntValue(1), tokens.Sub, core.RuneValue('a'))
@@ -1198,6 +1216,7 @@ func TestMatrix_DeliberateNonDefinitions(t *testing.T) {
 // is a slot (Value.Equal): it matches any function and nothing else. Every boolean context reads IsTrue, which
 // raises invalid_value for a function.
 func TestMatrix_Function(t *testing.T) {
+	t.Parallel()
 	c, err := kavun.NewScript([]byte("f = func(x) { return x }\nbm = \"ab\".upper"), "f", "bm").Compile()
 	require.NoError(t, err)
 	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
@@ -1281,6 +1300,7 @@ func TestMatrix_Function(t *testing.T) {
 // has no member: it is not defined on a collection (TestMatrix_SequenceRemoval). (The test forms and the
 // contextual defaults stay member-only: an operator operand is always a value.)
 func TestMatrix_MemberOperatorParity(t *testing.T) {
+	t.Parallel()
 	str := func(s string) core.Value { return core.NewStringValue(s) }
 	byt := func(s string) core.Value { return core.NewBytesValue([]byte(s), false) }
 	run := func(s string) core.Value { return core.NewRunesValue([]rune(s), false) }

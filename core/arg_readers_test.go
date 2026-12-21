@@ -69,6 +69,7 @@ func checkArgCells[T any](t *testing.T, read func(name, pos string, a core.Value
 // TestIntArg walks the int row of the parameter table (docs/stdlib.md § The parameter decides the role): an int
 // parameter converts per type only — int, byte, bool — and refuses every other type whatever its value.
 func TestIntArg(t *testing.T) {
+	t.Parallel()
 	checkArgCells(t, core.IntArg, func(got int64, want any) bool { return got == want.(int64) }, []argCell{
 		{"int", core.IntValue(-7), int64(-7), argOK, ""},
 		{"byte", core.ByteValue(200), int64(200), argOK, ""},
@@ -92,6 +93,7 @@ func TestIntArg(t *testing.T) {
 // TestFloatArg walks the float row of the parameter table: float, int (exact: |n| <= 2^53, past it a range check),
 // byte, bool; decimal and text are refused whatever their value.
 func TestFloatArg(t *testing.T) {
+	t.Parallel()
 	checkArgCells(t, core.FloatArg, func(got float64, want any) bool {
 		w := want.(float64)
 		return got == w || (math.IsNaN(got) && math.IsNaN(w))
@@ -120,6 +122,7 @@ func TestFloatArg(t *testing.T) {
 // TestDecimalArg walks the decimal row of the parameter table: decimal, int, byte, bool; float and text are refused
 // whatever their value.
 func TestDecimalArg(t *testing.T) {
+	t.Parallel()
 	checkArgCells(t, core.DecimalArg, func(got dec128.Dec128, want any) bool {
 		w := dec128.FromString(want.(string))
 		return got.Equal(w) && got.Scale() == w.Scale() // the scale is part of the reading
@@ -141,6 +144,7 @@ func TestDecimalArg(t *testing.T) {
 
 // TestDateArg walks the date row of the parameter table: a date, nothing else.
 func TestDateArg(t *testing.T) {
+	t.Parallel()
 	d := mustDate(t, 2026, 3, 1)
 	checkArgCells(t, core.DateArg, func(got civil.Date, want any) bool { return got == want.(civil.Date) }, []argCell{
 		{"date", core.DateValue(d), d, argOK, ""},
@@ -159,6 +163,7 @@ func TestDateArg(t *testing.T) {
 
 // A time given to a date parameter is refused with the conversion to write as the hint; the message is the fact.
 func TestDateArgTimeHint(t *testing.T) {
+	t.Parallel()
 	_, err := core.DateArg("f", "x", core.NewTimeValue(time.Unix(0, 0).UTC()))
 	e := errs.AsError(err)
 	require.True(t, e != nil && e.Hint != nil)
@@ -168,6 +173,7 @@ func TestDateArgTimeHint(t *testing.T) {
 
 // TestTimeArg walks the time row of the parameter table: a time, nothing else.
 func TestTimeArg(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 3, 1, 12, 30, 0, 0, time.UTC)
 	checkArgCells(t, core.TimeArg, func(got time.Time, want any) bool { return got.Equal(want.(time.Time)) }, []argCell{
 		{"time", core.NewTimeValue(at), at, argOK, ""},
@@ -187,6 +193,7 @@ func TestTimeArg(t *testing.T) {
 // TestTextArg walks the text row of the parameter table: text (string, runes, bytes) as its text, a rune or a byte
 // as its one-symbol text; a number, a bool and every other type refused whatever the value.
 func TestTextArg(t *testing.T) {
+	t.Parallel()
 	checkArgCells(t, core.TextArg, func(got string, want any) bool { return got == want.(string) }, []argCell{
 		{"string", core.NewStringValue("ab"), "ab", argOK, ""},
 		{"frozen string", frozenString("ab"), "ab", argOK, ""},
@@ -209,6 +216,7 @@ func TestTextArg(t *testing.T) {
 // where following it keeps the value (a whole float, text the conversion reads, epoch days or unix seconds in range);
 // none otherwise. TestSituationalHintAdvice (kavun_test.go) runs each advice.
 func TestParamRefusalHints(t *testing.T) {
+	t.Parallel()
 	hintOf := func(err error) string {
 		e := errs.AsError(err)
 		require.True(t, e != nil, "not an errs.Error: %v", err)

@@ -12,6 +12,7 @@ import (
 // TestParseSignature pins what ParseSignature keeps of a template: the template verbatim and the pair package
 // signature derives from it. The count sets and the parse errors themselves are signature's tests.
 func TestParseSignature(t *testing.T) {
+	t.Parallel()
 	templates := []string{
 		"()", "(x)", "(width, fill)", "([sep])", "(width[, fill])", "(start, stop[, step])", "(a[, b, c])",
 		"(a[, b[, c]])", "([a[, b]])", "(...parts)", "(first, ...rest)", "() | (components) | (start, stop[, step])",
@@ -36,6 +37,7 @@ func TestParseSignature(t *testing.T) {
 }
 
 func TestMustSignaturePanics(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		require.NotNil(t, recover(), "MustSignature on a malformed template must panic")
 	}()
@@ -43,6 +45,7 @@ func TestMustSignaturePanics(t *testing.T) {
 }
 
 func TestSignatureOf(t *testing.T) {
+	t.Parallel()
 	fixed := core.SignatureOf(2, false)
 	require.Equal(t, 2, fixed.Arity())
 	require.False(t, fixed.IsVariadic())
@@ -60,6 +63,7 @@ func TestSignatureOf(t *testing.T) {
 }
 
 func TestSignatureOfNegativeArityPanics(t *testing.T) {
+	t.Parallel()
 	defer func() {
 		require.NotNil(t, recover(), "SignatureOf with a negative arity must panic")
 	}()
@@ -67,6 +71,7 @@ func TestSignatureOfNegativeArityPanics(t *testing.T) {
 }
 
 func TestSignatureZeroValue(t *testing.T) {
+	t.Parallel()
 	var zero core.Signature
 	require.True(t, zero == core.SignatureOf(0, false))
 	require.Equal(t, 0, zero.Arity())
@@ -77,6 +82,7 @@ func TestSignatureZeroValue(t *testing.T) {
 // TestSignatureSize pins the runtime entry's footprint on a 64-bit platform: the template's string header (16), the
 // arity (8) and the floor span (8) — nothing parsed is retained (the count set lives in package signature).
 func TestSignatureSize(t *testing.T) {
+	t.Parallel()
 	if unsafe.Sizeof(uintptr(0)) != 8 {
 		t.Skip("the size is pinned for 64-bit platforms")
 	}
@@ -84,6 +90,7 @@ func TestSignatureSize(t *testing.T) {
 }
 
 func TestArgCountError(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		sig  core.Signature
 		name string

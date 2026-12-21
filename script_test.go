@@ -72,6 +72,7 @@ func compiledGet(t *testing.T, c *kavun.Compiled, name string, expected any) {
 }
 
 func TestScript_Run(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`a := b; c = b`), "b", "c")
@@ -93,6 +94,7 @@ func TestScript_Run(t *testing.T) {
 }
 
 func TestScript_SetGet(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`a = b; c = test(b); d = test(5)`), "a", "b", "c", "d", "test")
@@ -132,6 +134,7 @@ func TestScript_SetGet(t *testing.T) {
 }
 
 func TestScript_RecurrentRun(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`
@@ -190,6 +193,7 @@ out = count + arr[0]
 }
 
 func TestScript_O3_PredeclaredGlobalsAreNotEliminated(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`
@@ -213,6 +217,7 @@ res = tmp + 32
 // A script declares its own variables (':=' / 'var'); a binding is a variable the host declares, so '=' and every
 // other assignment work on it without a declaration in the script.
 func TestScript_Declaration(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{`a = 1`, `a ?= 1`, `a += 1`, `a++`, `f := func() { a = 1 }`} {
 		_, err := kavun.NewScript([]byte(src)).Compile()
 		require.Error(t, err, src)
@@ -295,6 +300,7 @@ func TestScript_Declaration(t *testing.T) {
 // `string | rune sep`, `int ?limit` (may be unset). A typed binding is checked as a typed variable is — by Set, by
 // every store the script makes into it, and by Run for the value it holds when the run starts.
 func TestTypedBindings(t *testing.T) {
+	t.Parallel()
 	newVM := func() *vm.VM { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }
 	compileWith := func(src string, oc *compiler.OptimizationConfig, bindings ...string) *kavun.Compiled {
 		t.Helper()
@@ -504,6 +510,7 @@ func TestTypedBindings(t *testing.T) {
 }
 
 func TestScript_BuiltinModules(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`math := import("math"); a = math.hypot(3, 4)`), "a")
@@ -537,6 +544,7 @@ func TestScript_BuiltinModules(t *testing.T) {
 // The module grant is checked twice: by the compiler (a compile error) and by the VM that runs the bytecode (Run
 // answers module_not_allowed before the first instruction). Without a grant only the pure modules pass either gate.
 func TestModuleGrant(t *testing.T) {
+	t.Parallel()
 	compileWith := func(src string, grant func(*kavun.Script)) (*kavun.Compiled, error) {
 		s := kavun.NewScript([]byte(src), "out")
 		if grant != nil {
@@ -634,6 +642,7 @@ func TestModuleGrant(t *testing.T) {
 // the bindings Run checks (a slot written without Set), the arguments of VM.Call, ValueOf — as a host error. A module
 // a host hides inside a container is not looked for; it has no truth value.
 func TestHostModuleRefused(t *testing.T) {
+	t.Parallel()
 	isHost := func(err error, context string) {
 		t.Helper()
 		require.Error(t, err)
@@ -707,6 +716,7 @@ func TestHostModuleRefused(t *testing.T) {
 // A compiled script round-trips through its bytecode envelope with its binding names: Set and Get work by name on
 // the decoded copy, which runs like the original; the signer is checked as in vm.Bytecode.Decode.
 func TestCompiledEncode(t *testing.T) {
+	t.Parallel()
 	s := kavun.NewScript([]byte(`helper := func(x) { return x * k }; out = helper(a) + len(name)`), "a", "k", "name", "out")
 	c, err := s.Compile()
 	require.NoError(t, err)
@@ -754,6 +764,7 @@ func TestCompiledEncode(t *testing.T) {
 // A function's result declaration survives an Encode/DecodeCompiled round trip: the count of named results, the
 // spread return's and the end-of-body check's operands, the descriptor's result text.
 func TestCompiledEncodeResults(t *testing.T) {
+	t.Parallel()
 	src := `
 named := func(a) any q, any r = a { q = a * 2 }
 unnamed := func(xs) any, any { return xs... }
@@ -793,6 +804,7 @@ if strict { ends(true) }
 // they name — the decoded copy converts and refuses as the original, a typed rest's elements and a declared list's
 // count hint included.
 func TestCompiledEncodeTypedVariables(t *testing.T) {
+	t.Parallel()
 	src := `
 int n = true
 float f = n
@@ -841,6 +853,7 @@ if mode == 3 { xs := [1]; int p, int q = xs }
 // ParamChecks into the static type checks), the result checks, the end of a typed result, the descriptor — the
 // decoded copy converts and refuses as the original, at the call, the return and the end.
 func TestCompiledEncodeTypedFunctions(t *testing.T) {
+	t.Parallel()
 	src := `
 pad := func(string s, int width, string | rune fill = ' ') string { for len(s) < width { s = fill + s }; return s }
 divmod := func(int a, int b) int q = 0, int r = 0 { q = a / b; r = a % b }
@@ -893,6 +906,7 @@ if mode == 5 { [1, "a"].map(int x => x) }
 // the conditional assignment's keeping read, JumpDefined and value-on-top write, and the soft slice bounds — the
 // decoded copy runs as the original, strict reads raising where they raise.
 func TestCompiledEncodeReadFlags(t *testing.T) {
+	t.Parallel()
 	src := `
 r := {a: 1}
 d := dict({k: 2})
@@ -953,6 +967,7 @@ if strict { out = xs[1:99] }
 
 // The uuid static pool survives an Encode/DecodeCompiled round trip, the folded constant as the literal.
 func TestCompiledEncodeUUID(t *testing.T) {
+	t.Parallel()
 	const canon = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
 	src := `a := uuid"` + canon + `"; b := uuid("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"); out = [a.string(), b.string(), a < b]`
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
@@ -978,6 +993,7 @@ func TestCompiledEncodeUUID(t *testing.T) {
 // restored once per decode, so the decoded copy's elements are equal among themselves, convert from text, iterate,
 // and are refused by typed slots of another enum as the original's are.
 func TestCompiledEncodeEnums(t *testing.T) {
+	t.Parallel()
 	src := `
 type status = enum { pending, shipped, delivered }
 type color = enum { red, pending }
@@ -1322,6 +1338,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 // The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and
 // closure values the decoded copy builds answer the FuncInfo the original's did — template, location, name, result.
 func TestCompiledEncodeFuncInfo(t *testing.T) {
+	t.Parallel()
 	src := `
 mk := func(k) { return func(a, ...rest) { return a * k + len(rest) } }
 f = mk(3)
@@ -1362,6 +1379,7 @@ out = f(2, 0, 0) + h(0, 1) + g(1)
 }
 
 func TestCompiled_Get(t *testing.T) {
+	t.Parallel()
 	c := compile(t, `a = 5`, MAP{"a": core.Undefined})
 	compiledRun(t, c)
 	compiledGet(t, c, "a", int64(5))
@@ -1379,6 +1397,7 @@ func TestCompiled_Get(t *testing.T) {
 }
 
 func Test_IsDefined(t *testing.T) {
+	t.Parallel()
 	c := compile(t, `a = 5`, MAP{"a": core.Undefined})
 	compiledRun(t, c)
 	v, err := c.Get("a")
@@ -1393,6 +1412,7 @@ func Test_IsDefined(t *testing.T) {
 // ctx has no field actiontimes: the read inside the imported module raises key_not_found, and the error reaches
 // the host with the module's frame in its trace.
 func TestScript_ImportError(t *testing.T) {
+	t.Parallel()
 	m := `
 	exp := import("expression")
 	r = exp.check(ctx)
@@ -1434,6 +1454,7 @@ export check := func(ctx) {
 // TestModuleMounts pins where source modules come from (docs/embedding.md § Source modules): mounts only, a module
 // named by its path from the mount root without the extension, read from the one covering mount that holds it.
 func TestModuleMounts(t *testing.T) {
+	t.Parallel()
 	mod := func(src string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(src)} }
 	type mount struct {
 		prefix string
@@ -1609,6 +1630,7 @@ func TestModuleMounts(t *testing.T) {
 // TestModuleMountNames pins a source module's name as its identity everywhere: the cache (one module however it is
 // reached), messages, the names of its functions and body in a trace, its enums, the hints that write it.
 func TestModuleMountNames(t *testing.T) {
+	t.Parallel()
 	fsys := fstest.MapFS{
 		"rules/geo.kvn": {Data: []byte(`export type status = enum { pending, done }
 export f := func() {
@@ -1686,6 +1708,7 @@ func (f foldFS) ReadDir(name string) ([]fs.DirEntry, error) {
 // TestModuleNameExactMatch pins that a module name matches the directory entries exactly, element by element, on a
 // file system that finds a name whatever its case: one file is one module, reached by one name.
 func TestModuleNameExactMatch(t *testing.T) {
+	t.Parallel()
 	fsys := foldFS{fstest.MapFS{
 		"lib/e.kvn":     {Data: []byte(`export type status = enum { a, b }; export v := 1`)},
 		"Rules/Vat.kvn": {Data: []byte(`export v := 2`)},
@@ -1744,6 +1767,7 @@ func TestModuleNameExactMatch(t *testing.T) {
 // TestModuleNameExactMatchOnDisk pins the same on the real file system, when it finds a name whatever its case
 // (macOS, Windows): skipped on a case-sensitive one.
 func TestModuleNameExactMatchOnDisk(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "lib"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "lib", "e.kvn"), []byte(`export v := 1`), 0o600))
@@ -1769,6 +1793,7 @@ func TestModuleNameExactMatchOnDisk(t *testing.T) {
 // TestModuleMountOnDisk pins a directory mounted through os.OpenRoot: its files are modules, a relative symbolic link
 // that stays inside works, and one leading out of it is refused at the import (os.DirFS would follow it).
 func TestModuleMountOnDisk(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "root")
 	write := func(name, src string) {
@@ -1833,6 +1858,7 @@ func TestModuleMountOnDisk(t *testing.T) {
 // Verifies that reassigning a builtin in a script does not leak across independently compiled scripts that share the
 // same VM, and that the builtin remains accessible by name in scripts that do not reassign it.
 func TestScript_BuiltinReassign_VMReuse(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	// Script A shadows the builtin `len` with a constant.
@@ -1870,6 +1896,7 @@ func TestScript_BuiltinReassign_VMReuse(t *testing.T) {
 // Verifies that re-running the same Compiled script multiple times restores the global slot that backs the reassigned
 // builtin from compile-time globals on every run.
 func TestScript_BuiltinReassign_RecurrentRun(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`
@@ -1892,6 +1919,7 @@ out = before + after
 
 // Verifies that builtins shadowed in function-local scopes do not leak to outer scopes.
 func TestScript_BuiltinShadow_Scopes(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`
@@ -1915,6 +1943,7 @@ out = shadowed + builtin_after
 // Verifies that reassigning a builtin in the main script does not affect imported modules: the module compiles with its
 // own fresh symbol table seeded from the original builtins.
 func TestScript_BuiltinReassign_ModuleIsolation(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	scr := kavun.NewScript([]byte(`
@@ -2063,6 +2092,7 @@ e = mod1.double(s)
 }
 
 func TestScript_CustomObjects(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	s := kavun.NewScript([]byte(`a = c1(); s = string(c1); c2 = c1; c2++`), "c1", "s", "a", "c2")

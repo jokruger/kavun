@@ -39,6 +39,7 @@ func resolveExpect(t *testing.T, symbolTable *compiler.SymbolTable, name string,
 }
 
 func TestSymbolTable(t *testing.T) {
+	t.Parallel()
 	/*
 		GLOBAL
 		[0] a

@@ -17,9 +17,17 @@ func mustPanic(t *testing.T, name string, f func()) {
 	f()
 }
 
+// defineOnce binds name to id unless an earlier run of the same test binary (-count=2) already did: the registry
+// is process-global and has no unbinding.
+func defineOnce(id member.ID, name string) {
+	if id.String() != name {
+		member.Define(id, name)
+	}
+}
+
 func TestDefineLookupString(t *testing.T) {
 	id := member.FirstUserDefined + 1
-	member.Define(id, "member_test_round_trip")
+	defineOnce(id, "member_test_round_trip")
 
 	if got := member.Lookup("member_test_round_trip"); got != id {
 		t.Errorf("Lookup: got %d, want %d", got, id)
@@ -46,7 +54,7 @@ func TestUnbound(t *testing.T) {
 
 func TestDefineRefusals(t *testing.T) {
 	id := member.FirstUserDefined + 2
-	member.Define(id, "member_test_taken")
+	defineOnce(id, "member_test_taken")
 
 	mustPanic(t, "Unknown", func() { member.Define(member.Unknown, "member_test_zero") })
 	mustPanic(t, "builtin range", func() { member.Define(member.FirstUserDefined-1, "member_test_builtin_range") })

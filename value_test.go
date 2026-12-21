@@ -43,818 +43,836 @@ func boolValue(b bool) core.Value {
 	return core.BoolValue(b)
 }
 
-func TestObject_Value(t *testing.T) {
-	var v core.Value
-	var x core.Value
-	var s string
-	var bs []byte
-	var err error
-	var i int64
-	var ok bool
+func TestObject(t *testing.T) {
+	t.Parallel()
+	t.Run("Value", func(t *testing.T) {
+		t.Parallel()
+		var v core.Value
+		var x core.Value
+		var s string
+		var bs []byte
+		var err error
+		var i int64
+		var ok bool
 
-	// a decoded time outside years 1..9999 is refused: every time a script holds is in range
-	{
-		good, err := core.NewTimeValue(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).EncodeBinary()
-		require.NoError(t, err)
-		var y core.Value
-		require.NoError(t, y.DecodeBinary(good))
-		// the encoding is the type header (type id, immutability), then the time's gob
-		bad := append(append([]byte{}, good[:2]...), mustGob(t, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))...)
-		err = y.DecodeBinary(bad)
-		require.Error(t, err)
-		require.True(t, strings.Contains(err.Error(), "outside years 1..9999"), err.Error())
-	}
+		// a decoded time outside years 1..9999 is refused: every time a script holds is in range
+		{
+			good, err := core.NewTimeValue(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)).EncodeBinary()
+			require.NoError(t, err)
+			var y core.Value
+			require.NoError(t, y.DecodeBinary(good))
+			// the encoding is the type header (type id, immutability), then the time's gob
+			bad := append(append([]byte{}, good[:2]...), mustGob(t, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))...)
+			err = y.DecodeBinary(bad)
+			require.Error(t, err)
+			require.True(t, strings.Contains(err.Error(), "outside years 1..9999"), err.Error())
+		}
 
-	// Undefined
-	v = core.Undefined
-	require.True(t, v.Type == value.Undefined)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Undefined)
-	require.Equal(t, true, v.Equal(x))
-
-	// Bool
-	v = core.True
-	require.True(t, v.Type == value.Bool)
-	require.Equal(t, true, v.Data != 0)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Bool)
-	require.Equal(t, true, x.Data != 0)
-	require.Equal(t, true, v.Equal(x))
-
-	v = core.False
-	require.True(t, v.Type == value.Bool)
-	require.Equal(t, false, v.Data != 0)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Bool)
-	require.Equal(t, false, x.Data != 0)
-	require.Equal(t, true, v.Equal(x))
-
-	// Byte
-	v = core.ByteValue(123)
-	require.True(t, v.Type == value.Byte)
-	require.Equal(t, byte(123), byte(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Byte)
-	require.Equal(t, byte(123), byte(x.Data))
-	require.Equal(t, true, v.Equal(x))
-
-	// Rune
-	v = core.RuneValue('A')
-	require.True(t, v.Type == value.Rune)
-	require.Equal(t, 'A', rune(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Rune)
-	require.Equal(t, 'A', rune(x.Data))
-	require.Equal(t, true, v.Equal(x))
-
-	// the edges of the domain round-trip: the escape range and U+10FFFF
-	for _, r := range []rune{0xDC80, 0xDCFF, 0x10FFFF, 0} {
-		bs, err = core.RuneValue(r).EncodeBinary()
+		// Undefined
+		v = core.Undefined
+		require.True(t, v.Type == value.Undefined)
+		bs, err = v.EncodeBinary()
 		require.NoError(t, err)
 		err = x.DecodeBinary(bs)
 		require.NoError(t, err)
-		require.True(t, x.Type == value.Rune && rune(x.Data) == r, "%#x", r)
-	}
+		require.True(t, x.Type == value.Undefined)
+		require.Equal(t, true, v.Equal(x))
 
-	// four octets outside the domain are refused, read as an int32 (FF FF FF FF is -1), the target untouched
-	enc, err := core.RuneValue('A').EncodeBinary()
-	require.NoError(t, err)
-	for _, body := range [][]byte{{0x00, 0xD8, 0x00, 0x00}, {0x7F, 0xDC, 0x00, 0x00}, {0x00, 0xDD, 0x00, 0x00},
-		{0x00, 0x00, 0x11, 0x00}, {0xFF, 0xFF, 0xFF, 0xFF}} {
-		forged := append(slices.Clone(enc[:len(enc)-4]), body...)
-		x = core.IntValue(7)
-		err = x.DecodeBinary(forged)
-		e, ok := err.(*errs.Error)
-		require.True(t, ok, "% x: %v", body, err)
-		require.Equal(t, errs.KindBinaryEncoding, e.Kind)
-		require.True(t, strings.Contains(e.Message, "is not a rune"), "%q", e.Message)
-		require.Equal(t, core.IntValue(7), x)
-	}
+		// Bool
+		v = core.True
+		require.True(t, v.Type == value.Bool)
+		require.Equal(t, true, v.Data != 0)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Bool)
+		require.Equal(t, true, x.Data != 0)
+		require.Equal(t, true, v.Equal(x))
 
-	v = core.RuneValue('₴')
-	require.True(t, v.Type == value.Rune)
-	require.Equal(t, '₴', rune(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Rune)
-	require.Equal(t, '₴', rune(x.Data))
-	require.Equal(t, true, v.Equal(x))
+		v = core.False
+		require.True(t, v.Type == value.Bool)
+		require.Equal(t, false, v.Data != 0)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Bool)
+		require.Equal(t, false, x.Data != 0)
+		require.Equal(t, true, v.Equal(x))
 
-	// Int
-	v = core.IntValue(123)
-	require.True(t, v.Type == value.Int)
-	require.Equal(t, int64(123), int64(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Int)
-	require.Equal(t, int64(123), int64(x.Data))
-	require.Equal(t, true, v.Equal(x))
+		// Byte
+		v = core.ByteValue(123)
+		require.True(t, v.Type == value.Byte)
+		require.Equal(t, byte(123), byte(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Byte)
+		require.Equal(t, byte(123), byte(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	v = core.IntValue(-456)
-	require.True(t, v.Type == value.Int)
-	require.Equal(t, int64(-456), int64(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Int)
-	require.Equal(t, int64(-456), int64(x.Data))
-	require.Equal(t, true, v.Equal(x))
+		// Rune
+		v = core.RuneValue('A')
+		require.True(t, v.Type == value.Rune)
+		require.Equal(t, 'A', rune(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Rune)
+		require.Equal(t, 'A', rune(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	// Float
-	v = core.FloatValue(3.14)
-	require.True(t, v.Type == value.Float)
-	require.Equal(t, 3.14, math.Float64frombits(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Float)
-	require.Equal(t, 3.14, math.Float64frombits(x.Data))
-	require.Equal(t, true, v.Equal(x))
+		// the edges of the domain round-trip: the escape range and U+10FFFF
+		for _, r := range []rune{0xDC80, 0xDCFF, 0x10FFFF, 0} {
+			bs, err = core.RuneValue(r).EncodeBinary()
+			require.NoError(t, err)
+			err = x.DecodeBinary(bs)
+			require.NoError(t, err)
+			require.True(t, x.Type == value.Rune && rune(x.Data) == r, "%#x", r)
+		}
 
-	v = core.FloatValue(-2.71828)
-	require.True(t, v.Type == value.Float)
-	require.Equal(t, -2.71828, math.Float64frombits(v.Data))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Float)
-	require.Equal(t, -2.71828, math.Float64frombits(x.Data))
-	require.Equal(t, true, v.Equal(x))
+		// four octets outside the domain are refused, read as an int32 (FF FF FF FF is -1), the target untouched
+		enc, err := core.RuneValue('A').EncodeBinary()
+		require.NoError(t, err)
+		for _, body := range [][]byte{{0x00, 0xD8, 0x00, 0x00}, {0x7F, 0xDC, 0x00, 0x00}, {0x00, 0xDD, 0x00, 0x00},
+			{0x00, 0x00, 0x11, 0x00}, {0xFF, 0xFF, 0xFF, 0xFF}} {
+			forged := append(slices.Clone(enc[:len(enc)-4]), body...)
+			x = core.IntValue(7)
+			err = x.DecodeBinary(forged)
+			e, ok := err.(*errs.Error)
+			require.True(t, ok, "% x: %v", body, err)
+			require.Equal(t, errs.KindBinaryEncoding, e.Kind)
+			require.True(t, strings.Contains(e.Message, "is not a rune"), "%q", e.Message)
+			require.Equal(t, core.IntValue(7), x)
+		}
 
-	// Decimal
-	v = core.NewDecimalValue(dec128.FromString("3.14"))
-	require.True(t, v.Type == value.Decimal)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Decimal)
-	require.Equal(t, true, v.Equal(x))
+		v = core.RuneValue('₴')
+		require.True(t, v.Type == value.Rune)
+		require.Equal(t, '₴', rune(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Rune)
+		require.Equal(t, '₴', rune(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	// a decimal keeps its SCALE across the round trip — 1.50 and 1.5 are different constants
-	v = core.NewDecimalValue(dec128.FromString("1.50"))
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	s, ok = x.AsString()
-	require.True(t, ok)
-	require.Equal(t, "1.50", s)
+		// Int
+		v = core.IntValue(123)
+		require.True(t, v.Type == value.Int)
+		require.Equal(t, int64(123), int64(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Int)
+		require.Equal(t, int64(123), int64(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	// a NaN payload is REFUSED. dec128's UnmarshalBinary accepts it and reports no error, so the error alone is
-	// not a sufficient check; no operation in the language can produce a NaN decimal, and the codec must not be
-	// the one door that lets one in.
-	bs, err = core.NewDecimalValue(dec128.FromString("NaN")).EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.Error(t, err)
-	require.True(t, strings.Contains(err.Error(), "not a number"), err)
+		v = core.IntValue(-456)
+		require.True(t, v.Type == value.Int)
+		require.Equal(t, int64(-456), int64(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Int)
+		require.Equal(t, int64(-456), int64(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	// String
-	v = core.NewStringValue("")
-	require.True(t, v.Type == value.String)
-	s, _ = v.AsString()
-	require.Equal(t, "", s)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.String)
-	s, _ = x.AsString()
-	require.Equal(t, "", s)
-	require.Equal(t, true, v.Equal(x))
+		// Float
+		v = core.FloatValue(3.14)
+		require.True(t, v.Type == value.Float)
+		require.Equal(t, 3.14, math.Float64frombits(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Float)
+		require.Equal(t, 3.14, math.Float64frombits(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	v = core.NewStringValue("hello")
-	require.True(t, v.Type == value.String)
-	s, _ = v.AsString()
-	require.Equal(t, "hello", s)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.String)
-	s, _ = x.AsString()
-	require.Equal(t, "hello", s)
-	require.Equal(t, true, v.Equal(x))
+		v = core.FloatValue(-2.71828)
+		require.True(t, v.Type == value.Float)
+		require.Equal(t, -2.71828, math.Float64frombits(v.Data))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Float)
+		require.Equal(t, -2.71828, math.Float64frombits(x.Data))
+		require.Equal(t, true, v.Equal(x))
 
-	// Runes
-	v = core.NewRunesValue([]rune(""), false)
-	require.True(t, v.Type == value.Runes)
-	s, _ = v.AsString()
-	require.Equal(t, "", s)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Runes)
-	s, _ = x.AsString()
-	require.Equal(t, "", s)
-	require.Equal(t, true, v.Equal(x))
+		// Decimal
+		v = core.NewDecimalValue(dec128.FromString("3.14"))
+		require.True(t, v.Type == value.Decimal)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Decimal)
+		require.Equal(t, true, v.Equal(x))
 
-	v = core.NewRunesValue([]rune("путін хуйло"), false)
-	require.True(t, v.Type == value.Runes)
-	s, _ = v.AsString()
-	require.Equal(t, "путін хуйло", s)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Runes)
-	s, _ = x.AsString()
-	require.Equal(t, "путін хуйло", s)
-	require.Equal(t, true, v.Equal(x))
+		// a decimal keeps its SCALE across the round trip — 1.50 and 1.5 are different constants
+		v = core.NewDecimalValue(dec128.FromString("1.50"))
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		s, ok = x.AsString()
+		require.True(t, ok)
+		require.Equal(t, "1.50", s)
 
-	// escapes round-trip as escapes: adjacent ones whose octets spell a symbol (é, 😀) stay apart
-	for _, rs := range [][]rune{{0xDCC3, 0xDCA9}, {0xDCF0, 0xDC9F, 0xDC98, 0xDC80}, {0xDCC3, 'a', 0xDCFF}, {'é', 0xFFFD}} {
-		v = core.NewRunesValue(rs, false)
+		// a NaN payload is REFUSED. dec128's UnmarshalBinary accepts it and reports no error, so the error alone is
+		// not a sufficient check; no operation in the language can produce a NaN decimal, and the codec must not be
+		// the one door that lets one in.
+		bs, err = core.NewDecimalValue(dec128.FromString("NaN")).EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.Error(t, err)
+		require.True(t, strings.Contains(err.Error(), "not a number"), err)
+
+		// String
+		v = core.NewStringValue("")
+		require.True(t, v.Type == value.String)
+		s, _ = v.AsString()
+		require.Equal(t, "", s)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.String)
+		s, _ = x.AsString()
+		require.Equal(t, "", s)
+		require.Equal(t, true, v.Equal(x))
+
+		v = core.NewStringValue("hello")
+		require.True(t, v.Type == value.String)
+		s, _ = v.AsString()
+		require.Equal(t, "hello", s)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.String)
+		s, _ = x.AsString()
+		require.Equal(t, "hello", s)
+		require.Equal(t, true, v.Equal(x))
+
+		// Runes
+		v = core.NewRunesValue([]rune(""), false)
+		require.True(t, v.Type == value.Runes)
+		s, _ = v.AsString()
+		require.Equal(t, "", s)
 		bs, err = v.EncodeBinary()
 		require.NoError(t, err)
 		err = x.DecodeBinary(bs)
 		require.NoError(t, err)
 		require.True(t, x.Type == value.Runes)
-		require.True(t, slices.Equal(rs, (*core.Runes)(x.Ptr).Elements), "%U → %U", rs, (*core.Runes)(x.Ptr).Elements)
-	}
+		s, _ = x.AsString()
+		require.Equal(t, "", s)
+		require.Equal(t, true, v.Equal(x))
 
-	// a rune outside the domain (no runes value can hold one) is refused, not decoded
-	for _, r := range []rune{0xD800, 0xDFFF, -1, 0x110000} {
-		bs, err = core.NewRunesValue([]rune{'a', r}, false).EncodeBinary()
-		require.NoError(t, err)
-		x = core.IntValue(7)
-		err = x.DecodeBinary(bs)
-		e, ok := err.(*errs.Error)
-		require.True(t, ok, "%#x: %v", r, err)
-		require.Equal(t, errs.KindBinaryEncoding, e.Kind)
-		require.True(t, strings.Contains(e.Message, "element 1"), "%q", e.Message)
-		require.Equal(t, core.IntValue(7), x)
-	}
-
-	// Bytes
-	v = core.NewBytesValue([]byte{}, false)
-	require.True(t, v.Type == value.Bytes)
-	b, _ := v.AsBytes()
-	require.Equal(t, []byte{}, b)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Bytes)
-	b, _ = x.AsBytes()
-	require.Equal(t, []byte{}, b)
-	require.Equal(t, true, v.Equal(x))
-
-	v = core.NewBytesValue([]byte("foo"), false)
-	require.True(t, v.Type == value.Bytes)
-	b, _ = v.AsBytes()
-	require.Equal(t, []byte("foo"), b)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Bytes)
-	b, _ = x.AsBytes()
-	require.Equal(t, []byte("foo"), b)
-	require.Equal(t, true, v.Equal(x))
-
-	// Array
-	v = core.NewArrayValue([]core.Value{}, false)
-	require.True(t, v.Type == value.Array)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Array)
-	require.Equal(t, true, v.Equal(x))
-
-	v = core.NewArrayValue([]core.Value{}, true)
-	require.True(t, v.Type == value.Array)
-	require.True(t, v.Immutable)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Array)
-	require.True(t, x.Immutable)
-	require.Equal(t, true, v.Equal(x))
-
-	v = core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(2)}, false)
-	require.True(t, v.Type == value.Array)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Array)
-	require.Equal(t, true, v.Equal(x))
-
-	// Record
-	v = core.NewRecordValue(map[string]core.Value{}, true)
-	require.True(t, v.Type == value.Record)
-	require.True(t, v.Immutable)
-	require.True(t, v.Immutable)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Record)
-	require.True(t, x.Immutable)
-	require.True(t, x.Immutable)
-	require.Equal(t, true, v.Equal(x))
-
-	v = core.NewRecordValue(map[string]core.Value{"a": core.IntValue(1)}, false)
-	require.True(t, v.Type == value.Record)
-	require.False(t, v.Immutable)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Record)
-	require.False(t, x.Immutable)
-	require.Equal(t, true, v.Equal(x))
-
-	// Map
-	v = core.NewDictValue(map[string]core.Value{}, true)
-	require.True(t, v.Type == value.Dict)
-	require.True(t, v.Immutable)
-	require.True(t, v.Immutable)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Dict)
-	require.True(t, x.Immutable)
-	require.True(t, x.Immutable)
-	require.Equal(t, true, v.Equal(x))
-
-	v = core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false)
-	require.True(t, v.Type == value.Dict)
-	require.False(t, v.Immutable)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Dict)
-	require.False(t, x.Immutable)
-	require.Equal(t, true, v.Equal(x))
-
-	// Error
-	v = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
-	require.True(t, v.Type == value.Error)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Error)
-	require.Equal(t, true, v.Equal(x))
-
-	x = core.NewStringValue("some error")
-	v = core.NewErrorValue(x, core.KindUser, errs.CategoryUser, false)
-	require.True(t, v.Type == value.Error)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Error)
-	require.Equal(t, true, v.Equal(x))
-
-	// Time
-	v = core.NewTimeValue(time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC))
-	require.True(t, v.Type == value.Time)
-	tm, _ := v.AsTime()
-	require.Equal(t, time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC), tm)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Time)
-	tm, _ = x.AsTime()
-	require.Equal(t, time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC), tm)
-	require.Equal(t, true, v.Equal(x))
-
-	// Date: a primitive (epoch days in Data); the binary form is 4 bytes and decoding re-validates the range
-	jan31, _ := civil.New(2026, 1, 31)
-	v = core.DateValue(jan31)
-	require.True(t, v.Type == value.Date)
-	require.True(t, v.IsPrimitive())
-	dd, _ := v.AsDate()
-	require.Equal(t, "2026-01-31", dd.String())
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	require.Equal(t, 2+4, len(bs))
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Date)
-	require.Equal(t, true, v.Equal(x))
-	bad := append([]byte{}, bs...)
-	bad[2], bad[3], bad[4], bad[5] = 0xff, 0xff, 0xff, 0x7f // far past 9999-12-31
-	require.Error(t, x.DecodeBinary(bad))
-	dv, err := kavun.ValueOf(jan31) // a host hands fin128's civil.Date straight in
-	require.NoError(t, err)
-	require.Equal(t, true, dv.Equal(v))
-
-	// uuid: a heap scalar over the standard library's uuid.UUID; the binary form is the 16 octets
-	gu := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
-	v = core.UUIDValue(gu)
-	require.True(t, v.Type == value.UUID)
-	require.True(t, v.Immutable)
-	require.False(t, v.IsPrimitive())
-	require.Equal(t, "f81d4fae-7dec-11d0-a765-00a0c91e6bf6", v.Interface().(uuid.UUID).String())
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	require.Equal(t, 2+16, len(bs))
-	require.True(t, slices.Equal(gu[:], bs[2:]))
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.UUID)
-	require.Equal(t, true, v.Equal(x))
-	require.Error(t, x.DecodeBinary(append(append([]byte{}, bs...), 0))) // 17 octets
-	require.Error(t, x.DecodeBinary(bs[:len(bs)-1]))                     // 15 octets
-	js, err := v.EncodeJSON()
-	require.NoError(t, err)
-	require.Equal(t, `"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, string(js))
-	uv, err := kavun.ValueOf(gu) // a host hands the standard library's uuid.UUID straight in
-	require.NoError(t, err)
-	require.True(t, uv.Type == value.UUID)
-	require.Equal(t, true, uv.Equal(v))
-	gu[0] = 0 // the value holds its own copy
-	require.Equal(t, true, uv.Equal(v))
-
-	// regex: a heap scalar over a compiled *regexp.Regexp; the binary form is the source, compiled again on decode
-	v = core.RegexValue(regexp.MustCompile(`(?P<y>[0-9]{4})-é+`))
-	require.True(t, v.Type == value.Regex)
-	require.True(t, v.Immutable)
-	require.False(t, v.IsPrimitive())
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	require.Equal(t, `(?P<y>[0-9]{4})-é+`, string(bs[2:]))
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.Regex)
-	require.Equal(t, true, v.Equal(x))
-	require.Equal(t, `(?P<y>[0-9]{4})-é+`, core.RegexOf(x).String())
-	require.Error(t, x.DecodeBinary(append(append([]byte{}, bs[:2]...), "(a"...))) // a source that does not compile
-	bs, err = core.EmptyRegexValue().EncodeBinary()
-	require.NoError(t, err)
-	require.NoError(t, x.DecodeBinary(bs))
-	require.Equal(t, true, x.Equal(core.EmptyRegexValue()))
-	js, err = v.EncodeJSON()
-	require.NoError(t, err)
-	require.Equal(t, `"(?P<y>[0-9]{4})-é+"`, string(js))
-
-	// fin.year_fraction: 4 × int32, and decoding re-checks the invariant
-	v = fin.NewYearFractionValue(daycount.Fraction{N1: 184, D1: 365, N2: 182, D2: 366})
-	require.True(t, v.Type == value.FinYearFraction)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	require.Equal(t, 2+16, len(bs))
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.Equal(t, true, v.Equal(x))
-	bad = append([]byte{}, bs...)
-	bad[6], bad[7], bad[8], bad[9] = 0, 0, 0, 0 // D1 = 0
-	require.Error(t, x.DecodeBinary(bad))
-
-	// the exported Go constructor never leaks core.ErrArgCount: a Go caller has no dispatcher to translate it
-	_, err = fin.NewTieredChargesFrom("fin.tiered_charges", []core.Value{core.IntValue(1), core.IntValue(2)})
-	require.False(t, errors.Is(err, core.ErrArgCount))
-	require.Equal(t, "wrong_num_arguments: (fin.tiered_charges) expected () | (string table) | (array bands, decimal min, decimal max), got (int, int)", err.Error())
-	// … quoting the module function's declared template, and accepting what the function accepts: no argument is the
-	// zero table
-	def, ok := core.LookupModule("fin")
-	require.True(t, ok)
-	require.True(t, strings.Contains(err.Error(), "expected "+core.ValueTypes[def.Type].Methods[members.TieredCharges].Sig.Template()+", got"), err.Error())
-	zero, err := fin.NewTieredChargesFrom("fin.tiered_charges", nil)
-	require.NoError(t, err)
-	require.True(t, zero.Equal(fin.NewTieredChargesValue(fin.TieredChargesDefault)), zero.String())
-
-	// the fin tables: the binary form is the text form, re-validated through the constructor on decode
-	for _, tc := range []struct {
-		build func(string) (core.Value, error)
-		text  string
-	}{
-		{func(s string) (core.Value, error) { return fin.NewTieredRatesFrom("t", core.NewStringValue(s)) }, "0:0.005, 1000:0.007"},
-		{func(s string) (core.Value, error) {
-			return fin.NewTieredChargesFrom("t", []core.Value{core.NewStringValue(s)})
-		}, "0:0.015+2.00, 1000:0.01; min=25, max=500"},
-		{func(s string) (core.Value, error) { return fin.NewDatedRatesFrom("t", core.NewStringValue(s)) }, "2026-01-01:0.04, 2026-07-01:0.02"},
-		{func(s string) (core.Value, error) { return fin.NewDatedChargesFrom("t", core.NewStringValue(s)) }, "2024-01-01:25.00"},
-	} {
-		v, err = tc.build(tc.text)
-		require.NoError(t, err)
+		v = core.NewRunesValue([]rune("путін хуйло"), false)
+		require.True(t, v.Type == value.Runes)
+		s, _ = v.AsString()
+		require.Equal(t, "путін хуйло", s)
 		bs, err = v.EncodeBinary()
 		require.NoError(t, err)
 		err = x.DecodeBinary(bs)
 		require.NoError(t, err)
+		require.True(t, x.Type == value.Runes)
+		s, _ = x.AsString()
+		require.Equal(t, "путін хуйло", s)
 		require.Equal(t, true, v.Equal(x))
-		bad = append([]byte{bs[0], bs[1]}, []byte("0:x")...)
-		require.Error(t, x.DecodeBinary(bad))
-	}
 
-	// IntRange
-	v = core.NewIntRangeValue(0, 0, 1)
-	require.True(t, v.Type == value.IntRange)
-	rng := (*core.IntRange)(v.Ptr)
-	require.True(t, rng.Empty())
-	require.Equal(t, int64(0), rng.Len())
-	v = core.NewIntRangeValue(0, 10, 1)
-	require.NoError(t, err)
-	rng = (*core.IntRange)(v.Ptr)
-	require.False(t, rng.Empty())
-	require.Equal(t, int64(10), rng.Len())
-	i, ok = rng.Get(0)
-	require.True(t, ok)
-	require.Equal(t, int64(0), i)
-	i, ok = rng.Get(9)
-	require.True(t, ok)
-	require.Equal(t, int64(9), i)
-	i, ok = rng.Get(10)
-	require.False(t, ok)
-	v = core.NewIntRangeValue(10, 0, 1)
-	rng = (*core.IntRange)(v.Ptr)
-	require.False(t, rng.Empty())
-	require.Equal(t, int64(10), rng.Len())
-	i, ok = rng.Get(0)
-	require.True(t, ok)
-	require.Equal(t, int64(10), i)
-	i, ok = rng.Get(9)
-	require.True(t, ok)
-	require.Equal(t, int64(1), i)
-	i, ok = rng.Get(10)
-	require.False(t, ok)
+		// escapes round-trip as escapes: adjacent ones whose octets spell a symbol (é, 😀) stay apart
+		for _, rs := range [][]rune{{0xDCC3, 0xDCA9}, {0xDCF0, 0xDC9F, 0xDC98, 0xDC80}, {0xDCC3, 'a', 0xDCFF}, {'é', 0xFFFD}} {
+			v = core.NewRunesValue(rs, false)
+			bs, err = v.EncodeBinary()
+			require.NoError(t, err)
+			err = x.DecodeBinary(bs)
+			require.NoError(t, err)
+			require.True(t, x.Type == value.Runes)
+			require.True(t, slices.Equal(rs, (*core.Runes)(x.Ptr).Elements), "%U → %U", rs, (*core.Runes)(x.Ptr).Elements)
+		}
 
-	v = core.NewIntRangeValue(0, 10, 2)
-	require.True(t, v.Type == value.IntRange)
-	rng = (*core.IntRange)(v.Ptr)
-	require.Equal(t, int64(0), rng.Start)
-	require.Equal(t, int64(10), rng.Stop)
-	require.Equal(t, int64(2), rng.Step)
-	bs, err = v.EncodeBinary()
-	require.NoError(t, err)
-	err = x.DecodeBinary(bs)
-	require.NoError(t, err)
-	require.True(t, x.Type == value.IntRange)
-	rng = (*core.IntRange)(x.Ptr)
-	require.Equal(t, int64(0), rng.Start)
-	require.Equal(t, int64(10), rng.Stop)
-	require.Equal(t, int64(2), rng.Step)
-	require.Equal(t, true, v.Equal(x))
-}
+		// a rune outside the domain (no runes value can hold one) is refused, not decoded
+		for _, r := range []rune{0xD800, 0xDFFF, -1, 0x110000} {
+			bs, err = core.NewRunesValue([]rune{'a', r}, false).EncodeBinary()
+			require.NoError(t, err)
+			x = core.IntValue(7)
+			err = x.DecodeBinary(bs)
+			e, ok := err.(*errs.Error)
+			require.True(t, ok, "%#x: %v", r, err)
+			require.Equal(t, errs.KindBinaryEncoding, e.Kind)
+			require.True(t, strings.Contains(e.Message, "element 1"), "%q", e.Message)
+			require.Equal(t, core.IntValue(7), x)
+		}
 
-func TestObject_TypeName(t *testing.T) {
-	var err error
-	var o core.Value
-
-	o = core.IntValue(0)
-	require.Equal(t, "int", o.TypeName())
-
-	o = core.FloatValue(0)
-	require.Equal(t, "float", o.TypeName())
-
-	o = core.ByteValue(0)
-	require.Equal(t, "byte", o.TypeName())
-
-	o = core.RuneValue(0)
-	require.Equal(t, "rune", o.TypeName())
-
-	o = core.NewStringValue("")
-	require.NoError(t, err)
-	require.Equal(t, "string", o.TypeName())
-
-	o = core.False
-	require.Equal(t, "bool", o.TypeName())
-
-	o = core.NewArrayValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "array", o.TypeName())
-
-	o = core.NewArrayValue(nil, true)
-	require.NoError(t, err)
-	require.Equal(t, "immutable-array", o.TypeName())
-
-	o = core.NewRecordValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "record", o.TypeName())
-
-	o = core.NewRecordValue(nil, true)
-	require.NoError(t, err)
-	require.Equal(t, "immutable-record", o.TypeName())
-
-	o = core.NewDictValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "dict", o.TypeName())
-
-	o = core.NewDictValue(nil, true)
-	require.NoError(t, err)
-	require.Equal(t, "immutable-dict", o.TypeName())
-
-	o = core.NewBuiltinClosureValue("fn", core.SignatureOf(0, false), nil)
-	require.NoError(t, err)
-	require.Equal(t, "<builtin-closure:fn/0>", o.TypeName())
-
-	o = core.Undefined
-	require.Equal(t, "undefined", o.TypeName())
-
-	o = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
-	require.NoError(t, err)
-	require.Equal(t, "error", o.TypeName())
-
-	o = core.NewBytesValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "bytes", o.TypeName())
-
-	o = core.NewIntRangeValue(1, 10, 1)
-	require.NoError(t, err)
-	require.Equal(t, "range", o.TypeName())
-}
-
-func TestObject_IsTrue(t *testing.T) {
-	// IsTrue is fallible by design: an error-state value (e.g. NaN) raises in a
-	// boolean context. Every value here is a domain value, so no error occurs.
-	isTrue := func(v core.Value) bool {
-		res, err := v.IsTrue()
+		// Bytes
+		v = core.NewBytesValue([]byte{}, false)
+		require.True(t, v.Type == value.Bytes)
+		b, _ := v.AsBytes()
+		require.Equal(t, []byte{}, b)
+		bs, err = v.EncodeBinary()
 		require.NoError(t, err)
-		return res
-	}
-	var err error
-	var o core.Value
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Bytes)
+		b, _ = x.AsBytes()
+		require.Equal(t, []byte{}, b)
+		require.Equal(t, true, v.Equal(x))
 
-	// 0 is false, non-zero is true
-	o = core.IntValue(0)
-	require.False(t, isTrue(o))
-	o = core.IntValue(1)
-	require.True(t, isTrue(o))
-	o = core.IntValue(123)
-	require.True(t, isTrue(o))
-	o = core.IntValue(-456)
-	require.True(t, isTrue(o))
+		v = core.NewBytesValue([]byte("foo"), false)
+		require.True(t, v.Type == value.Bytes)
+		b, _ = v.AsBytes()
+		require.Equal(t, []byte("foo"), b)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Bytes)
+		b, _ = x.AsBytes()
+		require.Equal(t, []byte("foo"), b)
+		require.Equal(t, true, v.Equal(x))
 
-	// zero is false, non-zero is true (the same rule as int and decimal);
-	// NaN is an error state and raises instead of answering
-	o = core.FloatValue(0)
-	require.False(t, isTrue(o))
-	o = core.FloatValue(1)
-	require.True(t, isTrue(o))
-	o = core.FloatValue(-0.5)
-	require.True(t, isTrue(o))
-	_, nanErr := core.FloatValue(math.NaN()).IsTrue()
-	require.Error(t, nanErr)
+		// Array
+		v = core.NewArrayValue([]core.Value{}, false)
+		require.True(t, v.Type == value.Array)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Array)
+		require.Equal(t, true, v.Equal(x))
 
-	// non-zero char is true
-	o = core.RuneValue(' ')
-	require.True(t, isTrue(o))
-	o = core.RuneValue('T')
-	require.True(t, isTrue(o))
+		v = core.NewArrayValue([]core.Value{}, true)
+		require.True(t, v.Type == value.Array)
+		require.True(t, v.Immutable)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Array)
+		require.True(t, x.Immutable)
+		require.Equal(t, true, v.Equal(x))
 
-	// empty string is false, non-empty string is true
-	o = core.NewStringValue("")
-	require.NoError(t, err)
-	require.False(t, isTrue(o))
-	o = core.NewStringValue(" ")
-	require.NoError(t, err)
-	require.True(t, isTrue(o))
+		v = core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(2)}, false)
+		require.True(t, v.Type == value.Array)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Array)
+		require.Equal(t, true, v.Equal(x))
 
-	// empty array is false, non-empty array is true
-	o = core.NewArrayValue(nil, false)
-	require.NoError(t, err)
-	require.False(t, isTrue(o))
-	o = core.NewArrayValue([]core.Value{core.Undefined}, false)
-	require.NoError(t, err)
-	require.True(t, isTrue(o))
+		// Record
+		v = core.NewRecordValue(map[string]core.Value{}, true)
+		require.True(t, v.Type == value.Record)
+		require.True(t, v.Immutable)
+		require.True(t, v.Immutable)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Record)
+		require.True(t, x.Immutable)
+		require.True(t, x.Immutable)
+		require.Equal(t, true, v.Equal(x))
 
-	// empty record is false, non-empty record is true
-	o = core.NewRecordValue(nil, false)
-	require.NoError(t, err)
-	require.False(t, isTrue(o))
-	o = core.NewRecordValue(map[string]core.Value{"a": core.Undefined}, false)
-	require.NoError(t, err)
-	require.True(t, isTrue(o))
+		v = core.NewRecordValue(map[string]core.Value{"a": core.IntValue(1)}, false)
+		require.True(t, v.Type == value.Record)
+		require.False(t, v.Immutable)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Record)
+		require.False(t, x.Immutable)
+		require.Equal(t, true, v.Equal(x))
 
-	// undefined is false
-	o = core.Undefined
-	require.False(t, isTrue(o))
+		// Map
+		v = core.NewDictValue(map[string]core.Value{}, true)
+		require.True(t, v.Type == value.Dict)
+		require.True(t, v.Immutable)
+		require.True(t, v.Immutable)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Dict)
+		require.True(t, x.Immutable)
+		require.True(t, x.Immutable)
+		require.Equal(t, true, v.Equal(x))
 
-	// error is unconditionally true, regardless of kind/payload — supports the "undefined on
-	// success, error on failure" idiom reading naturally as `if x`/`if !x` (see docs/types.md's
-	// "undefined"/"error" sections)
-	o = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
-	require.NoError(t, err)
-	require.True(t, isTrue(o))
+		v = core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false)
+		require.True(t, v.Type == value.Dict)
+		require.False(t, v.Immutable)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Dict)
+		require.False(t, x.Immutable)
+		require.Equal(t, true, v.Equal(x))
 
-	// empty bytes is false, non-empty bytes is true
-	o = core.NewBytesValue(nil, false)
-	require.NoError(t, err)
-	require.False(t, isTrue(o))
-	o = core.NewBytesValue([]byte{1, 2}, false)
-	require.NoError(t, err)
-	require.True(t, isTrue(o))
+		// Error
+		v = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
+		require.True(t, v.Type == value.Error)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Error)
+		require.Equal(t, true, v.Equal(x))
 
-	// empty range is false, non-empty range is true
-	o = core.NewIntRangeValue(0, 0, 1)
-	require.NoError(t, err)
-	require.False(t, isTrue(o))
-	o = core.NewIntRangeValue(0, 10, 1)
-	require.NoError(t, err)
-	require.True(t, isTrue(o))
+		x = core.NewStringValue("some error")
+		v = core.NewErrorValue(x, core.KindUser, errs.CategoryUser, false)
+		require.True(t, v.Type == value.Error)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Error)
+		require.Equal(t, true, v.Equal(x))
 
-	// byte
-	o = core.ByteValue(0)
-	require.False(t, isTrue(o))
-	o = core.ByteValue(123)
-	require.True(t, isTrue(o))
-}
+		// Time
+		v = core.NewTimeValue(time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC))
+		require.True(t, v.Type == value.Time)
+		tm, _ := v.AsTime()
+		require.Equal(t, time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC), tm)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Time)
+		tm, _ = x.AsTime()
+		require.Equal(t, time.Date(2024, time.June, 1, 12, 0, 0, 0, time.UTC), tm)
+		require.Equal(t, true, v.Equal(x))
 
-func TestObject_String(t *testing.T) {
-	var err error
-	var o core.Value
-	var x core.Value
+		// Date: a primitive (epoch days in Data); the binary form is 4 bytes and decoding re-validates the range
+		jan31, _ := civil.New(2026, 1, 31)
+		v = core.DateValue(jan31)
+		require.True(t, v.Type == value.Date)
+		require.True(t, v.IsPrimitive())
+		dd, _ := v.AsDate()
+		require.Equal(t, "2026-01-31", dd.String())
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		require.Equal(t, 2+4, len(bs))
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Date)
+		require.Equal(t, true, v.Equal(x))
+		bad := append([]byte{}, bs...)
+		bad[2], bad[3], bad[4], bad[5] = 0xff, 0xff, 0xff, 0x7f // far past 9999-12-31
+		require.Error(t, x.DecodeBinary(bad))
+		dv, err := kavun.ValueOf(jan31) // a host hands fin128's civil.Date straight in
+		require.NoError(t, err)
+		require.Equal(t, true, dv.Equal(v))
 
-	o = core.IntValue(0)
-	require.Equal(t, "0", o.String())
+		// uuid: a heap scalar over the standard library's uuid.UUID; the binary form is the 16 octets
+		gu := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
+		v = core.UUIDValue(gu)
+		require.True(t, v.Type == value.UUID)
+		require.True(t, v.Immutable)
+		require.False(t, v.IsPrimitive())
+		require.Equal(t, "f81d4fae-7dec-11d0-a765-00a0c91e6bf6", v.Interface().(uuid.UUID).String())
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		require.Equal(t, 2+16, len(bs))
+		require.True(t, slices.Equal(gu[:], bs[2:]))
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.UUID)
+		require.Equal(t, true, v.Equal(x))
+		require.Error(t, x.DecodeBinary(append(append([]byte{}, bs...), 0))) // 17 octets
+		require.Error(t, x.DecodeBinary(bs[:len(bs)-1]))                     // 15 octets
+		js, err := v.EncodeJSON()
+		require.NoError(t, err)
+		require.Equal(t, `"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, string(js))
+		uv, err := kavun.ValueOf(gu) // a host hands the standard library's uuid.UUID straight in
+		require.NoError(t, err)
+		require.True(t, uv.Type == value.UUID)
+		require.Equal(t, true, uv.Equal(v))
+		gu[0] = 0 // the value holds its own copy
+		require.Equal(t, true, uv.Equal(v))
 
-	o = core.IntValue(1)
-	require.Equal(t, "1", o.String())
+		// regex: a heap scalar over a compiled *regexp.Regexp; the binary form is the source, compiled again on decode
+		v = core.RegexValue(regexp.MustCompile(`(?P<y>[0-9]{4})-é+`))
+		require.True(t, v.Type == value.Regex)
+		require.True(t, v.Immutable)
+		require.False(t, v.IsPrimitive())
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		require.Equal(t, `(?P<y>[0-9]{4})-é+`, string(bs[2:]))
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.Regex)
+		require.Equal(t, true, v.Equal(x))
+		require.Equal(t, `(?P<y>[0-9]{4})-é+`, core.RegexOf(x).String())
+		require.Error(t, x.DecodeBinary(append(append([]byte{}, bs[:2]...), "(a"...))) // a source that does not compile
+		bs, err = core.EmptyRegexValue().EncodeBinary()
+		require.NoError(t, err)
+		require.NoError(t, x.DecodeBinary(bs))
+		require.Equal(t, true, x.Equal(core.EmptyRegexValue()))
+		js, err = v.EncodeJSON()
+		require.NoError(t, err)
+		require.Equal(t, `"(?P<y>[0-9]{4})-é+"`, string(js))
 
-	// the display form of a float always carries its point, so it never reads back as an int
-	o = core.FloatValue(0)
-	require.Equal(t, "0.0", o.String())
+		// fin.year_fraction: 4 × int32, and decoding re-checks the invariant
+		v = fin.NewYearFractionValue(daycount.Fraction{N1: 184, D1: 365, N2: 182, D2: 366})
+		require.True(t, v.Type == value.FinYearFraction)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		require.Equal(t, 2+16, len(bs))
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.Equal(t, true, v.Equal(x))
+		bad = append([]byte{}, bs...)
+		bad[6], bad[7], bad[8], bad[9] = 0, 0, 0, 0 // D1 = 0
+		require.Error(t, x.DecodeBinary(bad))
 
-	o = core.FloatValue(1)
-	require.Equal(t, "1.0", o.String())
+		// the exported Go constructor never leaks core.ErrArgCount: a Go caller has no dispatcher to translate it
+		_, err = fin.NewTieredChargesFrom("fin.tiered_charges", []core.Value{core.IntValue(1), core.IntValue(2)})
+		require.False(t, errors.Is(err, core.ErrArgCount))
+		require.Equal(t, "wrong_num_arguments: (fin.tiered_charges) expected () | (string table) | (array bands, decimal min, decimal max), got (int, int)", err.Error())
+		// … quoting the module function's declared template, and accepting what the function accepts: no argument is the
+		// zero table
+		def, ok := core.LookupModule("fin")
+		require.True(t, ok)
+		require.True(t, strings.Contains(err.Error(), "expected "+core.ValueTypes[def.Type].Methods[members.TieredCharges].Sig.Template()+", got"), err.Error())
+		zero, err := fin.NewTieredChargesFrom("fin.tiered_charges", nil)
+		require.NoError(t, err)
+		require.True(t, zero.Equal(fin.NewTieredChargesValue(fin.TieredChargesDefault)), zero.String())
 
-	o = core.FloatValue(1.5)
-	require.Equal(t, "1.5", o.String())
+		// the fin tables: the binary form is the text form, re-validated through the constructor on decode
+		for _, tc := range []struct {
+			build func(string) (core.Value, error)
+			text  string
+		}{
+			{func(s string) (core.Value, error) { return fin.NewTieredRatesFrom("t", core.NewStringValue(s)) }, "0:0.005, 1000:0.007"},
+			{func(s string) (core.Value, error) {
+				return fin.NewTieredChargesFrom("t", []core.Value{core.NewStringValue(s)})
+			}, "0:0.015+2.00, 1000:0.01; min=25, max=500"},
+			{func(s string) (core.Value, error) { return fin.NewDatedRatesFrom("t", core.NewStringValue(s)) }, "2026-01-01:0.04, 2026-07-01:0.02"},
+			{func(s string) (core.Value, error) { return fin.NewDatedChargesFrom("t", core.NewStringValue(s)) }, "2024-01-01:25.00"},
+		} {
+			v, err = tc.build(tc.text)
+			require.NoError(t, err)
+			bs, err = v.EncodeBinary()
+			require.NoError(t, err)
+			err = x.DecodeBinary(bs)
+			require.NoError(t, err)
+			require.Equal(t, true, v.Equal(x))
+			bad = append([]byte{bs[0], bs[1]}, []byte("0:x")...)
+			require.Error(t, x.DecodeBinary(bad))
+		}
 
-	// the text CONVERSION stays bare: 3 == 3.0, so both must key and join alike
-	s, ok := core.FloatValue(3).AsString()
-	require.True(t, ok)
-	require.Equal(t, "3", s)
+		// IntRange
+		v = core.NewIntRangeValue(0, 0, 1)
+		require.True(t, v.Type == value.IntRange)
+		rng := (*core.IntRange)(v.Ptr)
+		require.True(t, rng.Empty())
+		require.Equal(t, int64(0), rng.Len())
+		v = core.NewIntRangeValue(0, 10, 1)
+		require.NoError(t, err)
+		rng = (*core.IntRange)(v.Ptr)
+		require.False(t, rng.Empty())
+		require.Equal(t, int64(10), rng.Len())
+		i, ok = rng.Get(0)
+		require.True(t, ok)
+		require.Equal(t, int64(0), i)
+		i, ok = rng.Get(9)
+		require.True(t, ok)
+		require.Equal(t, int64(9), i)
+		i, ok = rng.Get(10)
+		require.False(t, ok)
+		v = core.NewIntRangeValue(10, 0, 1)
+		rng = (*core.IntRange)(v.Ptr)
+		require.False(t, rng.Empty())
+		require.Equal(t, int64(10), rng.Len())
+		i, ok = rng.Get(0)
+		require.True(t, ok)
+		require.Equal(t, int64(10), i)
+		i, ok = rng.Get(9)
+		require.True(t, ok)
+		require.Equal(t, int64(1), i)
+		i, ok = rng.Get(10)
+		require.False(t, ok)
 
-	o = core.RuneValue(' ')
-	require.Equal(t, "' '", o.String())
+		v = core.NewIntRangeValue(0, 10, 2)
+		require.True(t, v.Type == value.IntRange)
+		rng = (*core.IntRange)(v.Ptr)
+		require.Equal(t, int64(0), rng.Start)
+		require.Equal(t, int64(10), rng.Stop)
+		require.Equal(t, int64(2), rng.Step)
+		bs, err = v.EncodeBinary()
+		require.NoError(t, err)
+		err = x.DecodeBinary(bs)
+		require.NoError(t, err)
+		require.True(t, x.Type == value.IntRange)
+		rng = (*core.IntRange)(x.Ptr)
+		require.Equal(t, int64(0), rng.Start)
+		require.Equal(t, int64(10), rng.Stop)
+		require.Equal(t, int64(2), rng.Step)
+		require.Equal(t, true, v.Equal(x))
+	})
 
-	o = core.RuneValue('T')
-	require.Equal(t, "'T'", o.String())
+	t.Run("TypeName", func(t *testing.T) {
+		t.Parallel()
+		var err error
+		var o core.Value
 
-	o = core.NewStringValue("")
-	require.NoError(t, err)
-	require.Equal(t, `""`, o.String())
+		o = core.IntValue(0)
+		require.Equal(t, "int", o.TypeName())
 
-	o = core.NewStringValue(" ")
-	require.NoError(t, err)
-	require.Equal(t, `" "`, o.String())
+		o = core.FloatValue(0)
+		require.Equal(t, "float", o.TypeName())
 
-	o = core.NewArrayValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "[]", o.String())
+		o = core.ByteValue(0)
+		require.Equal(t, "byte", o.TypeName())
 
-	o = core.NewRecordValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "{}", o.String())
+		o = core.RuneValue(0)
+		require.Equal(t, "rune", o.TypeName())
 
-	o = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
-	require.NoError(t, err)
-	require.Equal(t, "error()", o.String())
+		o = core.NewStringValue("")
+		require.NoError(t, err)
+		require.Equal(t, "string", o.TypeName())
 
-	x = core.NewStringValue("error 1")
-	require.NoError(t, err)
-	o = core.NewErrorValue(x, core.KindUser, errs.CategoryUser, false)
-	require.NoError(t, err)
-	require.Equal(t, `error("error 1")`, o.String())
+		o = core.False
+		require.Equal(t, "bool", o.TypeName())
 
-	o = core.Undefined
-	require.Equal(t, "undefined", o.String())
+		o = core.NewArrayValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "array", o.TypeName())
 
-	o = core.NewBytesValue(nil, false)
-	require.NoError(t, err)
-	require.Equal(t, "bytes([])", o.String())
+		o = core.NewArrayValue(nil, true)
+		require.NoError(t, err)
+		require.Equal(t, "immutable-array", o.TypeName())
 
-	o = core.NewBytesValue([]byte("foo"), false)
-	require.NoError(t, err)
-	require.Equal(t, "bytes([102, 111, 111])", o.String())
+		o = core.NewRecordValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "record", o.TypeName())
 
-	o = core.NewIntRangeValue(0, 10, 2)
-	require.NoError(t, err)
-	require.Equal(t, "range(0, 10, 2)", o.String())
+		o = core.NewRecordValue(nil, true)
+		require.NoError(t, err)
+		require.Equal(t, "immutable-record", o.TypeName())
+
+		o = core.NewDictValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "dict", o.TypeName())
+
+		o = core.NewDictValue(nil, true)
+		require.NoError(t, err)
+		require.Equal(t, "immutable-dict", o.TypeName())
+
+		o = core.NewBuiltinClosureValue("fn", core.SignatureOf(0, false), nil)
+		require.NoError(t, err)
+		require.Equal(t, "<builtin-closure:fn/0>", o.TypeName())
+
+		o = core.Undefined
+		require.Equal(t, "undefined", o.TypeName())
+
+		o = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
+		require.NoError(t, err)
+		require.Equal(t, "error", o.TypeName())
+
+		o = core.NewBytesValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "bytes", o.TypeName())
+
+		o = core.NewIntRangeValue(1, 10, 1)
+		require.NoError(t, err)
+		require.Equal(t, "range", o.TypeName())
+	})
+
+	t.Run("IsTrue", func(t *testing.T) {
+		t.Parallel()
+		// IsTrue is fallible by design: an error-state value (e.g. NaN) raises in a
+		// boolean context. Every value here is a domain value, so no error occurs.
+		isTrue := func(v core.Value) bool {
+			res, err := v.IsTrue()
+			require.NoError(t, err)
+			return res
+		}
+		var err error
+		var o core.Value
+
+		// 0 is false, non-zero is true
+		o = core.IntValue(0)
+		require.False(t, isTrue(o))
+		o = core.IntValue(1)
+		require.True(t, isTrue(o))
+		o = core.IntValue(123)
+		require.True(t, isTrue(o))
+		o = core.IntValue(-456)
+		require.True(t, isTrue(o))
+
+		// zero is false, non-zero is true (the same rule as int and decimal);
+		// NaN is an error state and raises instead of answering
+		o = core.FloatValue(0)
+		require.False(t, isTrue(o))
+		o = core.FloatValue(1)
+		require.True(t, isTrue(o))
+		o = core.FloatValue(-0.5)
+		require.True(t, isTrue(o))
+		_, nanErr := core.FloatValue(math.NaN()).IsTrue()
+		require.Error(t, nanErr)
+
+		// non-zero char is true
+		o = core.RuneValue(' ')
+		require.True(t, isTrue(o))
+		o = core.RuneValue('T')
+		require.True(t, isTrue(o))
+
+		// empty string is false, non-empty string is true
+		o = core.NewStringValue("")
+		require.NoError(t, err)
+		require.False(t, isTrue(o))
+		o = core.NewStringValue(" ")
+		require.NoError(t, err)
+		require.True(t, isTrue(o))
+
+		// empty array is false, non-empty array is true
+		o = core.NewArrayValue(nil, false)
+		require.NoError(t, err)
+		require.False(t, isTrue(o))
+		o = core.NewArrayValue([]core.Value{core.Undefined}, false)
+		require.NoError(t, err)
+		require.True(t, isTrue(o))
+
+		// empty record is false, non-empty record is true
+		o = core.NewRecordValue(nil, false)
+		require.NoError(t, err)
+		require.False(t, isTrue(o))
+		o = core.NewRecordValue(map[string]core.Value{"a": core.Undefined}, false)
+		require.NoError(t, err)
+		require.True(t, isTrue(o))
+
+		// undefined is false
+		o = core.Undefined
+		require.False(t, isTrue(o))
+
+		// error is unconditionally true, regardless of kind/payload — supports the "undefined on
+		// success, error on failure" idiom reading naturally as `if x`/`if !x` (see docs/types.md's
+		// "undefined"/"error" sections)
+		o = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
+		require.NoError(t, err)
+		require.True(t, isTrue(o))
+
+		// empty bytes is false, non-empty bytes is true
+		o = core.NewBytesValue(nil, false)
+		require.NoError(t, err)
+		require.False(t, isTrue(o))
+		o = core.NewBytesValue([]byte{1, 2}, false)
+		require.NoError(t, err)
+		require.True(t, isTrue(o))
+
+		// empty range is false, non-empty range is true
+		o = core.NewIntRangeValue(0, 0, 1)
+		require.NoError(t, err)
+		require.False(t, isTrue(o))
+		o = core.NewIntRangeValue(0, 10, 1)
+		require.NoError(t, err)
+		require.True(t, isTrue(o))
+
+		// byte
+		o = core.ByteValue(0)
+		require.False(t, isTrue(o))
+		o = core.ByteValue(123)
+		require.True(t, isTrue(o))
+	})
+
+	t.Run("String", func(t *testing.T) {
+		t.Parallel()
+		var err error
+		var o core.Value
+		var x core.Value
+
+		o = core.IntValue(0)
+		require.Equal(t, "0", o.String())
+
+		o = core.IntValue(1)
+		require.Equal(t, "1", o.String())
+
+		// the display form of a float always carries its point, so it never reads back as an int
+		o = core.FloatValue(0)
+		require.Equal(t, "0.0", o.String())
+
+		o = core.FloatValue(1)
+		require.Equal(t, "1.0", o.String())
+
+		o = core.FloatValue(1.5)
+		require.Equal(t, "1.5", o.String())
+
+		// the text CONVERSION stays bare: 3 == 3.0, so both must key and join alike
+		s, ok := core.FloatValue(3).AsString()
+		require.True(t, ok)
+		require.Equal(t, "3", s)
+
+		o = core.RuneValue(' ')
+		require.Equal(t, "' '", o.String())
+
+		o = core.RuneValue('T')
+		require.Equal(t, "'T'", o.String())
+
+		o = core.NewStringValue("")
+		require.NoError(t, err)
+		require.Equal(t, `""`, o.String())
+
+		o = core.NewStringValue(" ")
+		require.NoError(t, err)
+		require.Equal(t, `" "`, o.String())
+
+		o = core.NewArrayValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "[]", o.String())
+
+		o = core.NewRecordValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "{}", o.String())
+
+		o = core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
+		require.NoError(t, err)
+		require.Equal(t, "error()", o.String())
+
+		x = core.NewStringValue("error 1")
+		require.NoError(t, err)
+		o = core.NewErrorValue(x, core.KindUser, errs.CategoryUser, false)
+		require.NoError(t, err)
+		require.Equal(t, `error("error 1")`, o.String())
+
+		o = core.Undefined
+		require.Equal(t, "undefined", o.String())
+
+		o = core.NewBytesValue(nil, false)
+		require.NoError(t, err)
+		require.Equal(t, "bytes([])", o.String())
+
+		o = core.NewBytesValue([]byte("foo"), false)
+		require.NoError(t, err)
+		require.Equal(t, "bytes([102, 111, 111])", o.String())
+
+		o = core.NewIntRangeValue(0, 10, 2)
+		require.NoError(t, err)
+		require.Equal(t, "range(0, 10, 2)", o.String())
+	})
+
+	// an undefined operand raises through every type it touches for every operator except ==/!= — see
+	// the undefined type page and the operator matrix (TestMatrix_Universal) for every cell.
+	t.Run("BinaryOp", func(t *testing.T) {
+		t.Parallel()
+		testBinaryOpErr(t, core.RuneValue(0), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+		testBinaryOpErr(t, core.False, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+		testBinaryOpErr(t, core.NewRecordValue(nil, false), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+		testBinaryOpErr(t, core.Undefined, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+		testBinaryOpErr(t, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
+	})
 }
 
 // testBinaryOpErr asserts that lhs op rhs raises the kind given.
@@ -867,20 +885,11 @@ func testBinaryOpErr(t *testing.T, lhs core.Value, op token.Token, rhs core.Valu
 	require.Equal(t, kind, e.Kind)
 }
 
-// an undefined operand raises through every type it touches for every operator except ==/!= — see
-// the undefined type page and the operator matrix (TestMatrix_Universal) for every cell.
-func TestObject_BinaryOp(t *testing.T) {
-	testBinaryOpErr(t, core.RuneValue(0), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
-	testBinaryOpErr(t, core.False, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
-	testBinaryOpErr(t, core.NewRecordValue(nil, false), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
-	testBinaryOpErr(t, core.Undefined, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
-	testBinaryOpErr(t, core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
-}
-
 // undefined's BinaryOp hook always matches and always refuses — every operator except ==/!=
 // (which go through the separate Equal() hook, not BinaryOp) raises regardless of the other
 // operand's type or which side undefined is on.
 func TestUndefined_BinaryOp(t *testing.T) {
+	t.Parallel()
 	testBinaryOpErr(t, core.Undefined, tokens.Add, core.IntValue(1), errs.KindInvalidBinaryOperator)
 	testBinaryOpErr(t, core.IntValue(1), tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
 	testBinaryOpErr(t, core.Undefined, tokens.Sub, core.FloatValue(1.5), errs.KindInvalidBinaryOperator)
@@ -893,6 +902,7 @@ func TestUndefined_BinaryOp(t *testing.T) {
 // error has no rule-1/rule-2 pairing with anything for arithmetic/bitwise/ordering — always a vm
 // error, an undefined other operand included, per the implementor contract in docs/extending_types.md.
 func TestError_BinaryOp(t *testing.T) {
+	t.Parallel()
 	e := core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
 
 	_, err := e.BinaryOp(tokens.Add, core.IntValue(1))
@@ -909,6 +919,7 @@ func TestError_BinaryOp(t *testing.T) {
 }
 
 func TestArray_BinaryOp(t *testing.T) {
+	t.Parallel()
 	testBinaryOp(t, core.NewArrayValue(nil, false), tokens.Add,
 		core.NewArrayValue(nil, false), core.NewArrayValue(nil, false))
 	testBinaryOp(t, core.NewArrayValue(nil, false), tokens.Add,
@@ -963,6 +974,7 @@ func TestArray_BinaryOp(t *testing.T) {
 }
 
 func TestError_Equals(t *testing.T) {
+	t.Parallel()
 	err1 := core.NewErrorValue(core.NewStringValue("some error"), core.KindUser, errs.CategoryUser, false)
 	err2 := err1
 	require.True(t, err1.Equal(err2))
@@ -1058,6 +1070,7 @@ func TestError_Equals(t *testing.T) {
 // bools, the other side's number next to one; & | ^ are boolean between two bools. See docs/types.md's "Numeric
 // family" section.
 func TestBool_BinaryOp(t *testing.T) {
+	t.Parallel()
 	testBinaryOp(t, core.False, tokens.Less, core.True, core.True)
 	testBinaryOp(t, core.True, tokens.Less, core.False, core.False)
 	testBinaryOp(t, core.False, tokens.Less, core.False, core.False)
@@ -1084,6 +1097,7 @@ func TestBool_BinaryOp(t *testing.T) {
 // entirely except via rule 2 (rune accepts byte read as text: ASCII as itself, a high octet as its escape), which byte itself
 // never claims — it always declines and lets rune's hook own the result.
 func TestByte_BinaryOp(t *testing.T) {
+	t.Parallel()
 	// ring arithmetic, same-type
 	testBinaryOp(t, core.ByteValue(255), tokens.Add, core.ByteValue(1), core.ByteValue(0))
 	testBinaryOp(t, core.ByteValue(0), tokens.Sub, core.ByteValue(1), core.ByteValue(255))
@@ -1132,6 +1146,7 @@ func TestByte_BinaryOp(t *testing.T) {
 // undefined, same-type - is a genuine code-point distance escaping to int, and rune ± int stays
 // rune (offset) except int - rune, which is deliberately undefined (same asymmetry as byte/time).
 func TestRune_BinaryOp(t *testing.T) {
+	t.Parallel()
 	// rune + rune is undefined; rune - rune is a distance
 	_, err := core.RuneValue('a').BinaryOp(tokens.Add, core.RuneValue('b'))
 	require.Error(t, err)
@@ -1155,6 +1170,7 @@ func TestRune_BinaryOp(t *testing.T) {
 }
 
 func TestFloat_BinaryOp(t *testing.T) {
+	t.Parallel()
 	// float + float
 	for l := float64(-2); l <= 2.1; l += 0.4 {
 		for r := float64(-2); r <= 2.1; r += 0.4 {
@@ -1290,6 +1306,7 @@ func TestFloat_BinaryOp(t *testing.T) {
 }
 
 func TestInt_BinaryOp(t *testing.T) {
+	t.Parallel()
 	// int + int
 	for l := int64(-2); l <= 2; l++ {
 		for r := int64(-2); r <= 2; r++ {
@@ -1607,6 +1624,7 @@ func TestInt_BinaryOp(t *testing.T) {
 }
 
 func TestRecord_Index(t *testing.T) {
+	t.Parallel()
 	m := core.NewRecordValue(make(map[string]core.Value), false)
 	k := core.NewStringValue("1")
 	v := core.NewStringValue("abcdef")
@@ -1630,6 +1648,7 @@ func TestRecord_Index(t *testing.T) {
 }
 
 func TestString_BinaryOp(t *testing.T) {
+	t.Parallel()
 	lstr := "abcde"
 	rstr := "01234"
 	for l := 0; l < len(lstr); l++ {
@@ -1649,6 +1668,7 @@ func TestString_BinaryOp(t *testing.T) {
 }
 
 func TestFormatErrorValue(t *testing.T) {
+	t.Parallel()
 	mkErr := func(msg string) core.Value {
 		return core.NewErrorValue(core.NewStringValue(msg), core.KindUser, errs.CategoryUser, false)
 	}
@@ -1712,6 +1732,7 @@ func TestFormatErrorValue(t *testing.T) {
 }
 
 func TestFormatBoolValue(t *testing.T) {
+	t.Parallel()
 	T := core.True
 	F := core.False
 
@@ -1783,6 +1804,7 @@ func TestFormatBoolValue(t *testing.T) {
 }
 
 func TestFormatByteValue(t *testing.T) {
+	t.Parallel()
 	bv := func(b byte) core.Value { return core.ByteValue(b) }
 
 	cases := []struct {
@@ -1895,6 +1917,7 @@ func TestFormatByteValue(t *testing.T) {
 }
 
 func TestFormatRuneValue(t *testing.T) {
+	t.Parallel()
 	rv := func(r rune) core.Value { return core.RuneValue(r) }
 
 	cases := []struct {
@@ -1992,6 +2015,7 @@ func TestFormatRuneValue(t *testing.T) {
 }
 
 func TestFormatIntValue(t *testing.T) {
+	t.Parallel()
 	iv := func(i int64) core.Value { return core.IntValue(i) }
 
 	cases := []struct {
@@ -2111,6 +2135,7 @@ func TestFormatIntValue(t *testing.T) {
 }
 
 func TestFormatFloatValue(t *testing.T) {
+	t.Parallel()
 	fv := func(f float64) core.Value { return core.FloatValue(f) }
 
 	cases := []struct {
@@ -2217,6 +2242,7 @@ func TestFormatFloatValue(t *testing.T) {
 }
 
 func TestFormatDecimalValue(t *testing.T) {
+	t.Parallel()
 	dv := func(str string) core.Value {
 		d := dec128.FromString(str)
 		return core.NewDecimalValue(d)
@@ -2362,6 +2388,7 @@ func TestFormatDecimalValue(t *testing.T) {
 }
 
 func TestFormatTimeValue(t *testing.T) {
+	t.Parallel()
 	loc := time.FixedZone("UTC-5", -5*3600)
 	// 2026-03-04 13:05:09.123456 -0500 (Wed)
 	tm := time.Date(2026, 3, 4, 13, 5, 9, 123456000, loc)
@@ -2456,6 +2483,7 @@ func TestFormatTimeValue(t *testing.T) {
 }
 
 func TestFormatStringValue(t *testing.T) {
+	t.Parallel()
 	sv := core.NewStringValue("hello")
 	mix := core.NewStringValue("h\u00e9llo") // 5 runes, 6 bytes
 	withSpec := core.NewStringValue("a b/c") // for url-encode
@@ -2532,6 +2560,7 @@ func TestFormatStringValue(t *testing.T) {
 }
 
 func TestFormatRunesValue(t *testing.T) {
+	t.Parallel()
 	rv := core.NewRunesValue([]rune("hello"), false)
 	mix := core.NewRunesValue([]rune("h\u00e9llo"), false)
 
@@ -2593,6 +2622,7 @@ func TestFormatRunesValue(t *testing.T) {
 }
 
 func TestFormatBytesValue(t *testing.T) {
+	t.Parallel()
 	bv := core.NewBytesValue([]byte("hello"), false)
 	mix := core.NewBytesValue([]byte("h\u00e9llo"), false) // 6 bytes
 	bin := core.NewBytesValue([]byte{0x00, 0xff, 0x10}, false)
@@ -2652,6 +2682,7 @@ func TestFormatBytesValue(t *testing.T) {
 }
 
 func TestFormatArrayValue(t *testing.T) {
+	t.Parallel()
 	av := core.NewArrayValue([]core.Value{
 		core.IntValue(1),
 		core.IntValue(2),
@@ -2711,6 +2742,7 @@ func TestFormatArrayValue(t *testing.T) {
 }
 
 func TestFormatRecordValue(t *testing.T) {
+	t.Parallel()
 	rv := core.NewRecordValue(map[string]core.Value{
 		"a": core.IntValue(1),
 	}, false)
@@ -2752,6 +2784,7 @@ func TestFormatRecordValue(t *testing.T) {
 }
 
 func TestFormatDictValue(t *testing.T) {
+	t.Parallel()
 	dv := core.NewDictValue(map[string]core.Value{
 		"a": core.IntValue(1),
 	}, false)
@@ -2798,6 +2831,7 @@ func TestFormatDictValue(t *testing.T) {
 }
 
 func TestFormatIntRangeValue(t *testing.T) {
+	t.Parallel()
 	r1 := core.NewIntRangeValue(0, 10, 1)
 	r2 := core.NewIntRangeValue(0, 10, 2)
 
@@ -2849,6 +2883,7 @@ func TestFormatIntRangeValue(t *testing.T) {
 }
 
 func TestValueOf_JSONNumber(t *testing.T) {
+	t.Parallel()
 	ok := func(text string, expected core.Value) {
 		t.Helper()
 		actual, err := kavun.ValueOf(json.Number(text))

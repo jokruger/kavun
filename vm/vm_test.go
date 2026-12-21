@@ -76,6 +76,7 @@ func testBytecodeSerialization(t *testing.T, b *vm.Bytecode) {
 }
 
 func Test_builtinRemove(t *testing.T) {
+	t.Parallel()
 	builtinRemove, ok := vm.BuiltinFunctions["remove"]
 	if !ok {
 		t.Fatal("builtin remove not found")
@@ -180,6 +181,7 @@ func Test_builtinRemove(t *testing.T) {
 // Test_builtinDeleteInPlace mirrors Test_builtinDelete's success cases but asserts the mutating behavior
 // delete_in_place() preserves from what used to be delete()'s only behavior.
 func Test_builtinRemoveInPlace(t *testing.T) {
+	t.Parallel()
 	builtinRemoveInPlace, ok := vm.BuiltinFunctions["remove_in_place"]
 	if !ok {
 		t.Fatal("builtin remove_in_place not found")
@@ -259,6 +261,7 @@ func Test_builtinRemoveInPlace(t *testing.T) {
 }
 
 func Test_builtinRange(t *testing.T) {
+	t.Parallel()
 	builtinRange, ok := vm.BuiltinFunctions["range"]
 	if !ok {
 		t.Fatal("builtin range not found")
@@ -398,6 +401,7 @@ func Test_builtinRange(t *testing.T) {
 }
 
 func Test_builtinFormat(t *testing.T) {
+	t.Parallel()
 	builtinFormat, ok := vm.BuiltinFunctions["format"]
 	if !ok {
 		t.Fatal("builtin format not found")
@@ -528,6 +532,7 @@ func Test_builtinFormat(t *testing.T) {
 // TestRetiredBuiltinSlots pins the frozen builtin slot table: a retired slot stays empty (no builtin takes it again,
 // none answers its old name), so bytecode of an earlier major can never call another function through it.
 func TestRetiredBuiltinSlots(t *testing.T) {
+	t.Parallel()
 	retired := vm.RetiredBuiltinSlots()
 	require.True(t, len(retired) == 19, "the type-test builtins: %d", len(retired))
 	for slot, name := range retired {
@@ -547,6 +552,7 @@ func TestRetiredBuiltinSlots(t *testing.T) {
 }
 
 func TestBytecodeEnvelope(t *testing.T) {
+	t.Parallel()
 	encoded := encodeBytecode(t, nil)
 	require.Equal(t, "KVN", string(encoded[:3]))
 	require.Equal(t, 0, int(binary.LittleEndian.Uint16(encoded[3:]))) // unsigned: no tag
@@ -660,6 +666,7 @@ func TestBytecodeHostVersionRequired(t *testing.T) {
 // A signer tags the signed region; Decode with a signer refuses an unsigned, tampered or foreign-key blob, and
 // Decode without one ignores the tag.
 func TestBytecodeSigner(t *testing.T) {
+	t.Parallel()
 	key := bytes.Repeat([]byte{7}, vm.MinHMACKeyLen)
 	signer := vm.HMACSigner(key)
 	signed := encodeBytecode(t, signer)
@@ -723,6 +730,7 @@ func decodeBytecode(data []byte, signer vm.Signer) error {
 
 // The canonical edges of the static primitives round-trip.
 func TestBytecodePrimitiveEdges(t *testing.T) {
+	t.Parallel()
 	first, _ := civil.New(civil.MinYear, civil.January, 1)
 	last, _ := civil.New(civil.MaxYear, civil.December, 31)
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{Primitives: []core.Primitive{
@@ -736,16 +744,19 @@ func TestBytecodePrimitiveEdges(t *testing.T) {
 }
 
 func TestBytecodeEmpty(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{}))
 }
 
 func TestBytecodeConstUndefined(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Primitives: []core.Primitive{primitive(core.Undefined)},
 	}))
 }
 
 func TestBytecodeConstBool(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Primitives: []core.Primitive{
 			primitive(core.True),
@@ -755,6 +766,7 @@ func TestBytecodeConstBool(t *testing.T) {
 }
 
 func TestBytecodeConstChar(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Primitives: []core.Primitive{
 			primitive(core.RuneValue('a')),
@@ -765,6 +777,7 @@ func TestBytecodeConstChar(t *testing.T) {
 }
 
 func TestBytecodeConstInt(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Primitives: []core.Primitive{
 			primitive(core.IntValue(1)),
@@ -776,6 +789,7 @@ func TestBytecodeConstInt(t *testing.T) {
 }
 
 func TestBytecodeConstFloat(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Primitives: []core.Primitive{
 			primitive(core.FloatValue(0.123)),
@@ -785,12 +799,14 @@ func TestBytecodeConstFloat(t *testing.T) {
 }
 
 func TestBytecodeConstString(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Strings: []string{"", "foo", "foo bar"},
 	}))
 }
 
 func TestBytecodeConstFormatSpec(t *testing.T) {
+	t.Parallel()
 	mk := func(text string) core.FormatSpec {
 		spec, err := fspecParse(text)
 		require.NoError(t, err)
@@ -812,6 +828,7 @@ func TestBytecodeConstFormatSpec(t *testing.T) {
 // A regex static entry travels as its source and is compiled again on decode; a source that no longer compiles is
 // refused as not bytecode.
 func TestBytecodeConstRegex(t *testing.T) {
+	t.Parallel()
 	mk := func(src string) *core.Regex {
 		r, err := core.NewStaticRegex(src)
 		require.NoError(t, err)
@@ -842,6 +859,7 @@ func runVM(t *testing.T, instructions bc.Instructions, st core.Static) []core.Va
 }
 
 func TestVM_PushOpcodes(t *testing.T) {
+	t.Parallel()
 	globals := runVM(t, concatInsts(
 		compiler.NewPushBool(true),
 		compiler.NewStoreGlobal(0),
@@ -867,6 +885,7 @@ func TestVM_PushOpcodes(t *testing.T) {
 }
 
 func TestVM_JumpUsesInstructionIndex(t *testing.T) {
+	t.Parallel()
 	globals := runVM(t, concatInsts(
 		compiler.NewPushInt(1),
 		compiler.NewStoreGlobal(0),
@@ -884,6 +903,7 @@ func TestVM_JumpUsesInstructionIndex(t *testing.T) {
 // JumpDefined pops the tested value; on a value that is not undefined it pops Op1 more and jumps, on undefined it
 // falls through. The read flags: ReadSoft answers a miss with undefined, ReadKeep leaves the operands below.
 func TestVM_JumpDefinedAndReadFlags(t *testing.T) {
+	t.Parallel()
 	globals := runVM(t, concatInsts(
 		compiler.NewPushInt(7),                                // 0: left below by the taken branch's drop
 		compiler.NewPushInt(8),                                // 1
@@ -917,6 +937,7 @@ func TestVM_JumpDefinedAndReadFlags(t *testing.T) {
 // JumpDefined with JumpKeep (a ?? b): a value that is not undefined stays on the stack and the jump is taken; an
 // undefined one is popped and the code after the jump runs in its place.
 func TestVM_JumpDefinedKeep(t *testing.T) {
+	t.Parallel()
 	globals := runVM(t, concatInsts(
 		compiler.NewPushInt(7),         // 0: below the tested value, untouched
 		compiler.NewPushInt(9),         // 1: tested, defined
@@ -940,6 +961,7 @@ func TestVM_JumpDefinedKeep(t *testing.T) {
 // KeyMaskStatic the static bytes index of it. AccessPropertyN replaces the receiver with the array of its names'
 // selector reads. A single AccessIndex whose key is a list reads the list's keys, ReadSoft making them all soft.
 func TestVM_MultiReads(t *testing.T) {
+	t.Parallel()
 	// arr prefixes a read with the array [10, 20]
 	arr := func(ins ...bc.Instruction) bc.Instructions {
 		return append(concatInsts(compiler.NewPushInt(10), compiler.NewPushInt(20), compiler.NewMakeArray(2)), ins...)
@@ -982,6 +1004,7 @@ func TestVM_MultiReads(t *testing.T) {
 // a receiver without a subset raises not_accessible. Under ReadKeep (the read of x[k] ?= y) a list key reads as
 // absent, so the conditional write (one key) raises its key error.
 func TestVM_SubsetReads(t *testing.T) {
+	t.Parallel()
 	arr := func(ins ...bc.Instruction) bc.Instructions {
 		return append(concatInsts(compiler.NewPushInt(10), compiler.NewPushInt(20), compiler.NewMakeArray(2)), ins...)
 	}
@@ -1023,6 +1046,7 @@ func TestVM_SubsetReads(t *testing.T) {
 // multi-write of its keys; with WriteOneKey (a compound write) or WriteValueOnTop (a conditional one) the list is one
 // key and raises. A failing multi-write writes nothing and leaves the stack below it as it was.
 func TestVM_MultiWrites(t *testing.T) {
+	t.Parallel()
 	// arr pushes the array [10, 20] and stores it in global 0, then loads it again
 	arr := concatInsts(compiler.NewPushInt(10), compiler.NewPushInt(20), compiler.NewMakeArray(2), compiler.NewStoreGlobal(0))
 	pair := func(x, y int32) bc.Instructions {
@@ -1071,6 +1095,7 @@ func TestVM_MultiWrites(t *testing.T) {
 
 // The Unpack static pool kind round-trips through the bytecode codec.
 func TestBytecodeUnpackTargets(t *testing.T) {
+	t.Parallel()
 	testBytecodeSerialization(t, bytecode(concatInsts(), core.Static{
 		Unpacks: [][]core.UnpackTarget{
 			{{Name: "a"}, {}, {Name: "b", Soft: true}},
@@ -1082,6 +1107,7 @@ func TestBytecodeUnpackTargets(t *testing.T) {
 // Unpack pops the value and pushes one part per named target, the first target's part on top; a list of more
 // targets than the VM's inline buffer holds takes the same path.
 func TestVM_Unpack(t *testing.T) {
+	t.Parallel()
 	targets := []core.UnpackTarget{{Name: "a"}, {}, {Name: "b"}, {Name: "c", Kind: core.UnpackRest}}
 	globals := runVM(t, concatInsts(
 		compiler.NewPushInt(7), // below the unpack: untouched
@@ -1139,6 +1165,7 @@ func scriptValues(t *testing.T, src string, names ...string) (*vm.VM, map[string
 }
 
 func TestVM_HostCall(t *testing.T) {
+	t.Parallel()
 	machine, fns := scriptValues(t, `
 add = func(a, b) { return a + b }
 rest = func(a, ...r) { return [a, r] }
@@ -1238,6 +1265,7 @@ global = func() { return seed }
 // that each level defers a function with many locals reaches the limit through a deferred call at some depth, and
 // that depth raises stack_overflow — never an overrun of the stack (a contained panic, kind internal).
 func TestVM_DeferredCallStackHeadroom(t *testing.T) {
+	t.Parallel()
 	var locals strings.Builder
 	for i := range 60 {
 		fmt.Fprintf(&locals, "\tv%d := n + %d\n", i, i)
@@ -1273,6 +1301,7 @@ func TestVM_DeferredCallStackHeadroom(t *testing.T) {
 }
 
 func TestBytecode_FormatStaticsQuotesText(t *testing.T) {
+	t.Parallel()
 	// the listing spells text constants as literals: an octet escape stays visible, never U+FFFD, and two
 	// escapes that would spell a symbol are not joined
 	b := bytecode(concatInsts(), core.Static{
@@ -1287,6 +1316,7 @@ func TestBytecode_FormatStaticsQuotesText(t *testing.T) {
 // The run's context: never nil (a fresh VM has one before any Reset), cancelled by Abort, replaced by a fresh one at
 // Reset, and safe to read while Abort comes from another goroutine.
 func TestVM_Context(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	ctx := machine.Context()
 	require.True(t, ctx != nil, "Context() is nil on a fresh VM")
@@ -1322,6 +1352,7 @@ func TestVM_Context(t *testing.T) {
 // An Abort that lands between Reset and Run (a RunContext deadline already past) is kept: Run stops at once,
 // answering no error, instead of clearing it and looping forever.
 func TestVM_AbortBetweenResetAndRunIsKept(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	machine.Reset(bytecode(concatInsts(compiler.NewAbortCheck(), compiler.NewJump(0), compiler.NewSuspend()), core.Static{}), nil)
 	machine.Abort()

@@ -8,6 +8,7 @@ import (
 	goast "go/ast"
 	goparser "go/parser"
 	gotoken "go/token"
+	"io"
 	iofs "io/fs"
 	"maps"
 	"math"
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"testing/fstest"
@@ -96,17 +98,38 @@ func errorObject(v any) core.Value {
 	return core.NewErrorValue(kavun.MustValueOf(v), core.KindUser, errs.CategoryUser, false)
 }
 
+// harnessVMs and harnessGlobals are the VMs and globals traceCompileRun reuses across runs (and parallel tests): a
+// fresh VM is ~200 KB, allocated per run otherwise.
+var (
+	harnessVMs     = sync.Pool{New: func() any { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }}
+	harnessGlobals = sync.Pool{New: func() any { g := make([]core.Value, vm.GlobalsSize); return &g }}
+)
+
+// traceCompileRun compiles and runs file and answers the symbols' values after the run. With withTrace it also
+// answers the failure trace — the compiler trace, the compiled constants and instructions, the globals —, which a
+// test prints only when an assertion fails: callers run without it and build it on the failure path (failureTrace).
+// A panic's stack trace is answered either way.
 func traceCompileRun(
 	file *ast.File,
 	symbols map[string]core.Value,
 	mountedSources map[string][]byte,
 	customBuiltinModules map[string]module,
 	oc *compiler.OptimizationConfig,
+	withTrace bool,
 ) (res map[string]core.Value, trace []string, err error) {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := harnessVMs.Get().(*vm.VM)
+	globalsBuf := harnessGlobals.Get().(*[]core.Value)
+	globals := *globalsBuf
+	clear(globals)
 
 	defer func() {
-		if e := recover(); e != nil {
+		if e := recover(); e == nil {
+			// the results are copied out of globals and the stack check is done: both go back for the next run (a
+			// VM that panicked is dropped)
+			machine.Clear()
+			harnessVMs.Put(machine)
+			harnessGlobals.Put(globalsBuf)
+		} else {
 			err = fmt.Errorf("panic: %v", e)
 
 			// stack trace
@@ -122,8 +145,6 @@ func traceCompileRun(
 			trace = append(trace, fmt.Sprintf("[Error Trace]\n\n  %s\n", strings.Join(stackTrace, "\n  ")))
 		}
 	}()
-
-	globals := make([]core.Value, vm.GlobalsSize)
 
 	symTable := compiler.NewSymbolTable()
 	for name, value := range symbols {
@@ -165,8 +186,13 @@ func traceCompileRun(
 	}
 	machine.AllowAllModules()
 
-	tr := &vmTracer{}
-	c := compiler.NewCompiler(testOptimization(oc), nil, file.InputFile, symTable, nil, tr)
+	var tr *vmTracer
+	var trw io.Writer // nil, not a nil *vmTracer: the compiler traces when its writer is non-nil
+	if withTrace {
+		tr = &vmTracer{}
+		trw = tr
+	}
+	c := compiler.NewCompiler(testOptimization(oc), nil, file.InputFile, symTable, nil, trw)
 	c.AllowAllModules()
 	if len(mountedSources) > 0 {
 		if err = c.MountModules("", moduleFS(mountedSources)); err != nil {
@@ -179,14 +205,18 @@ func traceCompileRun(
 		return
 	}
 	err = c.CompileNode(node)
-	trace = append(trace, fmt.Sprintf("\n[Compiler Trace]\n\n%s", strings.Join(tr.Out, "")))
+	if withTrace {
+		trace = append(trace, fmt.Sprintf("\n[Compiler Trace]\n\n%s", strings.Join(tr.Out, "")))
+	}
 	if err != nil {
 		return
 	}
 
 	bytecode := c.Bytecode()
-	trace = append(trace, fmt.Sprintf("\n[Compiled Constants]\n\n%s", strings.Join(bytecode.MustFormatStatics(), "\n")))
-	trace = append(trace, fmt.Sprintf("\n[Compiled Instructions]\n\n%s\n", strings.Join(bytecode.MustFormatInstructions(), "\n")))
+	if withTrace {
+		trace = append(trace, fmt.Sprintf("\n[Compiled Constants]\n\n%s", strings.Join(bytecode.MustFormatStatics(), "\n")))
+		trace = append(trace, fmt.Sprintf("\n[Compiled Instructions]\n\n%s\n", strings.Join(bytecode.MustFormatInstructions(), "\n")))
+	}
 
 	machine.Reset(bytecode, globals)
 	err = machine.Run()
@@ -200,18 +230,41 @@ func traceCompileRun(
 			}
 			res[name] = globals[sym.Index]
 		}
-		trace = append(trace, fmt.Sprintf("\n[Globals]\n\n%s", strings.Join(formatGlobals(globals), "\n")))
+		if withTrace {
+			trace = append(trace, fmt.Sprintf("\n[Globals]\n\n%s", strings.Join(formatGlobals(globals), "\n")))
+		}
 	}
 	// a run leaves the operand stack empty whether it succeeds or fails; the failure replaces the run's own error, so
 	// no expectation on that error can pass over it
 	if !machine.IsStackEmpty() {
-		if err != nil {
+		if err != nil && withTrace {
 			trace = append(trace, fmt.Sprintf("\n[Run Error]\n\n%s", err))
 		}
 		err = errors.New("non empty stack after execution")
 	}
 
 	return
+}
+
+// failureTrace is the failure trace of a harness run, built only when a failure message is formatted: it parses src
+// again and repeats the run with the trace on (traceCompileRun). A test passes it as the argument of a "%s" message.
+type failureTrace func() []string
+
+func (f failureTrace) String() string { return strings.Join(f(), "\n") }
+
+// traceOf answers the failure trace of running src with these inputs, as traceCompileRun runs it.
+func traceOf(
+	t *testing.T,
+	src string,
+	symbols map[string]core.Value,
+	mountedSources map[string][]byte,
+	customBuiltinModules map[string]module,
+	oc *compiler.OptimizationConfig,
+) failureTrace {
+	return func() []string {
+		_, trace, _ := traceCompileRun(parse(t, src), symbols, mountedSources, customBuiltinModules, oc, true)
+		return trace
+	}
 }
 
 // moduleFS answers the source modules mods (name → source) as a file system to mount at the root: each module in
@@ -350,9 +403,10 @@ func expectErrorAs(t *testing.T, input string, opts *testOpts, expected any) {
 	}
 
 	// compiler/VM
-	_, trace, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
-	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
-	require.True(t, errors.As(err, expected), "expected error as: %v, got: %v\n%s", expected, err, strings.Join(trace, "\n"))
+	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization, false)
+	trace := traceOf(t, input, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
+	require.Error(t, err, "\n%s", trace)
+	require.True(t, errors.As(err, expected), "expected error as: %v, got: %v\n%s", expected, err, trace)
 }
 
 func expectErrorIs(t *testing.T, input string, opts *testOpts, expected error) {
@@ -368,9 +422,10 @@ func expectErrorIs(t *testing.T, input string, opts *testOpts, expected error) {
 	}
 
 	// compiler/VM
-	_, trace, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
-	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
-	require.True(t, errors.Is(err, expected), "expected error is: %s, got: %s\n%s", expected.Error(), err.Error(), strings.Join(trace, "\n"))
+	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization, false)
+	trace := traceOf(t, input, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
+	require.Error(t, err, "\n%s", trace)
+	require.True(t, errors.Is(err, expected), "expected error is: %s, got: %s\n%s", expected.Error(), err.Error(), trace)
 }
 
 func expectError(t *testing.T, input string, opts *testOpts, expected string) {
@@ -391,14 +446,15 @@ func expectError(t *testing.T, input string, opts *testOpts, expected string) {
 	}
 
 	// compiler/VM
-	_, trace, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
-	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
-	require.True(t, strings.Contains(err.Error(), expected), "expected error string: %s, got: %s\n%s", expected, err.Error(), strings.Join(trace, "\n"))
+	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization, false)
+	trace := traceOf(t, input, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
+	require.Error(t, err, "\n%s", trace)
+	require.True(t, strings.Contains(err.Error(), expected), "expected error string: %s, got: %s\n%s", expected, err.Error(), trace)
 	// a pin ending in a trace line must match the whole line: "at test:1:1 in f" is a substring of "at test:1:11 in f",
 	// and of "at test:1:1 in f2"
 	if trailingPos.MatchString(expected) {
 		s := err.Error()
-		require.True(t, strings.HasSuffix(s, expected) || strings.Contains(s, expected+"\n"), "expected error string: %s, got: %s\n%s", expected, s, strings.Join(trace, "\n"))
+		require.True(t, strings.HasSuffix(s, expected) || strings.Contains(s, expected+"\n"), "expected error string: %s, got: %s\n%s", expected, s, trace)
 	}
 }
 
@@ -417,7 +473,7 @@ func expectErrorHint(t *testing.T, input string, opts *testOpts, expected, wantH
 	if program == nil {
 		return
 	}
-	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
+	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization, false)
 	require.Error(t, err)
 	got := testErrorHint(err)
 	require.Equal(t, wantHint, got, "hint of: %s", err.Error())
@@ -450,7 +506,8 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		opts = Opts()
 	}
 
-	symbols := opts.symbols
+	// the harness binding goes into a copy: opts may be shared (a test reuses one across calls and goroutines)
+	symbols := maps.Clone(opts.symbols)
 	if symbols == nil {
 		symbols = make(map[string]core.Value)
 	}
@@ -465,16 +522,18 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		}
 
 		// compiler/VM
-		res, trace, err := traceCompileRun(file, symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
-		require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
+		res, _, err := traceCompileRun(file, symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization, false)
+		trace := traceOf(t, input, symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
+		require.NoError(t, err, "\n%s", trace)
 		a := res[testOut]
 		e := kavun.MustValueOf(expected)
-		require.Equal(t, e, a, "\n"+strings.Join(trace, "\n"))
+		require.Equal(t, e, a, "\n%s", trace)
 	}
 
 	// second pass: run the code as an imported module, which exports out
 	if !opts.skip2ndPass {
-		file := parse(t, `out = import("__code__").out`)
+		const main = `out = import("__code__").out`
+		file := parse(t, main)
 		if file == nil {
 			return
 		}
@@ -482,14 +541,15 @@ func expectRun(t *testing.T, input string, opts *testOpts, expected any) {
 		symbols[testOut] = core.Undefined
 		modules := maps.Clone(opts.mountedSources)
 		modules["__code__"] = []byte(fmt.Sprintf("out := undefined; %s; export out", input))
-		res, trace, err := traceCompileRun(file, symbols, modules, opts.customBuiltinModules, opts.optimization)
+		res, _, err := traceCompileRun(file, symbols, modules, opts.customBuiltinModules, opts.optimization, false)
 		if notAModule(err, input) {
 			return
 		}
-		require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
+		trace := traceOf(t, main, symbols, modules, opts.customBuiltinModules, opts.optimization)
+		require.NoError(t, err, "\n%s", trace)
 		a := res[testOut]
 		e := kavun.MustValueOf(expected)
-		require.Equal(t, e, a, "\n"+strings.Join(trace, "\n"))
+		require.Equal(t, e, a, "\n%s", trace)
 	}
 }
 
@@ -511,7 +571,89 @@ func notAModule(err error, src string) bool {
 
 var moduleStoreRefusal = regexp.MustCompile(`cannot assign to module-scope '(\w+)' inside a function: a module holds nothing that changes`)
 
+// TestHarnessFailureTrace pins the failure trace a harness assertion prints (failureTrace, built only on the failure
+// path): its sections, each rendering what the run compiled — every statement form, every kind of static, the
+// globals the run left. The scripts are a corpus of those forms; one that the compiler refuses still has its trace.
+func TestHarnessFailureTrace(t *testing.T) {
+	t.Parallel()
+	scripts := []string{`
+type level = enum int { low = 1, mid as "Mid" = 2 }
+type color = enum { red, green as "Green" }
+type num = int | float
+export answer := 42
+shown := 1
+export shown
+b := b'A'
+r := 'x'
+s := "text"
+u := u"runes"
+bs := b"bytes"
+ts := t"2024-01-01T00:00:00Z"
+ds := d"2024-01-01"
+id := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
+rx := re"a+b"
+dc := 1.5d
+fl := 2.5
+f := f"{dc:>8}"
+rg := 1..10
+rgs := 0..10:2
+sl := [1, 2, 3][0:2]
+sl2 := [1, 2, 3][0:2:1]
+a, ?c, ...rest := [1, 2, 3, 4]
+_, second := [1, 2]
+rec := {x: 1, y: 2}
+pair := rec.(x, ?y)
+up := s.upper()
+up2 := s.?upper()
+spread := [1, 2].push([3, 4]...)
+lv := level.low
+fn := len
+jn := import("path").join
+n := len([[1]]...)
+len(s)
+fx := func(int x, ?y, z = 1, ...more) int q = 0, string ?w = "" { q = x; return }
+g := func(x) int { return x }
+h := func(xs) { return xs... }
+k := 0
+for k < 3 { k++ }
+for i := 0; i < 3; i++ { if i == 1 { continue } else { k-- } }
+for { break }
+for v in [1] { k += v }
+for v in b"x" { k += v }
+for v in u"x" { k += v.int() }
+for key, v in dict({a: 1}) { k += v }
+for v in 0..2 { k += v }
+for v in 0..4:2 { k += v }
+for i, int v in [1] { k += i }
+for i, ?v in [1] { k += i }
+for i, int ?v in [1] { k += i }
+for key, v in dict({a: 1, b: 2}) { break }
+if x := 1; x > 0 { k = x }
+defer func() {}()
+;
+out = k
+soft := rec.?z
+int ?unset
+`,
+		`for { break outer }`, `return`,
+	}
+	// at O3 too: the optimizer adds a kind of static of its own (a folded range)
+	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		for _, src := range scripts {
+			trace := traceOf(t, src, map[string]core.Value{testOut: core.Undefined}, nil, nil, oc).String()
+			sections := []string{"[Compiler Trace]"} // a script the compiler refuses has only the compiler's
+			if strings.HasPrefix(src, "\n") {
+				sections = append(sections, "[Compiled Constants]", "[Compiled Instructions]", "[Globals]")
+			}
+			for _, section := range sections {
+				require.True(t, strings.Contains(trace, section), "no %s section in the trace of %s:\n%s", section, src, trace)
+			}
+		}
+	}
+}
+
 func TestUndefined(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = undefined`, nil, core.Undefined)
 	// undefined has no parts: every index and every selector on it is a miss, and a read raises
 	expectError(t, `undefined.a`, nil, `invalid_selector: type undefined has no property "a"`)
@@ -571,6 +713,7 @@ func TestUndefined(t *testing.T) {
 // unchanged on every type. Everything built on an operator follows it; on a one-element receiver it runs no
 // operator and answers the element. The behaviour is the same at every optimization level.
 func TestUndefinedOperand(t *testing.T) {
+	t.Parallel()
 	const undefHint = "undefined has no value: test for it with == / !=, or supply a fallback with ??"
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		opts := Opts().Optimize(oc)
@@ -692,6 +835,7 @@ func TestUndefinedOperand(t *testing.T) {
 // a name the receiver does not answer, any part of undefined. A miss raises — the kind follows the receiver — and
 // is told apart from a read that is not a miss at all (a key of the wrong type, a receiver with no parts).
 func TestSingleReadMiss(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 `
@@ -762,6 +906,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 // The soft slot x[?k] / x.?name answers undefined on a miss — and only on a miss: an error that is not a miss still
 // raises. Each step of a chain is soft only where it is marked; a call on a soft result is an ordinary call.
 func TestSoftRead(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 `
@@ -836,6 +981,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 // x.(a, ?b) the selector reads, an array also for one name. Each row is run at O0 and at O3 (the optimizer must not
 // change a result), rendered with format(), or "!kind" for a raise.
 func TestKeyList(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); result = format(f()) }
 a := [10, 20, 30, 40]
@@ -1003,6 +1149,7 @@ m := import("math")
 // record): the items of the key list of x[…], parts in key order, duplicates kept, a soft miss left out — also for
 // one key. A record's fields and a module's members are named by string keys, r@("a", ?"b").
 func TestSubsetAccess(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
 a := [10, 20, 30, 40]
@@ -1081,6 +1228,7 @@ m := import("math")
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		for _, tc := range cases {
 			t.Run(tc.src, func(t *testing.T) {
+				t.Parallel()
 				expectRun(t, probe+`out = try(func(){ return `+tc.src+` })`, Opts().Skip2ndPass().Optimize(level), tc.want)
 			})
 		}
@@ -1170,6 +1318,7 @@ m := import("math")
 // The members get and pick are the twins of x[…] and x@(…): the same results and raises wherever both accept, plus a
 // default (get answers it at a miss, pick fills a miss with it).
 func TestGetPick(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() } }(); r := f(); result = type_name(r) + " " + format(r) }
 a := [10, 20, 30]
@@ -1239,6 +1388,7 @@ d := dict({x: 1, y: 2})
 // type int | array | range, got string`), the syntax's the operation; and a range given to a dict's member, which
 // declares `string | array` (a range is a list of int keys a dict never holds): refused the same way.
 func TestIndexMemberParity(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = "!" + e.kind() + ": " + string(e.value()) } }(); r := f(); result = type_name(r) + " " + format(r) }
 `
@@ -1252,8 +1402,9 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 				var outs [2]core.Value
 				for i, form := range p {
 					src := probe + `v := ` + x + `; k := ` + k + `; out = try(func() { return ` + form + ` })`
-					res, trace, err := traceCompileRun(parse(t, src), map[string]core.Value{testOut: core.Undefined}, nil, nil, nil)
-					require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
+					syms := map[string]core.Value{testOut: core.Undefined}
+					res, _, err := traceCompileRun(parse(t, src), syms, nil, nil, nil, false)
+					require.NoError(t, err, "\n%s", traceOf(t, src, syms, nil, nil, nil))
 					outs[i] = res[testOut]
 				}
 				a, _ := outs[0].AsString()
@@ -1281,6 +1432,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 // cut answers k+1 pieces (what remains last), cut_exact k pieces covering the receiver; widths are int parameters or
 // lists of them, a negative width or one past what remains raises, nothing is clamped.
 func TestCut(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = "20261201".cut(4, 2)`, nil, ARR{"2026", "12", "01"})
 	expectRun(t, `y, m, d := "20261201".cut_exact(4, 2, 2); out = [y, m, d]`, nil, ARR{"2026", "12", "01"})
 	// one width per argument: a list of widths is spread into the call, a member never unpacks a collection
@@ -1331,6 +1483,7 @@ func TestCut(t *testing.T) {
 }
 
 func TestMultiWrite(t *testing.T) {
+	t.Parallel()
 	receivers := []string{`[1, 2, 3]`, `bytes("abc")`, `runes("abc")`, `dict({a: 1, b: 2})`, `{a: 1, b: 2}`, `"abc"`,
 		`0..3`, `freeze([1, 2, 3])`, `freeze(dict({a: 1}))`, `freeze({a: 1})`, `freeze(bytes("abc"))`}
 	// the items as written, and as the oracle's flat key list
@@ -1526,6 +1679,7 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 // module — in the wording of the run-time error it anticipates; everything else is a run-time raise. A program that
 // would run is never refused, and every optimization level answers the same (the check reads the source as written).
 func TestLiteralChecks(t *testing.T) {
+	t.Parallel()
 	// the public compile path: an optimizing compile checks the source as written before it optimizes
 	run := func(src string, oc *compiler.OptimizationConfig) (string, error) {
 		s := kavun.NewScript([]byte(src))
@@ -1614,6 +1768,7 @@ func TestLiteralChecks(t *testing.T) {
 // x ?= y assigns y when a soft read of x answers undefined, evaluating y only then; the target's receiver and key are
 // evaluated once. It is an assignment: x must be declared.
 func TestCondAssign(t *testing.T) {
+	t.Parallel()
 	for _, level := range []*compiler.OptimizationConfig{nil, compiler.O3()} {
 		opts := func() *testOpts {
 			if level == nil {
@@ -1686,6 +1841,7 @@ func TestCondAssign(t *testing.T) {
 // The absence fallback a ?? b answers a unless it is undefined, then b — evaluated only then; a ?? b ?? c the first
 // that is not undefined. It tests undefined and nothing else, and a strict read on its left still raises on a miss.
 func TestFallback(t *testing.T) {
+	t.Parallel()
 	for _, level := range []*compiler.OptimizationConfig{nil, compiler.O3()} {
 		opts := func() *testOpts {
 			if level == nil {
@@ -1744,6 +1900,7 @@ func TestFallback(t *testing.T) {
 }
 
 func TestBoolean(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = bool()`, nil, false)
 	expectRun(t, `out = bool(true)`, nil, true)
 	expectRun(t, `out = bool(false)`, nil, false)
@@ -1754,7 +1911,6 @@ func TestBoolean(t *testing.T) {
 	expectRun(t, `out = 1 < 2`, nil, true)
 	expectRun(t, `out = 1 > 2`, nil, false)
 	expectRun(t, `out = 1 < 1`, nil, false)
-	expectRun(t, `out = 1 > 2`, nil, false)
 	expectRun(t, `out = 1 == 1`, nil, true)
 	expectRun(t, `out = 1 != 1`, nil, false)
 	expectRun(t, `out = 1 == 2`, nil, false)
@@ -1762,7 +1918,6 @@ func TestBoolean(t *testing.T) {
 	expectRun(t, `out = 1 <= 2`, nil, true)
 	expectRun(t, `out = 1 >= 2`, nil, false)
 	expectRun(t, `out = 1 <= 1`, nil, true)
-	expectRun(t, `out = 1 >= 2`, nil, false)
 
 	expectRun(t, `out = true == true`, nil, true)
 	expectRun(t, `out = false == false`, nil, true)
@@ -1878,6 +2033,7 @@ out = func() {
 }
 
 func TestByte(t *testing.T) {
+	t.Parallel()
 	var v core.Value
 
 	expectRun(t, `out = byte(5)`, nil, byte(5))
@@ -1919,12 +2075,15 @@ func TestByte(t *testing.T) {
 	expectError(t, `out = f"{b'A':+c}"`, nil, "unsupported_format_spec")
 	expectError(t, `out = f"{b'A':+q}"`, nil, "unsupported_format_spec")
 	// every byte's q render reads back as the same byte
-	for o := 0; o < 256; o++ {
-		got := core.ByteValue(byte(o))
-		render, err := got.Format(fspec.FormatSpec{Verb: 'q'})
-		require.NoError(t, err)
-		expectRun(t, fmt.Sprintf(`out = %s`, render), nil, byte(o))
-	}
+	t.Run("q_render", func(t *testing.T) {
+		t.Parallel()
+		for o := 0; o < 256; o++ {
+			got := core.ByteValue(byte(o))
+			render, err := got.Format(fspec.FormatSpec{Verb: 'q'})
+			require.NoError(t, err)
+			expectRun(t, fmt.Sprintf(`out = %s`, render), nil, byte(o))
+		}
+	})
 
 	// a byte's canonical TEXT is the one-octet text holding it, matching .string(): every
 	// convert-to-string surface agrees, and it is TOTAL — a high octet has a text form too
@@ -2026,9 +2185,12 @@ func TestByte(t *testing.T) {
 	expectRun(t, `out = ['\udcff', b'\x80', 'é'].sort()`, nil, ARR{rune(0xE9), byte(0x80), rune(0xDCFF)})
 
 	// rune(b) / b.rune() are total and the inverse of r.byte(), for every byte
-	for o := 0; o < 256; o++ {
-		expectRun(t, fmt.Sprintf(`b := byte(%d); out = rune(b).byte() == b && b.rune() == rune(b) && rune(b) == b.string().runes()[0] && rune(b) == b`, o), nil, true)
-	}
+	t.Run("rune_inverse", func(t *testing.T) {
+		t.Parallel()
+		for o := 0; o < 256; o++ {
+			expectRun(t, fmt.Sprintf(`b := byte(%d); out = rune(b).byte() == b && b.rune() == rune(b) && rune(b) == b.string().runes()[0] && rune(b) == b`, o), nil, true)
+		}
+	})
 	expectRun(t, `out = rune(b'\xe9')`, nil, rune(0xDCE9))
 	expectRun(t, `out = b'\xe9'.rune('?')`, nil, rune(0xDCE9))  // total: the default is never used
 	expectRun(t, `out = b'\xe9'.int().rune()`, nil, rune(0xE9)) // the Latin-1 reading, asked for explicitly
@@ -2057,19 +2219,22 @@ func TestByte(t *testing.T) {
 	expectRun(t, `out = runes(bytes([0x80])) == bytes([0x80]).runes()`, nil, true)
 
 	// a high byte meeting text is exactly the one-element bytes([b]), on every member and operator
-	for _, o := range []int{0x80, 0xC3, 0xE9, 0xFF} {
-		for _, x := range []string{fmt.Sprintf(`"a\x%02xb\x%02x"`, o, o), fmt.Sprintf(`u"a\udc%02xb\udc%02x"`, o, o)} {
-			for _, op := range []string{"x.contains(%s)", "x.index(%s)", "x.index_last(%s)", "x.count(%s)", "x.remove(%s)",
-				"x.split(%s)", "x.has_prefix(%s)", "x.has_suffix(%s)", "x.remove_suffix(%s)", "x.concat(%s)",
-				"x.concat_first(%s)", "x.replace(%s, \"-\")", "x.split_once(%s)", "x.separate(%s)", "x + %s", "%s in x"} {
-				src := fmt.Sprintf("x := %s; out = (%s) == (%s)", x, fmt.Sprintf(op, fmt.Sprintf("byte(%d)", o)), fmt.Sprintf(op, fmt.Sprintf("bytes([%d])", o)))
-				expectRun(t, src, nil, true)
+	t.Run("high_byte_as_text", func(t *testing.T) {
+		t.Parallel()
+		for _, o := range []int{0x80, 0xC3, 0xE9, 0xFF} {
+			for _, x := range []string{fmt.Sprintf(`"a\x%02xb\x%02x"`, o, o), fmt.Sprintf(`u"a\udc%02xb\udc%02x"`, o, o)} {
+				for _, op := range []string{"x.contains(%s)", "x.index(%s)", "x.index_last(%s)", "x.count(%s)", "x.remove(%s)",
+					"x.split(%s)", "x.has_prefix(%s)", "x.has_suffix(%s)", "x.remove_suffix(%s)", "x.concat(%s)",
+					"x.concat_first(%s)", "x.replace(%s, \"-\")", "x.split_once(%s)", "x.separate(%s)", "x + %s", "%s in x"} {
+					src := fmt.Sprintf("x := %s; out = (%s) == (%s)", x, fmt.Sprintf(op, fmt.Sprintf("byte(%d)", o)), fmt.Sprintf(op, fmt.Sprintf("bytes([%d])", o)))
+					expectRun(t, src, nil, true)
+				}
+				// the element-set members take the byte as one symbol, as its rune
+				expectRun(t, fmt.Sprintf("x := %s; out = x.trim(byte(%d)) == x.trim(rune(byte(%d)))", x, o, o), nil, true)
+				expectRun(t, fmt.Sprintf("x := %s; out = x.push(byte(%d)) == x.push(rune(byte(%d)))", x, o, o), nil, true)
 			}
-			// the element-set members take the byte as one symbol, as its rune
-			expectRun(t, fmt.Sprintf("x := %s; out = x.trim(byte(%d)) == x.trim(rune(byte(%d)))", x, o, o), nil, true)
-			expectRun(t, fmt.Sprintf("x := %s; out = x.push(byte(%d)) == x.push(rune(byte(%d)))", x, o, o), nil, true)
 		}
-	}
+	})
 
 	v = core.ByteValue(0)
 	expectRun(t, fmt.Sprintf(`out = byte(0) == %s`, v.String()), nil, true)
@@ -2101,6 +2266,7 @@ func TestByte(t *testing.T) {
 }
 
 func TestInteger(t *testing.T) {
+	t.Parallel()
 	var v core.Value
 
 	expectRun(t, `out = 5`, nil, 5)
@@ -2168,6 +2334,7 @@ func TestInteger(t *testing.T) {
 }
 
 func TestFloat(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = 0.0`, nil, 0.0)
 	expectRun(t, `out = -10.3`, nil, -10.3)
 	expectRun(t, `out = 3.2 + 2.0 * -4.0`, nil, -4.8)
@@ -2219,6 +2386,7 @@ func TestFloat(t *testing.T) {
 }
 
 func TestDecimal(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = decimal(123)`, nil, dec128.FromInt64(123))
 	expectRun(t, `out = decimal(1.23)`, nil, dec128.FromFloat64(1.23))
 	expectRun(t, `out = decimal("1.23")`, nil, dec128.FromString("1.23"))
@@ -2546,6 +2714,7 @@ func TestDecimal(t *testing.T) {
 }
 
 func TestRune(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = 'a'`, nil, 'a')
 	expectRun(t, `out = 'あ'`, nil, rune(12354))
 	expectRun(t, `out = 'Æ'`, nil, rune(198))
@@ -2627,6 +2796,7 @@ func TestRune(t *testing.T) {
 }
 
 func TestString(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = "Hello World!"`, nil, "Hello World!")
 	expectRun(t, `out = "Hello" + " " + "World!"`, nil, "Hello World!")
 
@@ -2958,6 +3128,7 @@ ignored := "abc".for_each(func(i, r) {
 }
 
 func TestRunes(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = u"Hello World!"`, nil, []rune("Hello World!"))
 
 	// u"…": every escape but \udcNN writes octets, and each run of octets decodes as one text; \udcNN inserts
@@ -3193,6 +3364,7 @@ ignored := u"abc".for_each(func(i, r) {
 }
 
 func TestRunesMutability(t *testing.T) {
+	t.Parallel()
 	// index assignment
 	expectRun(t, `r := runes("hello"); r[0] = 'H'; out = r`, nil, []rune("Hello"))
 	expectRun(t, `r := runes("hello"); r[-2] = '!'; out = r`, nil, []rune("hel!o"))
@@ -3251,6 +3423,7 @@ func TestRunesMutability(t *testing.T) {
 }
 
 func TestError(t *testing.T) {
+	t.Parallel()
 	expectError(t, `out = error()`, nil, "wrong_num_arguments: (error) expected (any payload[, bool fatal]), got ()")
 	expectRun(t, `out = error(1)`, nil, errorObject(1))
 	expectRun(t, `out = error(1).value()`, nil, 1)
@@ -3282,7 +3455,6 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 		nil, ARR{"invalid_method", true, "invalid_method", true})
 	// the annotated-chain spelling still nests deliberately, through the payload
 	expectRun(t, `out = error({msg: "outer", cause: error("inner")}).value().cause.value()`, nil, "inner")
-	expectRun(t, `out = error("some error")`, nil, errorObject("some error"))
 	expectRun(t, `out = error("some error").value()`, nil, "some error")
 	expectRun(t, `out = error("some error").string()`, nil, "some error")
 	// runes() is a text conversion, so it is total: an undecodable octet rides as its escape, never U+FFFD
@@ -3331,9 +3503,73 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 	expectRun(t, `out = error(undefined) == error(undefined)`, nil, true)
 	v = core.NewErrorValue(core.NewStringValue("some error"), core.KindUser, errs.CategoryUser, false)
 	expectRun(t, fmt.Sprintf(`out = error("some error") == %s`, v.String()), nil, true)
+
+	t.Run("FatalFlag", func(t *testing.T) {
+		t.Parallel()
+		// error(payload, true) creates a fatal error which bypasses recover.
+		expectError(t, `
+		f := func() {
+			defer func() { recover() }()
+			raise(error("boom", true))
+		}
+		f()
+	`, nil, "boom")
+	})
+
+	t.Run("RecoverableFlag", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any r {
+			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
+			raise(error("boom", false))
+		}
+		out = f()
+	`, nil, "rescued")
+	})
+
+	t.Run("WrongFlagType", func(t *testing.T) {
+		t.Parallel()
+		// A builtin function value has no AsBool conversion -> triggers the type check.
+		expectError(t, `error("x", len)`, nil,
+			"invalid_argument_type: (error) argument fatal expects type bool")
+	})
+
+	// An error's payload can be any value. Every text rendering of the error carries it: a string payload as itself,
+	// anything else in its string form — never silently as the empty string.
+	t.Run("NonStringPayload", func(t *testing.T) {
+		t.Parallel()
+		cases := []struct{ name, src, want string }{
+			{"string", `out = error([1, 2]).string()`, `[1, 2]`},
+			{"fstring", `e := error([1, 2]); out = f"{e}"`, `[1, 2]`},
+			{"fstring_spec", `e := error({a: 1}); out = f"<{e:>10}>"`, `<  {"a": 1}>`},
+			{"format", `out = format("{0}", [error([1, 2])])`, `[1, 2]`},
+			{"json", `out = import("json").encode(error([1, 2])).string()`, `{"error":"[1, 2]"}`},
+			{"json_string_payload", `out = import("json").encode(error("boom")).string()`, `{"error":"boom"}`},
+			// the payload is JSON-escaped exactly like a string, so the output is valid JSON that round-trips
+			{"json_escaping", `out = import("json").encode(error("a\x01b\x7f\"q\\")).string()`, "{\"error\":\"a\\u0001b\x7f\\\"q\\\\\"}"},
+			{"json_round_trip", `json := import("json"); out = json.decode(json.encode(error("a\x01\tb\"q"))).error`, "a\x01\tb\"q"},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				expectRun(t, c.src, nil, c.want)
+			})
+		}
+		// and, like a string, a payload holding octets that are not symbols has no JSON form: it raises
+		t.Run("json_octets", func(t *testing.T) {
+			expectError(t, `import("json").encode(error("a\xffb"))`, nil,
+				"json_encoding: (error) conversion: cannot convert string to json: the text holds octets that are not symbols")
+		})
+	})
+
+	t.Run("WrongArity", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `error()`, nil, "wrong_num_arguments: (error) expected (any payload[, bool fatal]), got ()")
+		expectError(t, `error("a", true, "extra")`, nil, "wrong_num_arguments: (error) expected (any payload[, bool fatal]), got (string, bool, string)")
+	})
 }
 
 func TestArray(t *testing.T) {
+	t.Parallel()
 	// an escape element or separator keeps its octet through the text conversions and join
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = ['x', e].string()`, nil, "x\xff")
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = string(['x', e])`, nil, "x\xff")
@@ -3705,6 +3941,7 @@ ignored := [10, 20, 30].for_each(func(i, v) {
 }
 
 func TestRecord(t *testing.T) {
+	t.Parallel()
 	// A map RENDERS and ENCODES key-sorted, so a display, a JSON payload and a binary blob are the same
 	// on every run. (Iteration order over a map stays deliberately undefined — see the type page.)
 	expectRun(t, `out = format("{0}", [{b: 2, a: 1, c: 3}])`, nil, `{"a": 1, "b": 2, "c": 3}`)
@@ -3783,6 +4020,7 @@ out = m["foo"](2) + m["foo"](3)
 }
 
 func TestDict(t *testing.T) {
+	t.Parallel()
 	// selector access is the record's feature: a dict refuses the dot in BOTH directions
 	expectError(t, `d := dict({a: 1}); out = d.a`, nil, "has no property a")
 	expectError(t, `d := dict({a: 1}); d.a = 5`, nil, "has no property a")
@@ -3922,6 +4160,7 @@ out = items.sort()
 }
 
 func TestTime(t *testing.T) {
+	t.Parallel()
 	o := core.NewTimeValue(time.Date(2020, 6, 20, 1, 2, 3, 4, time.UTC))
 	s, _ := o.AsString()
 	// one text form: RFC3339 with the fraction the instant carries — Go's
@@ -4163,6 +4402,7 @@ func TestTime(t *testing.T) {
 }
 
 func TestDate(t *testing.T) {
+	t.Parallel()
 	t.Run("literal and construction", func(t *testing.T) {
 		expectRun(t, `out = d"2026-01-31".string()`, nil, "2026-01-31")
 		expectRun(t, `out = type_name(d"2026-01-31")`, nil, "date")
@@ -4278,6 +4518,7 @@ func TestDate(t *testing.T) {
 }
 
 func TestUUID(t *testing.T) {
+	t.Parallel()
 	const canon = "f81d4fae-7dec-11d0-a765-00a0c91e6bf6"
 	t.Run("construction and text", func(t *testing.T) {
 		expectRun(t, `out = type_name(uuid())`, nil, "uuid")
@@ -4504,7 +4745,9 @@ func TestUUID(t *testing.T) {
 
 // TestRegex pins the regex type: construction, equality and truthiness, the members and their results.
 func TestRegex(t *testing.T) {
+	t.Parallel()
 	t.Run("construction", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `out = type_name(regex())`, nil, "regex")
 		expectRun(t, `out = [regex().string(), regex("a+").string(), string(regex("[0-9]"))]`, nil, ARR{"", "a+", "[0-9]"})
 		// text of every kind compiles; a rune and a byte reach the conversion through their own types: none
@@ -4538,6 +4781,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("equality, truthiness, render", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `x := regex("a+"); out = [regex("a+") == regex("a+"), regex("a+") != regex("a+"), regex("a+") == regex("a{1,}"),
 			x == "a+", "a+" == x, regex() == regex(""), x == undefined]`, nil,
 			ARR{true, false, false, false, false, true, false})
@@ -4562,6 +4806,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("has_match and is_full_match", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `p := regex("[0-9]+"); out = [p.has_match("a1"), p.has_match("ab"), p.has_match(u"a1"), p.has_match(bytes("a1")),
 			p.has_match('7'), p.has_match(byte(55)), regex("").has_match("")]`, nil, ARR{true, false, true, true, true, true, true})
 		expectRun(t, `p := regex("[0-9]+"); out = [p.is_full_match("12"), p.is_full_match("12a"), p.is_full_match(u"12"), p.is_full_match(bytes("12")),
@@ -4576,6 +4821,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("match_first and match_full", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `m := regex("([a-z]+)([0-9]+)").match_first("-- ab12 cd34")
 			out = [type_name(m), m.text, m.begin, m.end, m.groups.len(), m.groups[1].text, m.groups[2].begin, format(m.names)]`, nil,
 			ARR{"immutable-record", "ab12", 3, 7, 3, "ab", 5, "{}"})
@@ -4608,6 +4854,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("match_all", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `p := regex("[0-9]+"); out = [p.match_all("a1b22c333").map(m => m.text), p.match_all("a1b22c333", 2).len(),
 			p.match_all("a1b22", 0), p.match_all("abc"), p.match_all("a1b22", -5).len(), p.match_all("a1", 1 << 40).len()]`, nil,
 			ARR{ARR{"1", "22", "333"}, 2, ARR{}, ARR{}, 2, 1})
@@ -4617,6 +4864,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("results follow the subject", func(t *testing.T) {
+		t.Parallel()
 		// string: symbol indices — a non-ASCII symbol and an undecodable octet are one symbol each
 		expectRun(t, `m := regex("b").match_first("éb"); out = [m.begin, m.end, "éb"[m.begin]]`, nil, ARR{1, 2, 'b'})
 		expectRun(t, `out = regex("b").match_all("a\xffé\xed\xa0\x80b").map(m => m.begin)`, nil, ARR{6})
@@ -4644,6 +4892,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("unicode", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `out = [regex("(?i)É").has_match("café"), regex("\\w+").match_first("aé1").text, regex("\\pL+").match_first("aé1").text,
 			regex("a.b").has_match("a\xffb"), regex("a[^x]b").has_match("a\xffb"), regex("\\xff").has_match("\xff"), regex("\\xff").has_match("ÿ"),
 			regex("\\x{FFFD}").has_match("\xff"), regex("\\x{FFFD}").has_match("\uFFFD"), regex(".").has_match(bytes("\xff"))]`, nil,
@@ -4651,6 +4900,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("replace", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `out = [regex("([a-z]+)([0-9]+)").replace("ab12 cd34", "$2$1"), regex("(?P<d>[0-9])").replace("a1b2", "<${d}>"),
 			regex("x").replace("abc", "_"), regex("b").replace("abc", "$$"), regex("(b)").replace("abc", "${1}x"), regex("b").replace("abc", u"é")]`, nil,
 			ARR{"12ab 34cd", "a<1>b<2>", "abc", "a$c", "abxc", "aéc"})
@@ -4667,6 +4917,7 @@ func TestRegex(t *testing.T) {
 	})
 
 	t.Run("split", func(t *testing.T) {
+		t.Parallel()
 		expectRun(t, `out = [regex(",\\s*").split("a, b,c"), regex(",").split("a,b,c", 2), regex(",").split("abc"), regex(",").split("a,b", 0),
 			regex(",").split(""), regex("").split("ab"), regex(",").split(",a,"), regex("").split(""), regex("x*").split(""), regex("").split(u"")]`, nil,
 			ARR{ARR{"a", "b", "c"}, ARR{"a", "b,c"}, ARR{"abc"}, ARR{}, ARR{""}, ARR{"a", "b"}, ARR{"", "a", ""}, ARR{""}, ARR{""}, ARR{[]rune{}}})
@@ -4679,6 +4930,7 @@ func TestRegex(t *testing.T) {
 // MatchString, match_all's groups are FindAllStringSubmatchIndex (a group that took no part undefined), replace is
 // ReplaceAllString, split is Split.
 func TestRegexAgainstGo(t *testing.T) {
+	t.Parallel()
 	spans := func(p, s string, n int) ARR {
 		out := ARR{}
 		for _, m := range regexp.MustCompile(p).FindAllStringSubmatchIndex(s, n) {
@@ -4741,6 +4993,7 @@ func TestRegexAgainstGo(t *testing.T) {
 // compile is a parse error at the literal, at every optimization level, while regex(s) of the same text raises
 // conversion at run time. The prefix is lexed only when the quote follows directly, so a variable re coexists.
 func TestRegexLiteral(t *testing.T) {
+	t.Parallel()
 	o3 := Opts().Optimize(compiler.O3())
 	for _, opts := range []*testOpts{nil, o3} {
 		expectRun(t, `out = type_name(re"[0-9]+")`, opts, "regex")
@@ -4829,6 +5082,7 @@ func TestRegexLiteral(t *testing.T) {
 // conversion it describes: every text of a corpus the conversion reads full-matches the constant, every text it
 // refuses does not, except the texts refused only for range or calendar (listed), which match.
 func TestRegexModule(t *testing.T) {
+	t.Parallel()
 	t.Run("module", func(t *testing.T) {
 		require.True(t, slices.Contains(core.PureModuleNames(), "regex"))
 		c, err := kavun.NewScript([]byte(`re := import("regex"); out = re.int.has_match("a1")`), "out").Compile() // no grant
@@ -4965,6 +5219,7 @@ out = texts.map(s => [` + strings.Join(reads, ", ") + `, re.` + name + `.is_full
 // TestUUIDModule pins the uuid module: the RFC 9562 layouts of v1/v4/v6/v7/v8, the per-generator ordering state, and
 // that every random part comes from the generator argument (so a seed reproduces the sequence).
 func TestUUIDModule(t *testing.T) {
+	t.Parallel()
 	const pre = `v1, v4, v6, v7, v8, namespace_dns := import("uuid"); rand := import("rand"); `
 	// bits reads the version digit, the variant bits, and the multicast bit of the node (octet 10).
 	const bits = `bits := func(u) { b := u.bytes(); return [int(b[6]) >> 4, int(b[8]) >> 6, int(b[10]) & 1] }; `
@@ -5147,6 +5402,7 @@ out = c.draw_int() != g.draw_int() && v7(c, x).bytes().slice(6, 8) == b"\x70\x01
 
 // TestUUIDOsDefaults pins os.uuid_v4 and os.uuid_v7: the CSPRNG defaults, impure, behind the os grant.
 func TestUUIDOsDefaults(t *testing.T) {
+	t.Parallel()
 	// bits reads the version digit and the variant bits.
 	const pre = `uuid_v4, uuid_v7 := import("os"); bits := func(u) { b := u.bytes(); return [int(b[6]) >> 4, int(b[8]) >> 6] }; `
 
@@ -5189,6 +5445,7 @@ out = ok`, nil, true)
 // TestFin pins the fin module (the fin128 binding). The expected values are fin128's own answers for the same
 // calls (fin128 checks them against exact rational oracles); the binding must reproduce them digit for digit.
 func TestFin(t *testing.T) {
+	t.Parallel()
 	fin := func(expr string) string {
 		return `fin := import("fin"); h := rounding.half_even;out = (` + expr + `).format()`
 	}
@@ -5445,6 +5702,7 @@ func TestFin(t *testing.T) {
 // and refuses every other type whatever its value, the hint naming the explicit conversion where it keeps the value.
 // The reader-level table is core/arg_readers_test.go.
 func TestParameterRoles(t *testing.T) {
+	t.Parallel()
 	// int: a count, a width, a position, an exponent — int, byte, bool
 	expectRun(t, `out = ["ab".repeat(2), "ab".repeat(b'\x02'), "ab".repeat(true), "ab".repeat(false), [1].repeat(byte(2))]`, nil, ARR{"abab", "abab", "ab", "", ARR{1, 1}})
 	expectRun(t, `out = ["ab".pad_start(byte(4)), "ab".pad_start(4, '*'), bytes("ab").pad_end(3).string(), [1].pad_start(2, 0)]`, nil, ARR{"  ab", "**ab", "ab ", ARR{0, 1}})
@@ -5842,6 +6100,7 @@ func TestParameterRoles(t *testing.T) {
 // TestFinDayCount pins fin.year_fraction (the exact day-count ratio), the conventions, the functions that take a
 // fraction, and xnpv/xirr. Expected values are fin128's own outputs for the same calls.
 func TestFinDayCount(t *testing.T) {
+	t.Parallel()
 	pre := `fin := import("fin"); h := rounding.half_even;aa := fin.year_fraction_between(d"2027-07-01", d"2028-07-01", fin.day_count.act_act); `
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
@@ -5958,6 +6217,7 @@ func TestFinDayCount(t *testing.T) {
 
 // TestFinTables pins the four rate/charge tables. Expected computed values are fin128's own outputs for the same calls.
 func TestFinTables(t *testing.T) {
+	t.Parallel()
 	pre := `fin := import("fin"); h := rounding.half_even;` +
 		`tr := fin.tiered_rates("0:0.005, 1000:0.007, 10000:0.009"); ` +
 		`tc := fin.tiered_charges("0:0.015+2.00, 1000:0.01; min=25, max=500"); ` +
@@ -6094,6 +6354,7 @@ out = fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.ra
 // TestFinRoot pins fin.root / fin.brackets: bisection over a script callback, with the callback's own error
 // surfacing (never fin128's), and a fatal error staying fatal.
 func TestFinRoot(t *testing.T) {
+	t.Parallel()
 	pre := `fin := import("fin"); h := rounding.half_even;`
 	run := func(src string, want any) { t.Helper(); expectRun(t, pre+src, nil, want) }
 	fails := func(src, want string) { t.Helper(); expectError(t, pre+src, nil, want) }
@@ -6138,6 +6399,7 @@ func TestFinRoot(t *testing.T) {
 }
 
 func TestDictRecord(t *testing.T) {
+	t.Parallel()
 	// merge via '+' — new capability, dict/record had no BinaryOp hook at all before this redesign.
 	// rhs always wins key collisions (last-writer-wins); record + record stays record, but dict
 	// wins the moment either side is dict (dict is the more general of the pair).
@@ -6183,6 +6445,7 @@ func TestDictRecord(t *testing.T) {
 }
 
 func TestBytes(t *testing.T) {
+	t.Parallel()
 	// a rune contributes its encoding, and an escape's encoding is its octet — on every add, remove and match path
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = b"x" + e`, nil, []byte{'x', 0xff})
 	expectRun(t, `s := b"a\xffb".string(); e := s[1]; out = e + b"x"`, nil, []byte{0xff, 'x'})
@@ -6372,6 +6635,7 @@ out = items
 }
 
 func TestBytesMutability(t *testing.T) {
+	t.Parallel()
 	// index assignment
 	expectRun(t, `b := bytes("hello"); b[0] = 'H'; out = b`, nil, []byte("Hello"))
 	expectRun(t, `b := bytes("hello"); b[-2] = '!'; out = b`, nil, []byte("hel!o"))
@@ -6388,7 +6652,6 @@ func TestBytesMutability(t *testing.T) {
 	// sum/avg are gone: they widened byte to int against the type's own arithmetic
 	expectError(t, `out = bytes("abc").sum()`, nil, "invalid_method")
 	expectError(t, `out = bytes("abc").avg()`, nil, "invalid_method")
-	expectRun(t, `out = bytes("abc").reduce(0, func(acc, b) { return acc + b.int() })`, nil, 97+98+99)
 	expectError(t, `out = bytes().avg()`, nil, "invalid_method")
 	// map is strictly 1:1 and answers the RECEIVER'S type — a bytes receiver
 	// answers bytes; a result outside the octet domain, a sequence, or undefined raises
@@ -6497,6 +6760,7 @@ func TestBytesMutability(t *testing.T) {
 }
 
 func TestArrayIterator(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 x := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 y := x[2:5]
@@ -6531,6 +6795,7 @@ out = [isum1, sum1, isum2, sum2]
 }
 
 func TestStringIterator(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 x := "abcdefg"
 y := x[2:5]
@@ -6565,6 +6830,7 @@ out = [isum1, res1, isum2, res2]
 }
 
 func TestBytesIterator(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 x := bytes("abcdefg")
 y := x[2:5]
@@ -6599,6 +6865,7 @@ out = [isum1, res1, isum2, res2]
 }
 
 func TestRecordIterator(t *testing.T) {
+	t.Parallel()
 	// the single-variable form yields KEYS — a map's element is its key; the
 	// values are `for _, v in m` or the two-variable form
 	expectRun(t, `
@@ -6632,6 +6899,7 @@ out = [sum1, sum2]
 }
 
 func TestDictIterator(t *testing.T) {
+	t.Parallel()
 	// the single-variable form yields KEYS — a map's element is its key
 	expectRun(t, `
 m := dict({a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10})
@@ -6669,6 +6937,7 @@ out = [sum1, sum2]
 // Every enumeration path is now the same single order, which is what makes a map-driven program
 // reproducible. The dict and record cases are asserted side by side because both share one iterator.
 func TestMapKeyOrder(t *testing.T) {
+	t.Parallel()
 	// keys chosen so insertion order, lexical order and Go's own bucket order all disagree
 	const dictSrc = `d := dict({zebra: 1, apple: 2, mango: 3, banana: 4, cherry: 5, kiwi: 6, plum: 7, fig: 8}); `
 	const recSrc = `d := {zebra: 1, apple: 2, mango: 3, banana: 4, cherry: 5, kiwi: 6, plum: 7, fig: 8}; `
@@ -6724,6 +6993,7 @@ out = [o == d.keys(), e == d.keys(), array(d).map(func(x) { return x[0] }) == d.
 }
 
 func TestIsTrue(t *testing.T) {
+	t.Parallel()
 	// is_true is the boolean-context test — the same answer as !!x and `if x` —
 	// in both spellings: the free builtin and the universal member. It is NOT
 	// equality with `true`: is_true([1]) is true while [1] == true is false.
@@ -6758,6 +7028,7 @@ func TestIsTrue(t *testing.T) {
 }
 
 func TestRange(t *testing.T) {
+	t.Parallel()
 	// range() is the type's zero form — the empty range
 	expectRun(t, `out = range().len()`, nil, 0)
 	expectRun(t, `out = range().is_empty()`, nil, true)
@@ -6965,12 +7236,151 @@ for i, e in r {
 }
 out = [s1, s2]
 `, nil, ARR{20, 20})
+
+	t.Run("StepZero_Recoverable", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any r {
+			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
+			range(0, 5, 0)
+			return "not_rescued"
+		}
+		out = f()
+	`, nil, "rescued")
+	})
+
+	t.Run("NegativeStep_Recoverable", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any r {
+			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
+			range(0, 5, -1)
+			return "not_rescued"
+		}
+		out = f()
+	`, nil, "rescued")
+	})
+
+	t.Run("WrongArity", func(t *testing.T) {
+		t.Parallel()
+		// range() is valid — the type's zero form (the empty range)
+		expectRun(t, `out = range() == range(0, 0)`, nil, true)
+		// one argument is the conversion: it takes any value and refuses one with no range with conversion — one int is
+		// no count form
+		expectError(t, `range(1)`, nil, "conversion: cannot convert int to range: no conversion exists")
+		expectError(t, `range("x")`, nil, "conversion: cannot convert string to range: no conversion exists")
+		expectError(t, `range(undefined)`, nil, "conversion: cannot convert undefined to range: value is missing")
+		// a range answers itself: a constructor on its own type copies, and an immutable range is its own copy
+		expectRun(t, `r := range(1, 10, 3); out = [range(r) == r, range(r).components() == r.components(), range(5..1)]`, nil,
+			ARR{true, true, core.NewIntRangeValue(5, 1, 1)})
+		expectRun(t, `out = range(range()) == range()`, nil, true)
+		expectError(t, `range([1, 2])`, nil, "conversion: cannot convert array to range: no conversion exists")
+		expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (any x) | (int start, int stop, int step = 1), got (int, int, int, int)")
+	})
+
+	t.Run("NonIntArgs", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `range("a", 1, 1)`, nil, "invalid_argument_type: (range) argument start expects type int")
+		expectError(t, `range(0, "b", 1)`, nil, "invalid_argument_type: (range) argument stop expects type int")
+		expectError(t, `range(0, 1, "c")`, nil, "invalid_argument_type: (range) argument step expects type int")
+	})
+
+	// A range is an int sequence, so its element count must itself be an int: a range holding more elements than
+	// int64 can count is refused at construction, and every closed form on a valid range is exact at the int64
+	// edges — nothing wraps, loops forever, or panics on allocation.
+	t.Run("Int64Bounds", func(t *testing.T) {
+		t.Parallel()
+		const big = `big := 9223372036854775807; `
+		type tc struct {
+			name, src string
+			want      any    // expected `out`, when err is empty
+			err       string // expected error substring
+		}
+		cases := []tc{
+			// construction: a count past int64 raises, in every spelling
+			{name: "ctor", src: `range(-big, big)`, err: "invalid_value: (range) range(-9223372036854775807, 9223372036854775807) holds more elements than an int can count"},
+			{name: "ctor_syntax", src: `-big..big`, err: "holds more elements than an int can count"},
+			{name: "ctor_components", src: `range({start: -big - 1, stop: 0})`, err: "conversion: cannot convert record to range: range(-9223372036854775808, 0) holds more elements than an int can count"},
+			{name: "len_max", src: `out = range(-big, big, 2).len()`, want: int64(9223372036854775807)},
+			{name: "len_round_up", src: `out = range(0, big, big).len()`, want: int64(1)},
+			{name: "array_descending", src: `out = range(big, -big, big).array()`, want: ARR{int64(9223372036854775807), int64(0)}},
+
+			// index access and closed forms at the edges
+			{name: "index_last", src: `out = range(-big, big, 2)[-1]`, want: int64(9223372036854775805)},
+			{name: "last", src: `out = range(-big, big, 3).last()`, want: int64(9223372036854775805)},
+
+			// iteration stops after the last element instead of wrapping past the stop
+			{name: "iter_big_step", src: `out = []; for x in range(0, big, big - 1) { out.push_in_place(x); if out.len() > 3 { break } }`,
+				want: ARR{int64(0), int64(9223372036854775806)}},
+			{name: "iter_near_max", src: `out = []; for x in range(big - 1, big, 5) { out.push_in_place(x); if out.len() > 3 { break } }`,
+				want: ARR{int64(9223372036854775806)}},
+			{name: "iter_near_min", src: `out = []; for x in range(-big, -big - 1 + 10, 4) { out.push_in_place(x) }`,
+				want: ARR{int64(-9223372036854775807), int64(-9223372036854775803), int64(-9223372036854775799)}},
+
+			// membership: the operator and the member agree, and neither scans the range
+			{name: "in", src: `out = [(big - 2) in range(-big, big, 3), (big - 3) in range(-big, big, 3)]`, want: ARR{true, false}},
+			{name: "contains", src: `r := range(-big, big, 3); out = [r.contains(big - 2), r.contains(big - 3)]`, want: ARR{true, false}},
+
+			// derived ranges keep their stop inside int64
+			{name: "slice", src: `out = range(0, big, big - 1).slice(1).array()`, want: ARR{int64(9223372036854775806)}},
+			{name: "chunk", src: `out = range(0, big, big - 1).chunk(1).map(func(c) { return c.array() })`,
+				want: ARR{ARR{int64(0)}, ARR{int64(9223372036854775806)}}},
+			{name: "chunk_huge_size", src: `out = range(0, 10).chunk(big).len()`, want: int64(1)},
+			{name: "reverse", src: `out = range(-big, -big + 3).reverse().array()`,
+				want: ARR{int64(-9223372036854775805), int64(-9223372036854775806), int64(-9223372036854775807)}},
+			// a result whose exclusive stop would sit past int64 cannot be encoded: it raises
+			{name: "reverse_min", src: `range(-big - 1, -big + 5).reverse()`, err: "invalid_value: (reverse)"},
+			{name: "reverse_max", src: `range(big, big - 3).reverse()`, err: "invalid_value: (reverse)"},
+			{name: "sort_max", src: `range(big, big - 3).sort()`, err: "invalid_value: (sort)"},
+
+			// aggregation is checked int arithmetic, like the array members
+			{name: "sum_edge", src: `out = range(big - 1, big).sum()`, want: int64(9223372036854775806)},
+			{name: "sum_wide", src: `out = range(-big, big, big).sum()`, want: int64(-9223372036854775807)},
+			{name: "sum_overflow", src: `range(0, big).sum()`, err: "invalid_value: int overflow"},
+			{name: "avg_overflow", src: `range(0, big).avg()`, err: "invalid_value: int overflow"},
+
+			// materialising members hold to MaxSequenceLen and raise instead of panicking in makeslice
+			{name: "limit_array", src: `range(0, 1 << 62).array()`, err: "invalid_value: (array) result would be 4611686018427387904 elements, past the 4294967296 limit"},
+			{name: "limit_join", src: `range(0, 1 << 62).join(",")`, err: "invalid_value: (join) result would be"},
+			{name: "limit_chunk", src: `range(0, 1 << 62).chunk(1)`, err: "invalid_value: (chunk) result would be"},
+			{name: "limit_for_each", src: `range(0, 1 << 62).for_each(func(x) {})`, err: "invalid_value: (for_each) result would be"},
+			{name: "limit_bytes", src: `range(0, 1 << 62).bytes()`, err: "invalid_value: (bytes) result would be"},
+			{name: "limit_array_ctor", src: `array(range(0, 1 << 62))`, err: "invalid_value: (array) result would be"},
+			{name: "limit_string_ctor", src: `string(range(0, 1 << 62))`, err: "invalid_value: (string) result would be"},
+			{name: "limit_runes_ctor", src: `runes(range(0, 1 << 62))`, err: "invalid_value: (runes) result would be"},
+			{name: "limit_bytes_ctor", src: `bytes(range(0, 1 << 62))`, err: "invalid_value: (bytes) result would be"},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				if c.err != "" {
+					expectError(t, big+c.src, nil, c.err)
+				} else {
+					expectRun(t, big+c.src, nil, c.want)
+				}
+			})
+		}
+	})
+
+	t.Run("DecodeBinaryValidates", func(t *testing.T) {
+		t.Parallel()
+		// a range is built unchecked on the Go side; its binary form is untrusted input and is validated on decode
+		for _, r := range []core.Value{
+			core.NewIntRangeValue(-math.MaxInt64, math.MaxInt64, 1), // count past int64
+			core.NewIntRangeValue(0, 10, 0),                         // step must be positive
+		} {
+			bs, err := r.EncodeBinary()
+			require.NoError(t, err)
+			var x core.Value
+			require.Error(t, x.DecodeBinary(bs))
+		}
+	})
 }
 
 // TestRangeSyntax covers "low..high" / "low..high:step" as sugar for range(low, high[, step]) — see TestRange for
 // the underlying builtin's semantics, which this syntax inherits unchanged (exclusive stop, direction auto-detected,
 // step defaults to 1 via the builtin itself).
 func TestRangeSyntax(t *testing.T) {
+	t.Parallel()
 	// bare range literal, as a value and in a for-in header
 	expectRun(t, `out = (1..5).array()`, nil, ARR{1, 2, 3, 4})
 	expectRun(t, `out = (5..1).array()`, nil, ARR{5, 4, 3, 2})
@@ -7053,13 +7463,13 @@ for x in 1..5:2 { out += x }
 }
 
 func TestAssignment(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `a := 1; a = 2; out = a`, nil, 2)
 	expectRun(t, `a := 1; a = a + 4; out = a`, nil, 5)
 	expectRun(t, `a := 1; f1 := func() { a = 2; return a }; out = f1()`, nil, 2)
 	expectRun(t, `a := 1; f1 := func() { a := 3; a = 2; return a }; out = f1()`, nil, 2)
 
 	expectRun(t, `a := 1; out = a`, nil, 1)
-	expectRun(t, `a := 1; a = 2; out = a`, nil, 2)
 	expectRun(t, `a := 1; func() { a = 2 }(); out = a`, nil, 2)
 	expectRun(t, `a := 1; func() { a := 2 }(); out = a`, nil, 1) // "a := 2" defines a new local variable 'a'
 	expectRun(t, `a := 1; func() { b := 2; out = b }()`, nil, 2)
@@ -7319,6 +7729,7 @@ a.x.e = "bar"`, nil, `key_not_found: (field access) "x" not found in record`) //
 }
 
 func TestUnpack(t *testing.T) {
+	t.Parallel()
 	// by position: the count is exact; := and =
 	expectRun(t, `a, b, c := [10, 20, 30]; out = [a, b, c]`, nil, ARR{10, 20, 30})
 	expectRun(t, `a := 0; b := 0; c := 0; a, b, c = [10, 20, 30]; out = [a, b, c]`, nil, ARR{10, 20, 30})
@@ -7507,6 +7918,7 @@ func TestUnpack(t *testing.T) {
 }
 
 func TestParallelAssignment(t *testing.T) {
+	t.Parallel()
 	// basic positional pairing, := and =
 	expectRun(t, `a, b := 1, 2; out = [a, b]`, nil, ARR{1, 2})
 	expectRun(t, `a := 0; b := 0; a, b = 1, 2; out = [a, b]`, nil, ARR{1, 2})
@@ -7539,6 +7951,7 @@ func TestParallelAssignment(t *testing.T) {
 }
 
 func TestBitwise(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = 1 & 1`, nil, 1)
 	expectRun(t, `out = 1 & 0`, nil, 0)
 	expectRun(t, `out = 0 & 1`, nil, 0)
@@ -7586,6 +7999,7 @@ func TestBitwise(t *testing.T) {
 }
 
 func TestFormatting(t *testing.T) {
+	t.Parallel()
 	// f-string shapes (docs/f_strings.md)
 	expectRun(t, `x := 1; y := 2; z := "hello"; out = f"{z}, {x}, {y}"`, nil, "hello, 1, 2")
 	expectRun(t, `name := "world"; n := 42; out = f"hello, {name}! n={n:5d}"`, nil, "hello, world! n=   42")
@@ -7615,8 +8029,6 @@ func TestFormatting(t *testing.T) {
 	expectRun(t, `x := 1; y := 2; out = f"{x + y}"`, nil, "3")
 	expectRun(t, `users := [{name: "alice"}, {name: "bob"}]; i := 1; out = f"{users[i].name}"`, nil, "bob")
 	expectRun(t, `out = f"{ dict({a: 1}).values() :v}"`, nil, "[1]")
-	expectRun(t, `out = f"{ {a: 1} }"`, nil, `{"a": 1}`)
-	expectRun(t, `out = f"{ {a: 1} :v}"`, nil, `{"a": 1}`)
 	expectRun(t, `out = f"{[1,2,3]:v}"`, nil, "[1, 2, 3]")
 	expectRun(t, `out = f"{[1,2,3]}"`, nil, "[1, 2, 3]")
 
@@ -7889,6 +8301,7 @@ func TestFormatting(t *testing.T) {
 }
 
 func TestFStringDynamicSpecParseErrors(t *testing.T) {
+	t.Parallel()
 	// Parse-time errors are reported by the parser itself (not by expectError, which uses require.NoError on parse).
 	parseErr := func(input, want string) {
 		t.Helper()
@@ -7914,6 +8327,7 @@ func TestFStringDynamicSpecParseErrors(t *testing.T) {
 }
 
 func TestBuiltinFunctionLen(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = len("")`, nil, 0)
 	expectRun(t, `out = len("four")`, nil, 4)
 	expectRun(t, `out = len("hello world")`, nil, 11)
@@ -7956,6 +8370,7 @@ func TestBuiltinFunctionLen(t *testing.T) {
 }
 
 func TestBuiltinFunctionCopy(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = copy(1)`, nil, 1)
 	expectError(t, `copy(1, 2)`, nil, "wrong_num_arguments")
 }
@@ -7965,6 +8380,7 @@ func TestBuiltinFunctionCopy(t *testing.T) {
 // can be containers (array, dict) — and that copy() stays fully deep. Types whose elements cannot be containers
 // (error, bytes, runes, string, scalars) have no copy_shallow member at all.
 func TestMemberFunctionCopyShallow(t *testing.T) {
+	t.Parallel()
 	// array: top-level independent, nested shared
 	expectRun(t, `a := [1, 2, 3]; b := a.copy_shallow(); b[0] = 99; out = a`, nil, ARR{1, 2, 3})
 	expectRun(t, `a := [[1, 2], [3, 4]]; b := a.copy_shallow(); b[0][0] = 99; out = a[0][0]`, nil, 99)
@@ -8008,6 +8424,7 @@ func TestMemberFunctionCopyShallow(t *testing.T) {
 // true only for values actually produced by a _view constructor — not for plain values, not for copy()'d
 // values, and not for chunk()'s copied chunks.
 func TestMemberFunctionSliceViewChunkView(t *testing.T) {
+	t.Parallel()
 	// slice_view: shares backing storage
 	expectRun(t, `a := [1, 2, 3, 4, 5]; b := a.slice_view(1, 3); b[0] = 99; out = a[1]`, nil, 99)
 	expectRun(t, `a := [1, 2, 3]; b := a.slice_view(); b[0] = 99; out = a[0]`, nil, 99)
@@ -8060,6 +8477,7 @@ func TestMemberFunctionSliceViewChunkView(t *testing.T) {
 // other, so a still-mutable holder can write into a frozen one. `freeze()` detaches and has no such hole —
 // see docs/container_semantics.md#views.
 func TestViewImmutabilityPropagation(t *testing.T) {
+	t.Parallel()
 	// --- slice_view / chunk_view: array, bytes, runes; freeze() and freeze_shallow() sources alike
 	for _, src := range []string{
 		`freeze([1, 2, 3, 4])`, `freeze_shallow([1, 2, 3, 4])`,
@@ -8144,6 +8562,7 @@ out = [is_view(f), is_immutable(f), f]`, nil, ARR{false, true, ARR{2, 3}})
 // view into the source's window). The walk reads the twins from the runtime tables, so a new twin fails here until
 // it is classified. A frozen view raises not_mutable first; the hint (`x = T(x)`) is followed and works.
 func TestViewFixedWindow(t *testing.T) {
+	t.Parallel()
 	type twin struct {
 		args   string // valid arguments, checked by the same call on a copy
 		resize bool   // can change the receiver's length: refused on a view
@@ -8272,6 +8691,7 @@ func TestViewFixedWindow(t *testing.T) {
 			call := "." + name + "(" + tw.args + ")"
 			for _, view := range []string{`src.slice_view(1, 4)`, `src.chunk_view(2)[1]`} {
 				t.Run(tc.name+"/"+name+"/"+view, func(t *testing.T) {
+					t.Parallel()
 					head := try + "src := " + tc.src + "\nv := " + view + "\nbefore := copy(src)\nvb := copy(v)\n"
 					if tw.resize {
 						// refused, by member: nothing changes, neither the source nor the view
@@ -8346,6 +8766,7 @@ out = [try(func(){ f.sort_in_place() }), s]`, nil, ARR{"not_mutable", ARR{3, 1, 
 // both ways through every in-place change of the dict: the dict's _in_place twins change the map itself (never
 // install a new one), and a refused call — a test that raises — changes nothing.
 func TestDictRecordViewsStayAttached(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ call, want string }{
 		{`d.keep_in_place("a", "c")`, `{a: 1, c: 3}`},
 		{`d.remove_in_place("a")`, `{b: 2, c: 3}`},
@@ -8395,6 +8816,7 @@ out = true`, nil, true)
 // reference's shared body from another still-mutable alias into the same data — that's the documented danger
 // motivating freeze() as the safe default.
 func TestMemberFunctionFreeze(t *testing.T) {
+	t.Parallel()
 	// freeze(): detaches, so the source and any pre-existing alias are unaffected
 	expectRun(t, `a := [1, 2, 3]; f := a.freeze(); out = is_immutable(f)`, nil, true)
 	expectRun(t, `a := [1, 2, 3]; f := a.freeze(); out = is_immutable(a)`, nil, false)
@@ -8457,6 +8879,7 @@ func TestMemberFunctionFreeze(t *testing.T) {
 // copy()'s convention exactly (including that the result is always mutable, regardless of the source's
 // mutability). slice_view() is the explicit opt-in for sharing.
 func TestSliceCopyByDefault(t *testing.T) {
+	t.Parallel()
 	// a[i:j] operator: does not share storage
 	expectRun(t, `a := [1, 2, 3, 4, 5]; b := a[1:3]; b[0] = 99; out = a[1]`, nil, 2)
 	expectRun(t, `a := [1, 2, 3, 4, 5]; b := a[1:3]; a[1] = 99; out = b[0]`, nil, 2)
@@ -8488,6 +8911,7 @@ func TestSliceCopyByDefault(t *testing.T) {
 }
 
 func TestBuiltinFunctionMin(t *testing.T) {
+	t.Parallel()
 	expectError(t, `min()`, nil, "wrong_num_arguments")                                                                                          // a zero-argument selection has no answer
 	expectError(t, `out = min(5)`, nil, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range, got int") // one argument is a sequence
 	expectError(t, `out = min(undefined)`, nil, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range, got undefined")
@@ -8504,6 +8928,7 @@ func TestBuiltinFunctionMin(t *testing.T) {
 }
 
 func TestBuiltinFunctionMax(t *testing.T) {
+	t.Parallel()
 	expectError(t, `max()`, nil, "wrong_num_arguments")
 	expectError(t, `out = max(5)`, nil, "invalid_argument_type: (max) argument xs expects type string | runes | bytes | array | range, got int") // one argument is a sequence
 	expectError(t, `out = max(undefined)`, nil, "invalid_argument_type: (max) argument xs expects type string | runes | bytes | array | range, got undefined")
@@ -8525,6 +8950,7 @@ func TestBuiltinFunctionMax(t *testing.T) {
 // diverge: empty, singleton (no comparison performed), and multiple elements with duplicates/unsorted/negative
 // values. Only array spreads directly ("..." only accepts array at the VM level); bytes/runes go through .array().
 func TestBuiltinFunctionMinMaxSpreadEquality(t *testing.T) {
+	t.Parallel()
 	cases := []string{
 		`[7]`,
 		`[3, 1, 4, 1, 5, -9, 2, 6]`,
@@ -8563,6 +8989,7 @@ func TestBuiltinFunctionMinMaxSpreadEquality(t *testing.T) {
 }
 
 func TestBuiltinFunctionInt(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = int(1)`, nil, 1)
 	expectRun(t, `out = int(1.8)`, nil, 1)
 	expectRun(t, `out = int("-522")`, nil, -522)
@@ -8584,6 +9011,7 @@ func TestBuiltinFunctionInt(t *testing.T) {
 }
 
 func TestBuiltinFunctionString(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = string(1)`, nil, "1")
 	expectRun(t, `out = string(1.8)`, nil, "1.8")
 	expectRun(t, `out = string("-522")`, nil, "-522")
@@ -8610,6 +9038,7 @@ func TestBuiltinFunctionString(t *testing.T) {
 }
 
 func TestBuiltinFunctionFloat(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = float(1)`, nil, 1.0)
 	expectRun(t, `out = float(1.8)`, nil, 1.8)
 	expectRun(t, `out = float("-52.2")`, nil, -52.2)
@@ -8654,6 +9083,7 @@ func TestBuiltinFunctionFloat(t *testing.T) {
 }
 
 func TestBuiltinFunctionRune(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = rune(56)`, nil, '8')
 	expectError(t, `out = rune(1.8)`, nil, "conversion: cannot convert float to rune: no conversion exists")
 	expectError(t, `out = rune("-52.2")`, nil, "conversion: cannot convert string to rune: no conversion exists")
@@ -8671,6 +9101,7 @@ func TestBuiltinFunctionRune(t *testing.T) {
 }
 
 func TestBuiltinFunctionBool(t *testing.T) {
+	t.Parallel()
 	// bool(x) is the CONVERSION — a numeric zero check or a text parse — not
 	// truthiness; truthiness is is_true(x) / !!x, which covers every type
 	expectRun(t, `out = bool(1)`, nil, true)                                           // non-zero integer
@@ -8692,6 +9123,7 @@ func TestBuiltinFunctionBool(t *testing.T) {
 }
 
 func TestBuiltinFunctionBytes(t *testing.T) {
+	t.Parallel()
 	// bytes(int) raises: bytes plays a double role (ASCII text vs memory chunk), so an int is ambiguous --
 	// spell the octet (bytes(b'\x01')) or the text (bytes("1")); the sizing form is gone
 	expectError(t, `out = bytes(1)`, nil, "conversion: cannot convert int to bytes: no conversion exists")
@@ -8715,6 +9147,7 @@ func TestBuiltinFunctionBytes(t *testing.T) {
 }
 
 func TestBuiltinFunctionIs(t *testing.T) {
+	t.Parallel()
 	// the type test x is function: every kind of function (TestTypeTest covers the other types)
 	expectRun(t, `x := 1; out = x is function`, nil, false)
 	expectRun(t, `out = func() {} is function`, nil, true)
@@ -8746,6 +9179,7 @@ func TestBuiltinFunctionIs(t *testing.T) {
 }
 
 func TestBuiltinFunctionTypeName(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = type_name(1)`, nil, "int")
 	expectRun(t, `out = type_name(1.1)`, nil, "float")
 	expectRun(t, `out = type_name("a")`, nil, "string")
@@ -8786,6 +9220,7 @@ func TestBuiltinFunctionTypeName(t *testing.T) {
 // TestScriptFunctionArity pins the Go API's view of a script function: Arity() is the count of fixed parameters
 // and IsVariadic() says it accepts more — the pair every callable answers, so `func(a, b, ...c)` is (2, true).
 func TestScriptFunctionArity(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		src      string
 		arity    int
@@ -8809,6 +9244,7 @@ func TestScriptFunctionArity(t *testing.T) {
 }
 
 func TestBuiltinFunctionFormat(t *testing.T) {
+	t.Parallel()
 	// --- argument validation ---
 	expectError(t, `format()`, nil, "wrong_num_arguments: (format) expected (any x) | (string template, array | dict | record args), got ()")
 	expectRun(t, `out = format("x")`, nil, "x") // format(x) renders any value — a template with nothing to fill is its own rendering
@@ -8852,12 +9288,6 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 	expectRun(t, `out = format("n = {x:{fmt}}", {x: 42, fmt: "05d"})`, nil, "n = 00042")
 	expectRun(t, `out = format("{x:{fmt}}", {x: 42, fmt: "05d"})`, nil, "00042")
 	expectRun(t, `out = format("{0:{1}}", [42, "05d"])`, nil, "00042")
-
-	// --- examples from docs/reference/builtins.md ---
-	expectRun(t, `out = format("hello {x} from {y}!", {x: "kavun", y: "Kherson"})`, nil, "hello kavun from Kherson!")
-	expectRun(t, `out = format("hello {0} from {1}!", ["kavun", "Kherson"])`, nil, "hello kavun from Kherson!")
-	expectRun(t, `out = format("pi = {x:.3f}", {x: 3.14159})`, nil, "pi = 3.142")
-	expectRun(t, `out = format("n = {x:{fmt}}", {x: 42, fmt: "05d"})`, nil, "n = 00042")
 
 	// --- dict and record behave identically for named lookup ---
 	expectRun(t, `out = format("hi {x}", dict({x: "world"}))`, nil, "hi world")
@@ -8915,6 +9345,65 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 
 	// --- type's Format method rejects an unsupported spec ---
 	expectError(t, `format("{x:.2f}", {x: "hi"})`, nil, `unsupported_format_spec: type string does not support format spec ".2f"`)
+
+	t.Run("TemplateModeMismatch", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `format("{a}", [1])`, nil, "invalid_value: (format) a named template takes args as a dict or a record, got array")
+		expectError(t, `format("{0}", {a:1})`, nil, "invalid_value: (format) an indexed template takes args as an array, got record")
+	})
+
+	t.Run("MissingKey", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `format("{missing}", {a:1})`, nil, "missing key")
+	})
+
+	t.Run("IndexOutOfRange", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `format("{5}", [1])`, nil, "out of range")
+	})
+
+	t.Run("BytesAsTemplate", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `out = format(bytes("hi {0}!"), ["world"])`, nil, "hi world!")
+	})
+
+	// Regression: format() errors used to be NewInternalError (fatal). They are now
+	// recoverable so deferred recover() can catch them.
+	t.Run("ErrorsAreRecoverable", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any r {
+			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
+			_ = format("{missing}", {a:1})
+		}
+		out = f()
+	`, nil, "rescued")
+		expectRun(t, `
+		f := func() any r {
+			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
+			_ = format("{0}", [])
+		}
+		out = f()
+	`, nil, "rescued")
+		expectRun(t, `
+		f := func() any r {
+			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
+			_ = format("{unterminated", {})
+		}
+		out = f()
+	`, nil, "rescued")
+	})
+
+	t.Run("RunesAsTemplate", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `out = format(runes("hi {0}!"), ["world"])`, nil, "hi world!")
+	})
+
+	t.Run("NonStringTemplate", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `format(123, [])`, nil,
+			"invalid_argument_type: (format) argument template expects type string")
+	})
 }
 
 // TestBuiltinFunctionDelete checks the free remove() builtin — record has no member surface
@@ -8923,6 +9412,7 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 // effect on the caller's own variable, same as every other member/builtin in this language. See
 // TestBuiltinFunctionDeleteInPlace for the mutating twin.
 func TestBuiltinFunctionDelete(t *testing.T) {
+	t.Parallel()
 	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()")
 	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (int)")
 	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (int, int, int)")
@@ -8959,6 +9449,7 @@ func TestBuiltinFunctionDelete(t *testing.T) {
 // remove(). Same arity/type-error surface as remove(), but mutates the
 // receiver directly and rejects an immutable receiver (unlike the pure form).
 func TestBuiltinFunctionDeleteInPlace(t *testing.T) {
+	t.Parallel()
 	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string key), got ()")
 	expectError(t, `remove_in_place(1, 1)`, nil, `invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got int`)
 	expectError(t, `remove_in_place([], "")`, nil, `invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got array`)
@@ -8982,6 +9473,7 @@ func TestBuiltinFunctionDeleteInPlace(t *testing.T) {
 // clone immutable throughout, so the source and any pre-existing alias are unaffected. See
 // TestBuiltinFunctionFreezeShallow for its shallow, no-detach twin.
 func TestBuiltinFunctionFreeze(t *testing.T) {
+	t.Parallel()
 	expectError(t, `freeze()`, nil, "wrong_num_arguments: (freeze) expected (any x), got ()")
 	expectError(t, `freeze(1, 2)`, nil, "wrong_num_arguments: (freeze) expected (any x), got (int, int)")
 
@@ -9007,6 +9499,7 @@ func TestBuiltinFunctionFreeze(t *testing.T) {
 // pre-existing sibling alias that never gets reassigned stays independently mutable, and mutating through it
 // stays visible through the "frozen" variable too, since both still share the same body.
 func TestBuiltinFunctionFreezeShallow(t *testing.T) {
+	t.Parallel()
 	expectError(t, `freeze_shallow()`, nil, "wrong_num_arguments: (freeze_shallow) expected (array | dict | record x), got ()")
 	expectError(t, `freeze_shallow(1, 2)`, nil, "wrong_num_arguments: (freeze_shallow) expected (array | dict | record x), got (int, int)")
 
@@ -9029,6 +9522,7 @@ func TestBuiltinFunctionFreezeShallow(t *testing.T) {
 // name at all — push and concat are the members): calling either as a free function is a compile-time error. copy()/copy_shallow()/remove()/remove_in_place() are free functions — record has no
 // member surface, so they are its only spellings.
 func TestRetiredFreeBuiltins(t *testing.T) {
+	t.Parallel()
 	expectError(t, `out = append([1, 2, 3], 4)`, nil, "unresolved reference 'append'")
 	expectError(t, `out = splice([1, 2, 3], 0)`, nil, "unresolved reference 'splice'")
 
@@ -9044,6 +9538,7 @@ func TestRetiredFreeBuiltins(t *testing.T) {
 // (share) split symmetrically in both directions. record has no member surface, so record()/record_view() are
 // its only spellings.
 func TestDictRecordConversionViews(t *testing.T) {
+	t.Parallel()
 	// dict.record(): an independent SHALLOW copy — same convention as array/bytes/runes/string's own
 	// .record() conversions. Top-level key set is independent; nested containers are still shared (shallow,
 	// not deep) — same shape as copy_shallow().
@@ -9107,6 +9602,7 @@ func TestDictRecordConversionViews(t *testing.T) {
 // here (a same-type conversion cannot fail), but generic `x.T(fallback)` code must not break on the one
 // receiver that already has type T.
 func TestSameTypeConversionConstructs(t *testing.T) {
+	t.Parallel()
 	// the member form no longer aliases: a write through the result leaves the receiver alone
 	expectRun(t, `a := [1, 2]; b := a.array(); b.push_in_place(9); out = a`, nil, ARR{1, 2})
 	expectRun(t, `d := dict({a: 1}); e := d.dict(); e["b"] = 2; out = d`, nil, MAP{"a": 1})
@@ -9199,6 +9695,7 @@ func TestSameTypeConversionConstructs(t *testing.T) {
 // TestMemberFunctionAppendDeleteSplice for that side). splice is member-only, so the receiver is guaranteed to
 // be an array by dispatch and no refusal of the receiver's type is reachable.
 func TestMemberFunctionSpliceInPlace(t *testing.T) {
+	t.Parallel()
 	expectError(t, `[].splice_in_place("str")`, nil, `invalid_argument_type: (splice_in_place) argument start expects type int, got string`)
 	expectError(t, `[].splice_in_place(bytes("str"))`, nil, `invalid_argument_type: (splice_in_place) argument start expects type int, got bytes`)
 	expectError(t, `[].splice_in_place(error("error"))`, nil, `invalid_argument_type: (splice_in_place) argument start expects type int, got error`)
@@ -9267,6 +9764,7 @@ func TestMemberFunctionSpliceInPlace(t *testing.T) {
 // array/bytes/runes alike: 0 items is a legal no-op that still returns an independent copy, and it works
 // regardless of the receiver's mutability — see TestMemberFunctionAppendInPlace for the mutating twin.
 func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
+	t.Parallel()
 	// concat: array/bytes/runes
 	expectRun(t, `a := [1, 2, 3]; out = a.concat([4]) == a.concat([4])`, nil, true)
 	expectRun(t, `a := [1, 2, 3]; out = a.concat([4, 5, 6]) == a.concat([4], [5, 6])`, nil, true)
@@ -9400,6 +9898,7 @@ func TestMemberFunctionAppendDeleteSplice(t *testing.T) {
 // here (it's not part of the language contract) — only the guaranteed, deterministic behavior (shared-struct
 // mutation, immutable-receiver rejection before the arguments are read, 0-arg no-op) is.
 func TestMemberFunctionAppendInPlace(t *testing.T) {
+	t.Parallel()
 	// array
 	expectRun(t, `a := [1, 2, 3]; a.concat_in_place([4]); out = a`, nil, ARR{1, 2, 3, 4})
 	expectRun(t, `a := [1, 2, 3]; b := a; a.concat_in_place([4]); out = b`, nil, ARR{1, 2, 3, 4})          // shared struct: b sees it too
@@ -9444,6 +9943,7 @@ func TestMemberFunctionAppendInPlace(t *testing.T) {
 // argument raises even at length 1). push/push_first are not a twin pair — two operations at two ends; the
 // twins are push/push_in_place and push_first/push_first_in_place.
 func TestMemberFunctionPushPrepend(t *testing.T) {
+	t.Parallel()
 	// concat_first: array — every argument an array, joined at the front in argument order
 	expectRun(t, `out = [1].concat_first([2, 3])`, nil, ARR{2, 3, 1})
 	expectRun(t, `out = [1].concat_first([2], [3])`, nil, ARR{2, 3, 1}) // arguments in order at the front
@@ -9500,6 +10000,7 @@ func TestMemberFunctionPushPrepend(t *testing.T) {
 // rule — and the remove_in_place twins on the sequence types and dict, which run remove's own dispatch (blank
 // set / element / run / key set / predicate) and apply it to the receiver, returning the receiver.
 func TestMemberFunctionMergeRemoveInPlace(t *testing.T) {
+	t.Parallel()
 	// merge: pure form
 	expectRun(t, `out = dict({a: 1}).merge(dict({b: 2}))`, nil, MAP{"a": 1, "b": 2})
 	expectRun(t, `out = dict({a: 1}).merge({b: 2})`, nil, MAP{"a": 1, "b": 2})             // a record is the map family too
@@ -9545,6 +10046,7 @@ func TestMemberFunctionMergeRemoveInPlace(t *testing.T) {
 // mutable receivers (array/bytes/runes; string is immutable by construction and carries the unsuffixed forms
 // only). split/split_once stay the triple's own: a lazy or general sequence has other spellings.
 func TestMemberFunctionTextStructural(t *testing.T) {
+	t.Parallel()
 	// trim: element set, repeat-while, both ends; no-arg = the default set (text: the blank set; array: undefined)
 	expectRun(t, `out = "xxabcx".trim('x')`, nil, "abc")
 	expectRun(t, `out = "xyaby".trim('x', 'y')`, nil, "ab")
@@ -9681,6 +10183,7 @@ func TestMemberFunctionTextStructural(t *testing.T) {
 // result is read like an add-side operand — a run concatenates, undefined contributes nothing, anything else is
 // one element. flat_map(f) ≠ map(f).flatten(): flatten is single-level but flattens ANY nested element.
 func TestMemberFunctionMapFlatMap(t *testing.T) {
+	t.Parallel()
 	// map on array: unchanged — a nested result nests, undefined stays (1:1)
 	expectRun(t, `out = [1, 2].map(x => [x, x])`, nil, ARR{ARR{1, 1}, ARR{2, 2}})
 	expectRun(t, `out = [1, 2, 3].map(func(x) { if x > 1 { return x } })`, nil, ARR{core.Undefined, 2, 3})
@@ -9707,6 +10210,7 @@ func TestMemberFunctionMapFlatMap(t *testing.T) {
 // TestMemberFunctionCasingFamily checks the casing family — ONE word segmenter, five renderings — plus
 // case_fold and fields, all symbol-class members: string and runes carry them, bytes never does.
 func TestMemberFunctionCasingFamily(t *testing.T) {
+	t.Parallel()
 	// the segmenter: closed boundary set (whitespace/_/-), lower→upper, upper-run+lower
 	expectRun(t, `out = "hello_world".snake_case()`, nil, "hello_world")
 	expectRun(t, `out = "helloWorld".snake_case()`, nil, "hello_world")
@@ -9764,6 +10268,7 @@ func TestMemberFunctionCasingFamily(t *testing.T) {
 // languages is a programmer's convention, and the loud `invalid_method` is the intended migration path (the
 // same treatment `delete`/`splice`/`trim_prefix` got).
 func TestKeepReplacesFilter(t *testing.T) {
+	t.Parallel()
 	// `keep` keeps what matches; `remove` drops it — same readings, opposite polarity
 	expectRun(t, `out = [1, 2, 3, 4].keep_if(func(x) { return x % 2 == 0 })`, nil, ARR{2, 4})
 	expectRun(t, `out = [1, 2, 3, 4].remove_if(func(x) { return x % 2 == 0 })`, nil, ARR{1, 3})
@@ -9810,6 +10315,7 @@ func TestKeepReplacesFilter(t *testing.T) {
 // closed-form roster (computed on start/stop/step, nothing materialized), dict's transform block, and the
 // remaining derived _in_place twins (keep/dedup/unique).
 func TestMemberFunctionRosterCompletions(t *testing.T) {
+	t.Parallel()
 	// string's gains — unsuffixed only
 	expectRun(t, `out = "bca".sort()`, nil, "abc")
 	expectRun(t, `out = "aabca".dedup()`, nil, "abca")
@@ -9883,6 +10389,7 @@ func TestMemberFunctionRosterCompletions(t *testing.T) {
 // runesAddItems), so passing a bytes/runes value as one of splice's insert items spreads it, rather than erroring
 // or nesting it as one opaque element.
 func TestMemberFunctionSpliceBytesRunes(t *testing.T) {
+	t.Parallel()
 	// bytes: splice() is pure
 	expectRun(t, `v := bytes("abc"); result := v.splice(0, 1); out = [result, v]`, nil,
 		ARR{[]byte("bc"), []byte("abc")})
@@ -9919,6 +10426,7 @@ func TestMemberFunctionSpliceBytesRunes(t *testing.T) {
 // every existing alias without reassignment (same shape as concat_in_place/splice_in_place), and reject an
 // immutable receiver.
 func TestMemberFunctionSortInPlaceReverseInPlace(t *testing.T) {
+	t.Parallel()
 	// array
 	expectRun(t, `a := [3, 1, 2]; a.sort_in_place(); out = a`, nil, ARR{1, 2, 3})
 	expectRun(t, `a := [3, 1, 2]; b := a; a.sort_in_place(); out = b`, nil, ARR{1, 2, 3}) // visible via alias, no reassignment
@@ -9948,6 +10456,7 @@ func TestMemberFunctionSortInPlaceReverseInPlace(t *testing.T) {
 }
 
 func TestImmutable(t *testing.T) {
+	t.Parallel()
 	// scalars are already immutable values: the predicate says so, and the shallow-freeze twin
 	// refuses them rather than pretending to act (see TestBuiltinFunctionFreezeShallow)
 	expectRun(t, `out = is_immutable(1)`, nil, true)
@@ -9998,6 +10507,7 @@ func TestImmutable(t *testing.T) {
 }
 
 func TestBytesN(t *testing.T) {
+	t.Parallel()
 	// the sizing form is gone; preallocation spells the fill explicitly
 	expectRun(t, `out = bytes(b'\x00', 0)`, nil, make([]byte, 0))
 	expectRun(t, `out = bytes(b'\x00', 10)`, nil, make([]byte, 10))
@@ -10007,6 +10517,7 @@ func TestBytesN(t *testing.T) {
 }
 
 func TestRunesN(t *testing.T) {
+	t.Parallel()
 	// runes(n) is the CONVERSION — runes("10") — never sizing: the conversion
 	// claims the spelling. Pre-filled runes are u"\0".repeat(n)
 	expectRun(t, `out = runes(0)`, nil, []rune("0"))
@@ -10017,6 +10528,7 @@ func TestRunesN(t *testing.T) {
 }
 
 func TestCall(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `a := { b: func(x) { return x + 2 } }; out = a.b(5)`, nil, 7)
 	expectRun(t, `a := { b: { c: func(x) { return x + 2 } } }; out = a.b.c(5)`, nil, 7)
 	expectRun(t, `a := { b: { c: func(x) { return x + 2 } } }; out = a["b"].c(5)`, nil, 7)
@@ -10033,6 +10545,7 @@ b(a, c)
 }
 
 func TestConditional(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = if true then 5 else 10`, nil, 5)
 	expectRun(t, `out = if false then 5 else 10`, nil, 10)
 	expectRun(t, `out = if 1 == 1 then 2 + 3 else 12 - 2`, nil, 5)
@@ -10100,6 +10613,7 @@ out = [f(0), f(1), f(2)]
 }
 
 func TestEquality(t *testing.T) {
+	t.Parallel()
 	testEquality(t, `1`, `1`, true)
 	testEquality(t, `1`, `2`, false)
 
@@ -10243,6 +10757,7 @@ func testEquality(t *testing.T, lhs, rhs string, expected bool) {
 // elements, by identity. Every builtin type name but `function` (P-23 keeps its own rule) and `module` has samples,
 // so a new type, or a change to an Equal hook or to the relation, fails here.
 func TestEqualTypesMatchesRuntime(t *testing.T) {
+	t.Parallel()
 	src := `type status = enum { a, b }
 type color = enum { a }
 out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), rune(1), 'a', 0, 1, 97, 0.0, 1.0, 97.0,
@@ -10311,6 +10826,7 @@ out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), r
 // rests, literals, enum elements and conversions, builtin results, `!` and comparisons, conditional values; an
 // operand of unknown or `any` type is decided at run time, where `==` between other types answers false.
 func TestEqualityDeclaredTypes(t *testing.T) {
+	t.Parallel()
 	const st = "type status = enum { pending, shipped }\n"
 	const two = st + "type color = enum { red, pending }\n"
 	never := func(op, a, b string) string {
@@ -10418,6 +10934,7 @@ func TestEqualityDeclaredTypes(t *testing.T) {
 // is_T builtins and fin.is_T functions refused with a hint that writes the test. Every run is at O0 and O3; every
 // refusal at O0 to O3.
 func TestTypeTest(t *testing.T) {
+	t.Parallel()
 	const st = "type status = enum { pending, shipped }\n"
 	// both runs src at O0 and at O3
 	both := func(t *testing.T, src string, opts *testOpts, want any) {
@@ -10707,6 +11224,7 @@ func TestTypeTest(t *testing.T) {
 }
 
 func TestForIn(t *testing.T) {
+	t.Parallel()
 	// array
 	expectRun(t, `out = 0; for x in [1, 2, 3] { out += x }`, nil, 6)                     // value
 	expectRun(t, `out = 0; for i, x in [1, 2, 3] { out += i + x }`, nil, 9)              // index, value
@@ -10732,6 +11250,7 @@ func TestForIn(t *testing.T) {
 }
 
 func TestFor(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 	out = 0
 	for {
@@ -10965,6 +11484,7 @@ func TestFor(t *testing.T) {
 }
 
 func TestFunction(t *testing.T) {
+	t.Parallel()
 	// function with no "return" statement returns "invalid" value.
 	expectRun(t, `f1 := func() {}; out = f1();`, nil, core.Undefined)
 	expectRun(t, `f1 := func() {}; f2 := func() { return f1(); }; f1(); out = f2();`, nil, core.Undefined)
@@ -11283,6 +11803,7 @@ out = (func() {
 }
 
 func TestBlocksInGlobalScope(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 f := undefined
 if true {
@@ -11368,6 +11889,7 @@ for x in [1, 2, 3] {
 }
 
 func TestIf(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `if (true) { out = 10 }`, nil, 10)
 	expectRun(t, `if (false) { out = 10 }`, nil, core.Undefined)
 	expectRun(t, `if (false) { out = 10 } else { out = 20 }`, nil, 20)
@@ -11465,6 +11987,7 @@ out = func() {
 }
 
 func TestIncDec(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = 0; out++`, nil, 1)
 	expectRun(t, `out = 0; out--`, nil, -1)
 	expectRun(t, `a := 0; a++; out = a`, nil, 1)
@@ -11480,6 +12003,7 @@ func TestIncDec(t *testing.T) {
 }
 
 func TestLogical(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = true && true`, nil, true)
 	expectRun(t, `out = true && false`, nil, false)
 	expectRun(t, `out = false && true`, nil, false)
@@ -11517,70 +12041,80 @@ func TestLogical(t *testing.T) {
 	expectRun(t, `t:=func() {out = 3; return true}; f:=func() {out = 7; return false}; !t() || f()`, nil, 7)
 
 	// && and || answer a bool: each operand is read by its truth value, as !; the short circuit is unchanged
-	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
-		opts := Opts().Optimize(oc).Skip2ndPass()
-		truthy := []string{`true`, `1`, `-1`, `1.5`, `0.0001d`, `byte(1)`, `'a'`, `"x"`, `u"x"`, `b"x"`, `[0]`, `{a: 0}`,
-			`dict({a: 0})`, `(1..3)`, `t"2026-01-01T00:00:00Z"`, `d"2026-01-01"`, `uuid("6ba7b810-9dad-11d1-80b4-00c04fd430c8")`, `error("")`, `[undefined]`}
-		falsy := []string{`false`, `undefined`, `0`, `0.0`, `0d`, `byte(0)`, `rune(0)`, `""`, `u""`, `b""`, `[]`, `{}`,
-			`dict()`, `range()`, `time()`, `date()`, `uuid()`}
-		for _, x := range truthy {
-			for _, y := range truthy {
-				expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`]`, opts, ARR{true, true})
+	for level, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		t.Run([]string{"O0", "O3"}[level], func(t *testing.T) {
+			t.Parallel()
+			opts := Opts().Optimize(oc).Skip2ndPass()
+			truthy := []string{`true`, `1`, `-1`, `1.5`, `0.0001d`, `byte(1)`, `'a'`, `"x"`, `u"x"`, `b"x"`, `[0]`, `{a: 0}`,
+				`dict({a: 0})`, `(1..3)`, `t"2026-01-01T00:00:00Z"`, `d"2026-01-01"`, `uuid("6ba7b810-9dad-11d1-80b4-00c04fd430c8")`, `error("")`, `[undefined]`}
+			falsy := []string{`false`, `undefined`, `0`, `0.0`, `0d`, `byte(0)`, `rune(0)`, `""`, `u""`, `b""`, `[]`, `{}`,
+				`dict()`, `range()`, `time()`, `date()`, `uuid()`}
+			for _, x := range truthy {
+				t.Run("truthy/"+x, func(t *testing.T) {
+					t.Parallel()
+					for _, y := range truthy {
+						expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`]`, opts, ARR{true, true})
+					}
+					for _, y := range falsy {
+						expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`, `+y+` && `+x+`, `+y+` || `+x+`]`, opts, ARR{false, true, false, true})
+					}
+				})
 			}
-			for _, y := range falsy {
-				expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`, `+y+` && `+x+`, `+y+` || `+x+`]`, opts, ARR{false, true, false, true})
+			for _, x := range falsy {
+				t.Run("falsy/"+x, func(t *testing.T) {
+					t.Parallel()
+					for _, y := range falsy {
+						expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`]`, opts, ARR{false, false})
+					}
+				})
 			}
-		}
-		for _, x := range falsy {
-			for _, y := range falsy {
-				expectRun(t, `out = [`+x+` && `+y+`, `+x+` || `+y+`]`, opts, ARR{false, false})
+			// variables, so the optimizer cannot fold the operands
+			expectRun(t, `a := 5; b := "s"; z := 0; e := ""; out = [a && b, a || z, z && a, z || e, e || a, a && z, a && b || z]`, opts,
+				ARR{true, true, false, false, true, false, true})
+			expectRun(t, `out = true && 0 || 2`, opts, true)
+			expectRun(t, `a := true; z := 0; n := 2; out = a && z || n`, opts, true)
+			expectRun(t, `out = type_name(1 && "a")`, opts, "bool")
+			expectRun(t, `a := [1]; out = (a && a) == true`, opts, true)
+			// a bool from && / || meets arithmetic as a bool does
+			expectRun(t, `x := 0; out = 10 * (x || 3)`, opts, 10)
+			// a condition reads the same truth: if, for, the conditional value, !
+			expectRun(t, `a := "x"; z := ""; out = []; if a && z { out.push_in_place(1) }; if a || z { out.push_in_place(2) }; out.push_in_place(if (z || a) then 3 else 4, !(a && z))`, opts,
+				ARR{2, 3, true})
+			// short circuit: the right side is evaluated only when the left does not decide
+			expectRun(t, `n := 0; inc := func(v) { n++; return v }; r := [0 && inc(1), 1 || inc(1), 1 && inc(0), 0 || inc(2)]; out = [r, n]`, opts,
+				ARR{ARR{false, true, false, true}, 2})
+			expectRun(t, `n := 0; inc := func(v) { n++; return v }; if 0 && inc(1) { n = 10 }; if 1 || inc(1) { n += 100 }; out = n`, opts, 100)
+			expectRun(t, `out = [false && 1 / 0, true || 1 / 0]`, opts, ARR{false, true})
+			// an operand that is read and has no truth value raises, on either side; a skipped one is never read
+			const fn = "invalid_value: a function is neither true nor false in a boolean context"
+			const nan = "invalid_value: float NaN is neither true nor false in a boolean context"
+			for _, src := range []string{`out = len && 1`, `out = len || 1`, `out = 1 && len`, `out = 0 || len`, `f := len; out = true && f`,
+				`f := len; out = [false || f]`, `f := len; true && f`, `f := len; if 1 && f { out = 1 }`} {
+				expectError(t, src, opts, fn)
 			}
-		}
-		// variables, so the optimizer cannot fold the operands
-		expectRun(t, `a := 5; b := "s"; z := 0; e := ""; out = [a && b, a || z, z && a, z || e, e || a, a && z, a && b || z]`, opts,
-			ARR{true, true, false, false, true, false, true})
-		expectRun(t, `out = true && 0 || 2`, opts, true)
-		expectRun(t, `a := true; z := 0; n := 2; out = a && z || n`, opts, true)
-		expectRun(t, `out = type_name(1 && "a")`, opts, "bool")
-		expectRun(t, `a := [1]; out = (a && a) == true`, opts, true)
-		// a bool from && / || meets arithmetic as a bool does
-		expectRun(t, `x := 0; out = 10 * (x || 3)`, opts, 10)
-		// a condition reads the same truth: if, for, the conditional value, !
-		expectRun(t, `a := "x"; z := ""; out = []; if a && z { out.push_in_place(1) }; if a || z { out.push_in_place(2) }; out.push_in_place(if (z || a) then 3 else 4, !(a && z))`, opts,
-			ARR{2, 3, true})
-		// short circuit: the right side is evaluated only when the left does not decide
-		expectRun(t, `n := 0; inc := func(v) { n++; return v }; r := [0 && inc(1), 1 || inc(1), 1 && inc(0), 0 || inc(2)]; out = [r, n]`, opts,
-			ARR{ARR{false, true, false, true}, 2})
-		expectRun(t, `n := 0; inc := func(v) { n++; return v }; if 0 && inc(1) { n = 10 }; if 1 || inc(1) { n += 100 }; out = n`, opts, 100)
-		expectRun(t, `out = [false && 1 / 0, true || 1 / 0]`, opts, ARR{false, true})
-		// an operand that is read and has no truth value raises, on either side; a skipped one is never read
-		const fn = "invalid_value: a function is neither true nor false in a boolean context"
-		const nan = "invalid_value: float NaN is neither true nor false in a boolean context"
-		for _, src := range []string{`out = len && 1`, `out = len || 1`, `out = 1 && len`, `out = 0 || len`, `f := len; out = true && f`,
-			`f := len; out = [false || f]`, `f := len; true && f`, `f := len; if 1 && f { out = 1 }`} {
-			expectError(t, src, opts, fn)
-		}
-		for _, src := range []string{`out = float("nan") && 1`, `out = 1 && float("nan")`, `out = 0 || float("nan")`, `n := float("nan"); out = true && n`} {
-			expectError(t, src, opts, nan)
-		}
-		expectRun(t, `out = [0 && len, 1 || len, false && float("nan"), true || float("nan")]`, opts, ARR{false, true, false, true})
-		// where a refused truth test is reported, the same at every level: a written ! at its own column, a condition's
-		// test at its statement, a used && / || at its operator
-		for _, c := range []struct{ src, at string }{
-			{`f := len; if !!f { x := 1 }`, "at test:1:15 in test"},
-			{"f := len\nfor i := 0; !!f; i++ { break }", "at test:2:14 in test"},
-			{`f := len; x := !!!f`, "at test:1:18 in test"},
-			{`f := len; x := if !!f then 1 else 2`, "at test:1:20 in test"},
-			{`f := len; if true && f { x := 1 }`, "at test:1:11 in test"},
-			{`f := len; x := true && f`, "at test:1:21 in test"},
-			{`f := len; x := false || f`, "at test:1:22 in test"},
-		} {
-			expectError(t, c.src, opts, fn+"\n\t"+c.at)
-		}
+			for _, src := range []string{`out = float("nan") && 1`, `out = 1 && float("nan")`, `out = 0 || float("nan")`, `n := float("nan"); out = true && n`} {
+				expectError(t, src, opts, nan)
+			}
+			expectRun(t, `out = [0 && len, 1 || len, false && float("nan"), true || float("nan")]`, opts, ARR{false, true, false, true})
+			// where a refused truth test is reported, the same at every level: a written ! at its own column, a condition's
+			// test at its statement, a used && / || at its operator
+			for _, c := range []struct{ src, at string }{
+				{`f := len; if !!f { x := 1 }`, "at test:1:15 in test"},
+				{"f := len\nfor i := 0; !!f; i++ { break }", "at test:2:14 in test"},
+				{`f := len; x := !!!f`, "at test:1:18 in test"},
+				{`f := len; x := if !!f then 1 else 2`, "at test:1:20 in test"},
+				{`f := len; if true && f { x := 1 }`, "at test:1:11 in test"},
+				{`f := len; x := true && f`, "at test:1:21 in test"},
+				{`f := len; x := false || f`, "at test:1:22 in test"},
+			} {
+				expectError(t, c.src, opts, fn+"\n\t"+c.at)
+			}
+		})
 	}
 }
 
 func TestBangOperator(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = !true`, nil, false)
 	expectRun(t, `out = !false`, nil, true)
 	expectRun(t, `out = !0`, nil, true)
@@ -11591,6 +12125,7 @@ func TestBangOperator(t *testing.T) {
 }
 
 func TestReturn(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = func() { return 10; }()`, nil, 10)
 	expectRun(t, `out = func() { return 10; return 9; }()`, nil, 10)
 	expectRun(t, `out = func() { return 2 * 5; return 9 }()`, nil, 10)
@@ -11615,6 +12150,7 @@ func TestReturn(t *testing.T) {
 // checked at run time; named results answer at a bare return, at the end and after a recovered raise; unnamed ones
 // raise at the end; one result is never wrapped; no declaration lets `return a, b` answer [a, b].
 func TestSeveralResults(t *testing.T) {
+	t.Parallel()
 	for _, opts := range []*testOpts{nil, Opts().Optimize(compiler.O3())} {
 		// unnamed: return a, b answers one array, destructured by the caller
 		expectRun(t, `f := func(a, b) any, any { return a / b, a % b }; out = f(17, 5)`, opts, ARR{3, 2})
@@ -11738,6 +12274,7 @@ func TestSeveralResults(t *testing.T) {
 }
 
 func TestVMScopes(t *testing.T) {
+	t.Parallel()
 	// shadowed global variable
 	expectRun(t, `
 c := 5
@@ -11947,6 +12484,7 @@ out = x
 }
 
 func TestSelector(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `a := {k1: 5, k2: "foo"}; out = a.k1`, nil, 5)
 	expectRun(t, `a := {k1: 5, k2: "foo"}; out = a.k2`, nil, "foo")
 	expectError(t, `a := {k1: 5, k2: "foo"}; out = a.k3`, nil, `key_not_found: (field access) "k3" not found in record`)
@@ -12030,10 +12568,12 @@ func() {
 }
 
 func TestVMNewStackOverflowError(t *testing.T) {
+	t.Parallel()
 	expectError(t, `f := func() { return f() + 1 }; f()`, nil, "stack_overflow")
 }
 
 func TestTailCall(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 	fac := func(n, a) {
 		if n == 1 {
@@ -12127,6 +12667,7 @@ out = c
 
 // tail call with free vars
 func TestTailCallFreeVars(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 func() {
 	a := 10
@@ -12142,6 +12683,7 @@ func() {
 }
 
 func TestSpread(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 	f := func(...a) {
 		return a.push(3)
@@ -12233,12 +12775,78 @@ func TestSpread(t *testing.T) {
 	expectRun(t, big+`defer func() { out = recover().kind() }(); func(a) {}(xs...)`, Opts().Skip2ndPass(), "wrong_num_arguments")
 	expectError(t, `func(a) {}(1...)`, nil, "Runtime Error: invalid_argument_type: (...) argument spread expects type array, got int")
 	expectError(t, `[].push(1...)`, nil, "Runtime Error: invalid_argument_type: (...) argument spread expects type array, got int")
+
+	t.Run("EmptyArray_OnVariadic", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `f := func(...a) { return a }; out = f([]...)`, nil, ARR{})
+		expectRun(t, `f := func(a, ...b) { return [a, b] }; out = f(1, []...)`, nil, ARR{1, ARR{}})
+	})
+
+	t.Run("EmptyArray_OnFixedArity", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `f := func() { return 42 }; out = f([]...)`, nil, 42)
+		expectError(t, `f := func(a) { return a }; f([]...)`, nil, "wrong_num_arguments")
+	})
+
+	t.Run("NonArray", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `f := func(a) { return a }; r := {a:1}; f(r...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got record")
+		expectError(t, `f := func(a) { return a }; s := "abc"; f(s...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got string")
+		expectError(t, `f := func(a) { return a }; n := 1; f(n...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got int")
+	})
+
+	t.Run("MethodCall_EmptyArray_WrongArgsRaised", func(t *testing.T) {
+		t.Parallel()
+		// for_each requires exactly 1 fn argument. An empty spread degrades to zero args.
+		expectError(t, `[1,2].for_each([]...)`, nil, "wrong_num_arguments: (for_each)")
+	})
+
+	t.Run("MethodCall_NonArray", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `[1,2].for_each({a:1}...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got record")
+	})
+
+	// A spread is never expanded on the operand stack, so a large array neither panics nor overflows the stack: it
+	// reaches the callee, which accepts it or raises its own recoverable argument error. (DefaultStackSize == 2048.)
+	t.Run("LargeArray_OpCall", func(t *testing.T) {
+		t.Parallel()
+		src := `
+		f := func(...args) { return len(args) }
+		big := []
+		for i := 0; i < 5000; i = i + 1 { big = big.push(i) }
+		out = f(big...)
+	`
+		expectRun(t, src, nil, 5000)
+	})
+
+	t.Run("LargeArray_OpMethodCall", func(t *testing.T) {
+		t.Parallel()
+		// `d.keys` takes no argument: the callee refuses the 5000 spread elements, recoverably
+		src := `
+		big := []
+		for i := 0; i < 5000; i = i + 1 { big = big.push(i) }
+		d := dict({})
+		out = len(d.keys(big...))
+	`
+		expectError(t, src, nil, "wrong_num_arguments")
+	})
+
+	t.Run("MethodCall_EmptyArray", func(t *testing.T) {
+		t.Parallel()
+		// `arr.method(args...)` where args is an empty array — combined with a method
+		// that accepts variable arity. dict has a `keys()` method that takes 0 args.
+		expectRun(t, `
+		d := dict({a:1, b:2})
+		out = len(d.keys([]...))
+	`, nil, 2)
+	})
 }
 
 // A slice is strict on every slicing type: a bound out of range, or bounds against the step's direction, raise
 // index_out_of_bounds; a '?' on a bound makes it soft (clamped, and reversed bounds answer the empty slice); equal
 // bounds are the empty slice; the step takes no '?' and zero raises; the slice member is the strict slice.
 func TestSliceBounds(t *testing.T) {
+	t.Parallel()
 	for _, x := range []string{`"abcd"`, `u"abcd"`, `bytes("abcd")`, `['a', 'b', 'c', 'd']`, `runes("abcd")`, `b"abcd"`} {
 		ok := func(slice, want string) {
 			t.Helper()
@@ -12358,6 +12966,7 @@ func TestSliceBounds(t *testing.T) {
 }
 
 func TestSliceIndex(t *testing.T) {
+	t.Parallel()
 	// undefined has no parts: a strict slice of it raises, as undefined[0] does; a soft bound answers undefined
 	expectError(t, `out = undefined[:1]`, nil, "Runtime Error: key_not_found: (slice) [:1] not found in undefined")
 	expectError(t, `out = undefined[1:2]`, nil, "key_not_found: (slice) [1:2] not found in undefined")
@@ -12374,6 +12983,7 @@ func TestSliceIndex(t *testing.T) {
 }
 
 func TestLambdas(t *testing.T) {
+	t.Parallel()
 	// a name appears once per parameter list; '_' may repeat
 	expectError(t, `x := (a, a) => a`, nil, "Compile Error: 'a' used more than once in parameters\n\tat test:1:10")
 	expectError(t, `x := (a, b, a) => { return a }`, nil, "'a' used more than once in parameters")
@@ -12421,6 +13031,7 @@ func TestLambdas(t *testing.T) {
 }
 
 func TestPlaceholder(t *testing.T) {
+	t.Parallel()
 	t.Run("call_argument", func(t *testing.T) {
 		expectRun(t, `
 		add := func(a, b, c) { return a + b + c }
@@ -12588,6 +13199,7 @@ func TestPlaceholder(t *testing.T) {
 }
 
 func TestIntegrity(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		x := [9, 8, 7, 6, 5, 4, 3, 2, 1]
 		r1 := x.sort().keep_if(e => e % 2 == 0).last()
@@ -12606,6 +13218,7 @@ func TestIntegrity(t *testing.T) {
 }
 
 func TestInSyntax(t *testing.T) {
+	t.Parallel()
 	// element iterator
 	expectRun(t, `
 		y := [1, 2, 3]
@@ -12685,6 +13298,7 @@ func TestInSyntax(t *testing.T) {
 }
 
 func TestAnyDeclaration(t *testing.T) {
+	t.Parallel()
 	// `any` declares a variable that holds any value, as ':=' does; bare, it holds undefined
 	expectRun(t, `any x; out = x`, nil, core.Undefined)
 	expectRun(t, `any x = [1]; x.push_in_place(2); out = x`, nil, ARR{1, 2})
@@ -12775,6 +13389,7 @@ func TestAnyDeclaration(t *testing.T) {
 // (the variable holds the converted value), or refused — at compile time where the source proves it, at run time
 // otherwise, with the same message at every optimization level.
 func TestTypedVariables(t *testing.T) {
+	t.Parallel()
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	msg := func(src string) string { return try + src } // the probe harness, then the script
 
@@ -13082,6 +13697,7 @@ out = format([f, d, s, r, b, x, fd, y, a, c]) + " " + format([f, d, s, r, b, x, 
 // `undefined` — with `return` checked at the return, the end of a function, and the compile errors of what the
 // compiler sees, the same at every optimization level.
 func TestTypedFunctions(t *testing.T) {
+	t.Parallel()
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	msg := func(src string) string { return try + src }
 
@@ -13502,6 +14118,7 @@ sum = func(int ...xs) int total = 0 { for x in xs { total += x } }
 // TestTypeAliases pins the type alias statement, `type name = <type expression>`: the alias stands for its types in
 // every type position after it, to the end of its block; it is compile-time only and never a value.
 func TestTypeAliases(t *testing.T) {
+	t.Parallel()
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	const numeric = "type numeric = int | float | decimal\n"
 
@@ -13804,6 +14421,7 @@ func TestTypeAliases(t *testing.T) {
 // writes the replacement — and each element is a value of the builtin kind enum, its type_name the enum's name,
 // equal only to itself, ordered by declaration within its enum, text only by rendering.
 func TestEnums(t *testing.T) {
+	t.Parallel()
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	const st = "type status = enum { pending, shipped, delivered }\n"
 	const two = st + "type color = enum { red, pending }\n"
@@ -13813,6 +14431,7 @@ func TestEnums(t *testing.T) {
 	const noValue = "'status' is an enum type: it names a type and its elements (status.pending) and is no value"
 
 	t.Run("declaration", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			expectRun(t, st+`out = format([status.shipped])`, opts, "[status.shipped]")
 			// line breaks and a trailing comma
@@ -13839,6 +14458,7 @@ func TestEnums(t *testing.T) {
 	})
 
 	t.Run("names_and_values", func(t *testing.T) {
+		t.Parallel()
 		const decls = `type color = enum { red, green, blue }
 type http = enum int { ok = 200, not_found = 404 }
 type level = enum { low as "Low" = 1, high as "High" = 2 }
@@ -13892,6 +14512,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("declaration_refusals", func(t *testing.T) {
+		t.Parallel()
 		const notConst = "the value of element 'a' is no constant: a value is a literal, an array or record of constants, or a negated number literal"
 		refused(t, `type t = enum { a, b as "a" }`, `the name "a" is declared twice in enum 't': elements 'a' and 'b'`, "", "1:25")
 		refused(t, `type t = enum { a as "X", b as "X" }`, `the name "X" is declared twice in enum 't': elements 'a' and 'b'`, "", "1:32")
@@ -13945,6 +14566,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("only_in_a_type_statement", func(t *testing.T) {
+		t.Parallel()
 		const place = "an enum is declared by a type statement of its own: type name = enum { … }"
 		refused(t, `type t = int | enum { a }`, place, "", "1:16")
 		refused(t, `f := func(enum { a } x) {}`, place, "", "1:11")
@@ -13965,6 +14587,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("scope", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			// block scoped: an inner declaration shadows, the outer one is back after the block
 			expectRun(t, st+"out = []\nif true {\n\ttype status = enum { a }\n\tout.push_in_place(string(status.a))\n}\nout.push_in_place(string(status.pending))", opts, ARR{"a", "pending"})
@@ -13987,6 +14610,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("namespace_is_no_value", func(t *testing.T) {
+		t.Parallel()
 		// a value stored, returned, passed or listed: the hint writes the elements, and following it does what was meant
 		const elems = "for its elements, write array(status)"
 		for _, src := range []string{`x := status`, `x := 0; x = status`, `f := func(a) {}; f(status)`, `f := func() { return status }`,
@@ -14028,6 +14652,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("namespace_forms", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			// for e in status: one name, the elements in declaration order
 			expectRun(t, st+`out = []; for e in status { out.push_in_place([string(e), type_name(e), e is status]) }`, opts,
@@ -14075,6 +14700,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("conversion", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			expectRun(t, st+`out = [status("shipped"), status(u"shipped"), status(b"shipped"), status(status.pending)].map(string)`, opts,
 				ARR{"shipped", "shipped", "shipped", "pending"})
@@ -14090,6 +14716,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("equality_and_order", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			expectRun(t, two+`e := status.pending; out = [e == status.pending, e == status.shipped, e == color.pending,
 				e == "pending", e != "pending", e == undefined]`, opts, ARR{true, false, false, false, true, false}) // e untyped: decided at run time
@@ -14108,6 +14735,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("no_arithmetic_no_truth", func(t *testing.T) {
+		t.Parallel()
 		for _, src := range []string{`status.pending + 1`, `"x" + status.pending`, `status.pending + "x"`, `status.pending * 2`,
 			`status.pending & status.pending`, `status.pending - status.pending`} {
 			expectError(t, st+`out = `+src, nil, "invalid_binary_operator")
@@ -14164,6 +14792,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("text", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			expectRun(t, st+`e := status.shipped; out = [string(e), e.string(), f"{e}", f"[{e:>9}]", e.format(), e.format("<9") + "|", format(e), f"{e:T}", e.format("v")]`, opts,
 				ARR{"shipped", "shipped", "shipped", "[  shipped]", "shipped", "shipped  |", "shipped", "status", "status.shipped"})
@@ -14177,6 +14806,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 	})
 
 	t.Run("typed_slots", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			expectRun(t, st+`status s = status.pending; s = status.delivered; out = string(s)`, opts, "delivered")
 			expectRun(t, st+`f := func(status s) status { return s }; out = string(f(status.shipped))`, opts, "shipped")
@@ -14244,6 +14874,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 	})
 
 	t.Run("dict_keys", func(t *testing.T) {
+		t.Parallel()
 		// an element is no key: every key reader and producer refuses it, as it refuses a number, and the one hint
 		// asks for its name, .string() added to the element (neither the receiver nor the element is written: the
 		// raise site cannot see their spelling); a group_by / count_by key is the callback's answer, so the callback
@@ -14314,6 +14945,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 	})
 
 	t.Run("keys_and_values", func(t *testing.T) {
+		t.Parallel()
 		for _, opts := range levels {
 			expectRun(t, `out = [keys({b: 1, a: 2}), values({b: 1, a: 2}), keys(dict({z: 1, y: 2})), values(dict({z: 1, y: 2})), keys({})]`, opts,
 				ARR{ARR{"a", "b"}, ARR{2, 1}, ARR{"y", "z"}, ARR{2, 1}, ARR{}})
@@ -14326,6 +14958,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 	})
 
 	t.Run("print", func(t *testing.T) {
+		t.Parallel()
 		var out bytes.Buffer
 		s := kavun.NewScript([]byte(st + `io := import("io"); io.print(status.shipped, [status.pending])`))
 		s.AllowAllModules()
@@ -14339,6 +14972,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 	})
 
 	t.Run("value_codec", func(t *testing.T) {
+		t.Parallel()
 		c, err := kavun.NewScript([]byte(st+`out = status.shipped`), "out").Compile()
 		require.NoError(t, err)
 		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
@@ -14375,6 +15009,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 // element of every registered enum (Kavun's own, the builtin modules', an embedder's) and of a script enum whose
 // elements have `as` names — the conversion reads the name the element renders as, never its identifier.
 func TestEnumNameRoundTrip(t *testing.T) {
+	t.Parallel()
 	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
 	enums := core.RegisteredEnums()
 	require.True(t, len(enums) > 0)
@@ -14662,6 +15297,7 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 // identifier, every text field of its value); and every candidate reads as its own element — as written, upper-cased,
 // and with separators put in or taken out —, at O0 and O3.
 func TestBuiltinEnumParse(t *testing.T) {
+	t.Parallel()
 	norm := func(s string) string {
 		s = strings.ToLower(s)
 		for _, sep := range []string{" ", "\t", "_", "-", "/", "."} {
@@ -14723,6 +15359,7 @@ func TestBuiltinEnumParse(t *testing.T) {
 // other namespace forms through the module name (`x := import("calendar")`, under any name) or the import in place;
 // an enum as a value and a destructuring target naming one refused with a hint that works.
 func TestCalendar(t *testing.T) {
+	t.Parallel()
 	refused := expectCompileRefused
 	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
 	const cal = `calendar := import("calendar"); `
@@ -15258,6 +15895,7 @@ func TestOptionalParameters(t *testing.T) {
 }
 
 func TestDivBy0(t *testing.T) {
+	t.Parallel()
 	// division by zero raises on every numeric type — float no longer answers Inf
 	expectError(t, `out = 1.0 / 0.0`, nil, "float overflow or division by zero")
 	expectError(t, `out = 1.0 / 0`, nil, "float overflow or division by zero")
@@ -15278,6 +15916,7 @@ func TestDivBy0(t *testing.T) {
 }
 
 func TestExamples(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 out = {a: 1, b: 2}
 `, nil, MAP{"a": 1, "b": 2})
@@ -15391,6 +16030,7 @@ out = [paid_total, vip_customers]
 }
 
 func TestVariableDeclarationAndShadowing(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 x := 1
 out = x
@@ -15454,6 +16094,7 @@ out = [x, y]
 }
 
 func TestRepeat(t *testing.T) {
+	t.Parallel()
 	// repeat is sequence self-concatenation ONLY: the scalar form is gone, and
 	// its spellings are the wrap or the count constructor
 	expectError(t, `(1).repeat(3)`, nil, "invalid_method: type int has no method repeat")
@@ -15529,6 +16170,7 @@ func TestRepeat(t *testing.T) {
 // becomes its own reserved rune (U+DC80–U+DCFF, one per octet 0x80–0xFF) and encodes back to exactly that
 // octet. Nothing raises on the way, is_utf8() is how a script asks, and the octet can be repaired in place.
 func TestUndecodableText(t *testing.T) {
+	t.Parallel()
 	// the round trip, which is the whole point: read octets, hold them as text, write them back
 	expectRun(t, `out = bytes([97, 255, 98]).string().bytes()`, nil, []byte{97, 255, 98})
 	expectRun(t, `out = bytes([97, 255, 98]).runes().bytes()`, nil, []byte{97, 255, 98})
@@ -15640,6 +16282,7 @@ out = try(func(){ return json.encode(bytes([97, 255]).runes()) })
 // a COUNT, not an element, and there is NO reflected direction — `seq * n` reads as "apply n to the
 // sequence", while `n * seq` has no such reading.
 func TestRepeatOperator(t *testing.T) {
+	t.Parallel()
 	// member ≡ operator on every type that has repeat
 	expectRun(t, `out = [1, 2] * 3`, nil, ARR{1, 2, 1, 2, 1, 2})
 	expectRun(t, `out = "ab" * 3`, nil, "ababab")
@@ -15714,6 +16357,7 @@ func TestRepeatOperator(t *testing.T) {
 }
 
 func TestJoin(t *testing.T) {
+	t.Parallel()
 	// join is collection-as-receiver ONLY: array and range carry it, the separator never does
 	expectRun(t, `out = [1, 2, 3].join(", ")`, nil, "1, 2, 3")
 	// default sep
@@ -15756,6 +16400,7 @@ func TestJoin(t *testing.T) {
 }
 
 func TestSplit(t *testing.T) {
+	t.Parallel()
 	// string.split — basic literal
 	expectRun(t, `out = "a,b,c".split(",")`, nil, ARR{"a", "b", "c"})
 	// the limit argument is GONE: a second scalar is another separator now, so the
@@ -15805,6 +16450,7 @@ func TestSplit(t *testing.T) {
 }
 
 func TestSplitLines(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = "a\nb\nc".split_lines()`, nil, ARR{"a", "b", "c"})
 	expectRun(t, `out = "a\r\nb\rc\nd".split_lines()`, nil, ARR{"a", "b", "c", "d"})
 	expectRun(t, `out = "trail\n".split_lines()`, nil, ARR{"trail"})
@@ -15820,6 +16466,7 @@ func TestSplitLines(t *testing.T) {
 }
 
 func TestSplitOnce(t *testing.T) {
+	t.Parallel()
 	// the readings of split: an element or a run, several a homogeneous set; the first position where one matches
 	// is the cut, the longest separator there wins; always three parts
 	expectRun(t, `out = "a=1=b".split_once("=")`, nil, ARR{"a", "=", "1=b"})
@@ -15881,6 +16528,7 @@ func TestSplitOnce(t *testing.T) {
 // the pieces split(f) answered: n passing symbols make n+1 pieces, neighbours and ends leaving empty ones — and
 // split_once_if, the first such cut, with split_once's three parts and its miss.
 func TestSplitIf(t *testing.T) {
+	t.Parallel()
 	digit := `func(c) { return c >= '0' && c <= '9' }`
 	for _, c := range []struct {
 		src  string
@@ -15949,6 +16597,7 @@ func TestSplitIf(t *testing.T) {
 }
 
 func TestFlatten(t *testing.T) {
+	t.Parallel()
 	// no nested arrays — no-op (but still produces a fresh array)
 	expectRun(t, `out = [1, 2, 3].flatten()`, nil, ARR{int64(1), int64(2), int64(3)})
 	// one level nesting
@@ -15982,6 +16631,7 @@ func TestFlatten(t *testing.T) {
 }
 
 func TestVMErrorInfo(t *testing.T) {
+	t.Parallel()
 	expectError(t, `a := 5
 a + "boo"`,
 		nil, "Runtime Error: invalid_binary_operator: int + string\n\tat test:2:3 in test")
@@ -16085,6 +16735,7 @@ func TestVMErrorUnwrap(t *testing.T) {
 }
 
 func TestO3_ModuleExportBindingsAreNotEliminated(t *testing.T) {
+	t.Parallel()
 	expectRun(t,
 		`out = import("iface_mod").res`,
 		Opts().Module("iface_mod", `
@@ -16117,6 +16768,7 @@ func TestCustomBuiltin(t *testing.T) {
 }
 
 func TestUserModules(t *testing.T) {
+	t.Parallel()
 	// a module exporting nothing is a module with no members; an import alone runs the module's body
 	expectError(t, `out = import("mod1").fn`,
 		Opts().Module("mod1", `fn := func() { return 5.0 }; a := 2`).Optimize(compiler.O0()), "Compile Error: module 'mod1' has no member 'fn'")
@@ -17033,64 +17685,82 @@ export f := func() {
 	`), 10)
 }
 
-func TestNamedReturn_DefaultUndefined(t *testing.T) {
-	expectRun(t, `
+func TestNamedReturn(t *testing.T) {
+	t.Parallel()
+	t.Run("DefaultUndefined", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			// no assignment to res — bare return yields undefined
 			return
 		}
 		out = f() is undefined
 	`, nil, true)
-}
+	})
 
-func TestNamedReturn_AssignThenBareReturn(t *testing.T) {
-	expectRun(t, `
+	t.Run("AssignThenBareReturn", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			res = 42
 			return
 		}
 		out = f()
 	`, nil, 42)
-}
+	})
 
-func TestNamedReturn_AssignNoReturnStmt(t *testing.T) {
-	expectRun(t, `
+	t.Run("AssignNoReturnStmt", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			res = "hello"
 		}
 		out = f()
 	`, nil, "hello")
-}
+	})
 
-func TestNamedReturn_ExplicitReturnOverridesNamed(t *testing.T) {
-	expectRun(t, `
+	t.Run("ExplicitReturnOverridesNamed", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			res = "named"
 			return "explicit"
 		}
 		out = f()
 	`, nil, "explicit")
-}
+		// Without defers, `return EXPR` should still produce EXPR — writing to the named-result slot is a no-op for
+		// the visible return value when there are no defers to observe it.
+		expectRun(t, `
+		f := func() any r {
+			r = "init"
+			return "explicit"
+		}
+		out = f()
+	`, nil, "explicit")
+	})
 
-func TestNamedReturn_ParameterCollision_Errors(t *testing.T) {
-	expectError(t, `
+	t.Run("ParameterCollision_Errors", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
 		f := func(x) any x { return }
 		out = f(1)
 	`, nil, "named result")
-}
+	})
 
-func TestNamedReturn_UnderscoreNotAllowed(t *testing.T) {
-	expectError(t, `
+	t.Run("UnderscoreNotAllowed", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
 		f := func() any _ { return }
 		out = f()
 	`, nil, "named result cannot be '_'")
-}
+	})
 
-// Regression: each call must reset the named-result slot to undefined.
-// Previously the slot reused whatever stack value the previous call left behind, so a function that didn't assign its
-// named result could observe a stale value from an unrelated earlier call.
-func TestNamedReturn_SlotResetBetweenCalls(t *testing.T) {
-	expectRun(t, `
+	// Regression: each call must reset the named-result slot to undefined.
+	// Previously the slot reused whatever stack value the previous call left behind, so a function that didn't assign its
+	// named result could observe a stale value from an unrelated earlier call.
+	t.Run("SlotResetBetweenCalls", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		sign := func(x) any s {
 			if x > 0 { s = 1 }
 			if x < 0 { s = -1 }
@@ -17103,10 +17773,11 @@ func TestNamedReturn_SlotResetBetweenCalls(t *testing.T) {
 		_ = sign(0)         // leaves 0 in the slot region
 		out = maybe(true) is undefined
 	`, nil, true)
-}
+	})
 
-func TestNamedReturn_ReadBeforeAssignIsUndefined(t *testing.T) {
-	expectRun(t, `
+	t.Run("ReadBeforeAssignIsUndefined", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any r {
 			before := r
 			r = 5
@@ -17114,20 +17785,22 @@ func TestNamedReturn_ReadBeforeAssignIsUndefined(t *testing.T) {
 		}
 		out = f() is undefined
 	`, nil, true)
-}
+	})
 
-func TestNamedReturn_RecursionUsesOwnSlot(t *testing.T) {
-	expectRun(t, `
+	t.Run("RecursionUsesOwnSlot", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		fact := func(n) any r {
 			if n <= 1 { r = 1; return }
 			r = n * fact(n - 1)
 		}
 		out = fact(6)
 	`, nil, 720)
-}
+	})
 
-func TestNamedReturn_ConditionalAssignment(t *testing.T) {
-	expectRun(t, `
+	t.Run("ConditionalAssignment", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		sign := func(x) any s {
 			if x > 0 { s = 1 }
 			if x < 0 { s = -1 }
@@ -17135,12 +17808,13 @@ func TestNamedReturn_ConditionalAssignment(t *testing.T) {
 		}
 		out = [sign(-7), sign(0), sign(3)]
 	`, nil, ARR{-1, 0, 1})
-}
+	})
 
-func TestNamedReturn_ShadowedInInnerBlock(t *testing.T) {
-	// A `:=` inside a nested block introduces a new local that shadows the named-result symbol; the outer slot is
-	// untouched.
-	expectRun(t, `
+	t.Run("ShadowedInInnerBlock", func(t *testing.T) {
+		t.Parallel()
+		// A `:=` inside a nested block introduces a new local that shadows the named-result symbol; the outer slot is
+		// untouched.
+		expectRun(t, `
 		f := func() any r {
 			r = "outer"
 			if true {
@@ -17150,10 +17824,11 @@ func TestNamedReturn_ShadowedInInnerBlock(t *testing.T) {
 		}
 		out = f()
 	`, nil, "outer")
-}
+	})
 
-func TestNamedReturn_MutateThroughReference(t *testing.T) {
-	expectRun(t, `
+	t.Run("MutateThroughReference", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		build := func() any obj {
 			obj = {a: 1}
 			obj.b = 2
@@ -17161,13 +17836,14 @@ func TestNamedReturn_MutateThroughReference(t *testing.T) {
 		r := build()
 		out = [r.a, r.b]
 	`, nil, ARR{1, 2})
-}
+	})
 
-func TestNamedReturn_CapturedByClosure(t *testing.T) {
-	// The named result holds a closure that captures a sibling local.
-	// Each invocation of the returned closure must observe the same captured environment (closure-over-local, not over
-	// slot value).
-	expectRun(t, `
+	t.Run("CapturedByClosure", func(t *testing.T) {
+		t.Parallel()
+		// The named result holds a closure that captures a sibling local.
+		// Each invocation of the returned closure must observe the same captured environment (closure-over-local, not over
+		// slot value).
+		expectRun(t, `
 		counter := func() any c {
 			n := 0
 			c = func() { n = n + 1; return n }
@@ -17175,26 +17851,29 @@ func TestNamedReturn_CapturedByClosure(t *testing.T) {
 		inc := counter()
 		out = [inc(), inc(), inc()]
 	`, nil, ARR{1, 2, 3})
-}
+	})
 
-func TestNamedReturn_ImmediatelyInvoked(t *testing.T) {
-	expectRun(t, `
+	t.Run("ImmediatelyInvoked", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		out = (func() any r { r = 99 })()
 	`, nil, 99)
-}
+	})
 
-func TestNamedReturn_ForLoopAccumulation(t *testing.T) {
-	expectRun(t, `
+	t.Run("ForLoopAccumulation", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		sumto := func(n) any total {
 			total = 0
 			for i := 1; i <= n; i = i + 1 { total = total + i }
 		}
 		out = sumto(10)
 	`, nil, 55)
-}
+	})
 
-func TestNamedReturn_VariadicWithNamedResult(t *testing.T) {
-	expectRun(t, `
+	t.Run("VariadicWithNamedResult", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		joinall := func(sep, ...xs) any joined {
 			joined = ""
 			for x in xs {
@@ -17203,22 +17882,24 @@ func TestNamedReturn_VariadicWithNamedResult(t *testing.T) {
 		}
 		out = joinall(",", 1, 2, 3)
 	`, nil, "1,2,3")
-}
+	})
 
-func TestNamedReturn_NameMayShadowBuiltin(t *testing.T) {
-	// The named-result identifier is just a local symbol; it can use the same spelling as a builtin (here `len`)
-	// without ambiguity.
-	expectRun(t, `
+	t.Run("NameMayShadowBuiltin", func(t *testing.T) {
+		t.Parallel()
+		// The named-result identifier is just a local symbol; it can use the same spelling as a builtin (here `len`)
+		// without ambiguity.
+		expectRun(t, `
 		f := func() any len {
 			len = 7
 		}
 		out = f()
 	`, nil, 7)
-}
+	})
 
-func TestNamedReturn_BareReturnInLoopUsesNamedSlot(t *testing.T) {
-	// A bare `return` inside a loop must yield the current named-result value, not what the call stack happens to hold.
-	expectRun(t, `
+	t.Run("BareReturnInLoopUsesNamedSlot", func(t *testing.T) {
+		t.Parallel()
+		// A bare `return` inside a loop must yield the current named-result value, not what the call stack happens to hold.
+		expectRun(t, `
 		find := func(arr, target) any idx {
 			idx = -1
 			for i := 0; i < len(arr); i = i + 1 {
@@ -17227,20 +17908,22 @@ func TestNamedReturn_BareReturnInLoopUsesNamedSlot(t *testing.T) {
 		}
 		out = [find([10, 20, 30, 40], 30), find([10, 20, 30, 40], 99)]
 	`, nil, ARR{2, -1})
-}
+	})
 
-func TestNamedReturn_ExplicitReturnExprIgnoresNamedSlot(t *testing.T) {
-	expectRun(t, `
+	t.Run("ExplicitReturnExprIgnoresNamedSlot", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any r {
 			r = 1
 			return r + 100  // expression value wins
 		}
 		out = f()
 	`, nil, 101)
-}
+	})
 
-func TestNamedReturn_ReassignMultipleTimes(t *testing.T) {
-	expectRun(t, `
+	t.Run("ReassignMultipleTimes", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any r {
 			r = 1
 			r = r + 10
@@ -17248,10 +17931,14 @@ func TestNamedReturn_ReassignMultipleTimes(t *testing.T) {
 		}
 		out = f()
 	`, nil, 22)
+	})
 }
 
-func TestDefer_RunsOnExit(t *testing.T) {
-	expectRun(t, `
+func TestDefer(t *testing.T) {
+	t.Parallel()
+	t.Run("RunsOnExit", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		log := []
 		f := func() {
 			defer func() { log = log.push("a") }()
@@ -17260,10 +17947,11 @@ func TestDefer_RunsOnExit(t *testing.T) {
 		f()
 		out = log
 	`, nil, ARR{"b", "a"})
-}
+	})
 
-func TestDefer_LIFOOrder(t *testing.T) {
-	expectRun(t, `
+	t.Run("LIFOOrder", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		log := []
 		f := func() {
 			defer func() { log = log.push(1) }()
@@ -17273,11 +17961,12 @@ func TestDefer_LIFOOrder(t *testing.T) {
 		f()
 		out = log
 	`, nil, ARR{3, 2, 1})
-}
+	})
 
-func TestDefer_ArgsCapturedAtDeferTime(t *testing.T) {
-	// Plain-call defer evaluates its argument expressions at defer statement time, not at call time.
-	expectRun(t, `
+	t.Run("ArgsCapturedAtDeferTime", func(t *testing.T) {
+		t.Parallel()
+		// Plain-call defer evaluates its argument expressions at defer statement time, not at call time.
+		expectRun(t, `
 		seen := undefined
 		record := func(v) { seen = v }
 		f := func() {
@@ -17288,10 +17977,11 @@ func TestDefer_ArgsCapturedAtDeferTime(t *testing.T) {
 		f()
 		out = seen
 	`, nil, 10)
-}
+	})
 
-func TestDefer_RunsOnExplicitReturn(t *testing.T) {
-	expectRun(t, `
+	t.Run("RunsOnExplicitReturn", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		log := []
 		f := func() {
 			defer func() { log = log.push("deferred") }()
@@ -17300,32 +17990,35 @@ func TestDefer_RunsOnExplicitReturn(t *testing.T) {
 		f()
 		out = log
 	`, nil, ARR{"deferred"})
-}
+	})
 
-func TestDefer_RootScope_RunsOnExit(t *testing.T) {
-	// A root-scope defer runs when the script body ends; several of them run LIFO.
-	// Skip2ndPass: as an imported module the body is a function whose defers run at `export`, after the
-	// exported value has been read, so the second pass cannot observe them.
-	expectRun(t, `
+	t.Run("RootScope_RunsOnExit", func(t *testing.T) {
+		t.Parallel()
+		// A root-scope defer runs when the script body ends; several of them run LIFO.
+		// Skip2ndPass: as an imported module the body is a function whose defers run at `export`, after the
+		// exported value has been read, so the second pass cannot observe them.
+		expectRun(t, `
 		out = []
 		defer func() { out = out.push(1) }()
 		defer func() { out = out.push(2) }()
 		out = out.push(3)
 	`, Opts().Skip2ndPass(), ARR{3, 2, 1})
-}
+	})
 
-func TestDefer_RootScope_ArgsCapturedAtDeferTime(t *testing.T) {
-	expectRun(t, `
+	t.Run("RootScope_ArgsCapturedAtDeferTime", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		record := func(v) { out = v }
 		x := 10
 		defer record(x)
 		x = 20
 	`, Opts().Skip2ndPass(), 10)
-}
+	})
 
-func TestDefer_RootScope_RecoverEndsScriptNormally(t *testing.T) {
-	// recover() in a root defer catches an error raised by the body; the host sees a clean run.
-	expectRun(t, `
+	t.Run("RootScope_RecoverEndsScriptNormally", func(t *testing.T) {
+		t.Parallel()
+		// recover() in a root defer catches an error raised by the body; the host sees a clean run.
+		expectRun(t, `
 		defer func() {
 			e := recover()
 			if e != undefined { out = e.kind() }
@@ -17334,66 +18027,232 @@ func TestDefer_RootScope_RecoverEndsScriptNormally(t *testing.T) {
 		out = "unreachable"
 	`, Opts().Skip2ndPass(), "division_by_zero")
 
-	// raised mid-expression, with operands still pushed: the run still ends with an empty operand stack (the
-	// harness checks it)
-	expectRun(t, `defer func() { out = recover().kind() }(); func(a) {}(1, 2)`, Opts().Skip2ndPass(), "wrong_num_arguments")
-	expectRun(t, `defer func() { out = recover().kind() }(); x := 1 + (2 * (1/0))`, Opts().Skip2ndPass(), "division_by_zero")
-}
+		// raised mid-expression, with operands still pushed: the run still ends with an empty operand stack (the
+		// harness checks it)
+		expectRun(t, `defer func() { out = recover().kind() }(); func(a) {}(1, 2)`, Opts().Skip2ndPass(), "wrong_num_arguments")
+		expectRun(t, `defer func() { out = recover().kind() }(); x := 1 + (2 * (1/0))`, Opts().Skip2ndPass(), "division_by_zero")
+	})
 
-func TestDefer_RootScope_RunsWhenErrorEscapes(t *testing.T) {
-	// A recoverable error nothing recovers still runs the root defers, then reaches the host unchanged.
-	res, trace, err := traceCompileRun(
-		parse(t, "defer func() { ran = true }()\nx := 1/0\n"),
-		map[string]core.Value{"ran": core.Undefined},
-		nil, nil, nil,
-	)
-	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
-	require.True(t, errors.Is(err, errs.ErrDivisionByZero), "expected division_by_zero, got: %v\n%s", err, strings.Join(trace, "\n"))
-	require.Equal(t, core.True, res["ran"], "\n"+strings.Join(trace, "\n"))
-}
+	t.Run("RootScope_RunsWhenErrorEscapes", func(t *testing.T) {
+		t.Parallel()
+		// A recoverable error nothing recovers still runs the root defers, then reaches the host unchanged.
+		const src = "defer func() { ran = true }()\nx := 1/0\n"
+		syms := map[string]core.Value{"ran": core.Undefined}
+		res, _, err := traceCompileRun(parse(t, src), syms, nil, nil, nil, false)
+		trace := traceOf(t, src, syms, nil, nil, nil)
+		require.Error(t, err, "\n%s", trace)
+		require.True(t, errors.Is(err, errs.ErrDivisionByZero), "expected division_by_zero, got: %v\n%s", err, trace)
+		require.Equal(t, core.True, res["ran"], "\n%s", trace)
+	})
 
-func TestDefer_RootScope_FatalSkipsDefers(t *testing.T) {
-	// A fatal error bypasses recover() and skips the root defers, exactly as it skips a function frame's.
-	res, trace, err := traceCompileRun(
-		parse(t, "defer func() { ran = true }()\nraise(\"boom\", true)\n"),
-		map[string]core.Value{"ran": core.Undefined},
-		nil, nil, nil,
-	)
-	require.Error(t, err, "\n"+strings.Join(trace, "\n"))
-	require.Equal(t, core.Undefined, res["ran"], "\n"+strings.Join(trace, "\n"))
-}
+	t.Run("RootScope_FatalSkipsDefers", func(t *testing.T) {
+		t.Parallel()
+		// A fatal error bypasses recover() and skips the root defers, exactly as it skips a function frame's.
+		const src = "defer func() { ran = true }()\nraise(\"boom\", true)\n"
+		syms := map[string]core.Value{"ran": core.Undefined}
+		res, _, err := traceCompileRun(parse(t, src), syms, nil, nil, nil, false)
+		trace := traceOf(t, src, syms, nil, nil, nil)
+		require.Error(t, err, "\n%s", trace)
+		require.Equal(t, core.Undefined, res["ran"], "\n%s", trace)
+	})
 
-func TestDefer_RootScope_DeferRaiseReachesHost(t *testing.T) {
-	expectError(t, `defer func() { raise("from defer") }()`, nil, "from defer")
-}
+	t.Run("RootScope_DeferRaiseReachesHost", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `defer func() { raise("from defer") }()`, nil, "from defer")
+	})
 
-func TestDefer_RootScope_EarlierDeferRecoversLaterDeferRaise(t *testing.T) {
-	expectRun(t, `
+	t.Run("RootScope_EarlierDeferRecoversLaterDeferRaise", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		defer func() { e := recover(); if e != undefined { out = e.value() } }()
 		defer func() { raise("second") }()
 	`, Opts().Skip2ndPass(), "second")
+	})
+
+	t.Run("NonCall_Errors", func(t *testing.T) {
+		t.Parallel()
+		testFileSet := ast.NewFileSet()
+		src := `f := func() { defer 1+1 }`
+		testFile := testFileSet.AddFile("test", -1, len(src))
+		p := parser.NewParser(testFile, []byte(src), nil)
+		_, err := p.ParseFile()
+		if err == nil {
+			t.Fatal("expected parse error for non-call defer, got none")
+		}
+	})
+
+	t.Run("RunsBeforeUnrecoveredErrorEscapes", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+		log := []
+		f := func() {
+			defer func() { log = log.push("did defer") }()
+			raise(error("oops"))
+		}
+		f()
+	`, nil, "oops")
+	})
+
+	t.Run("AccessAndModifyNamedResult", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func(x) any res {
+			defer func() {
+				res = res + 100
+			}()
+			res = x
+		}
+		out = f(5)
+	`, nil, 105)
+	})
+
+	t.Run("LaterDeferStillRunsAfterRecover", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		log := []
+		f := func() any res {
+			defer func() { log = log.push("outer") }()
+			defer func() {
+				if recover() != undefined {
+					log = log.push("recovered")
+				}
+			}()
+			raise(error("boom"))
+		}
+		f()
+		out = log
+	`, nil, ARR{"recovered", "outer"})
+	})
+
+	t.Run("RaisedInsideDefer_CanBeRecoveredByEarlierDefer", func(t *testing.T) {
+		t.Parallel()
+		// defers run LIFO; an earlier-registered defer (= later to run) can recover an error raised by a later-registered
+		// defer (= run earlier).
+		expectRun(t, `
+		f := func() any res {
+			defer func() {
+				if recover() != undefined {
+					res = "outer_caught"
+				}
+			}()
+			defer func() {
+				raise(error("from_inner_defer"))
+			}()
+			res = "ok"
+		}
+		out = f()
+	`, nil, "outer_caught")
+	})
+
+	// Stress: many defers (1000) all run in LIFO order; the first-registered defer (running last) sees the accumulated
+	// counter. Exercises allocated args slice and per-defer state cleanup at scale.
+	t.Run("ManyDefers_AllRun", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any res {
+			counter := 0
+			defer func() { res = counter }()  // registered FIRST → runs LAST → sees final counter
+			for i := 0; i < 1000; i = i + 1 {
+				defer func() { counter = counter + 1 }()
+			}
+		}
+		out = f()
+	`, nil, 1000)
+	})
+
+	t.Run("DeepRecursionWithDefers", func(t *testing.T) {
+		t.Parallel()
+		// Each call registers a defer; verifies that the deferred-call slice is correctly
+		// reset on each frame across many levels and that recover-eligible frames don't
+		// leak in-flight errors between calls.
+		expectRun(t, `
+		log := []
+		f := func() {}
+		walker := 0
+		walker = func(n) {
+			defer f()
+			if n > 0 {
+				walker(n-1)
+			}
+			log = log.push(n)
+		}
+		walker(20)
+		out = len(log)
+	`, nil, 21)
+	})
+
+	t.Run("LaterDeferRunsAfterEarlierRaisedAndRecovered", func(t *testing.T) {
+		t.Parallel()
+		// First defer (LIFO last) raises. Earlier defer recovers it; the function returns normally.
+		expectRun(t, `
+		log := []
+		f := func() any r {
+			defer func() {
+				log = log.push("defer1")
+				e := recover()
+				if e != undefined { log = log.push("rescued") }
+			}()
+			defer func() {
+				log = log.push("defer2")
+				raise("from-defer2")
+			}()
+			r = "ok"
+		}
+		_ = f()
+		out = log
+	`, nil, ARR{"defer2", "defer1", "rescued"})
+	})
+
+	t.Run("NestedFunctionCallRecoverFails", func(t *testing.T) {
+		t.Parallel()
+		// recover() called from a helper INSIDE a defer must return undefined (Go parity).
+		expectRun(t, `
+		out = "untouched"
+		f := func() {
+			defer func() {
+				helper := func() { return recover() }
+				e := helper()
+				if e == undefined { out = "no_recover_through_helper" }
+			}()
+			raise("err")
+		}
+		// f re-raises since helper.recover() returned undefined.
+		// Wrap to swallow.
+		g := func() {
+			defer func() { recover() }()
+			f()
+		}
+		g()
+	`, nil, "no_recover_through_helper")
+	})
+
+	t.Run("VariadicDeferredFunction", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		log := []
+		f := func(...args) { log = log.push(args) }
+		g := func() {
+			defer f(1, 2, 3)
+		}
+		g()
+		out = log[0]
+	`, nil, ARR{1, 2, 3})
+	})
 }
 
-func TestDefer_NonCall_Errors(t *testing.T) {
-	testFileSet := ast.NewFileSet()
-	src := `f := func() { defer 1+1 }`
-	testFile := testFileSet.AddFile("test", -1, len(src))
-	p := parser.NewParser(testFile, []byte(src), nil)
-	_, err := p.ParseFile()
-	if err == nil {
-		t.Fatal("expected parse error for non-call defer, got none")
-	}
-}
-
-func TestRecover_OutsideDeferred_ReturnsUndefined(t *testing.T) {
-	expectRun(t, `
+func TestRecover(t *testing.T) {
+	t.Parallel()
+	t.Run("OutsideDeferred_ReturnsUndefined", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() { return recover() is undefined }
 		out = f()
 	`, nil, true)
-}
+	})
 
-func TestRecover_NoErrorInDeferred_ReturnsUndefined(t *testing.T) {
-	expectRun(t, `
+	t.Run("NoErrorInDeferred_ReturnsUndefined", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		got := undefined
 		f := func() {
 			defer func() {
@@ -17403,10 +18262,11 @@ func TestRecover_NoErrorInDeferred_ReturnsUndefined(t *testing.T) {
 		f()
 		out = got is undefined
 	`, nil, true)
-}
+	})
 
-func TestRecover_CatchesVMError(t *testing.T) {
-	expectRun(t, `
+	t.Run("CatchesVMError", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			defer func() {
 				e := recover()
@@ -17419,14 +18279,15 @@ func TestRecover_CatchesVMError(t *testing.T) {
 		}
 		out = f()
 	`, nil, "caught")
-}
+	})
 
-// regression: errors raised from core/ as bare fmt.Errorf were FATAL —
-// they bypassed recover() and stopped the VM. Each case below is one converted
-// class: argument validation, conversion failure, and render/format failure.
-func TestRecover_CatchesCoreErrors(t *testing.T) {
-	catch := func(expr string) string {
-		return `
+	// regression: errors raised from core/ as bare fmt.Errorf were FATAL —
+	// they bypassed recover() and stopped the VM. Each case below is one converted
+	// class: argument validation, conversion failure, and render/format failure.
+	t.Run("CatchesCoreErrors", func(t *testing.T) {
+		t.Parallel()
+		catch := func(expr string) string {
+			return `
 			f := func() any res {
 				defer func() {
 					e := recover()
@@ -17439,20 +18300,21 @@ func TestRecover_CatchesCoreErrors(t *testing.T) {
 			}
 			out = f()
 		`
-	}
-	// argument validation (the step-16 probe pair: chunk(0) was catchable, repeat(-1) was not)
-	expectRun(t, catch(`[1, 2, 3].repeat(-1)`), nil, "caught: (repeat) repeat count must be non-negative, got -1")
-	expectRun(t, catch(`"a,b".trim("ab")`), nil,
-		"caught: (trim) argument set expects one symbol, got string of 2 symbols")
-	expectRun(t, catch(`bytes("ab").push('é')`), nil, "caught: (push) argument items cannot convert rune to byte: 'é' is neither ASCII nor an octet escape")
-	expectRun(t, catch(`decimal("1.5").rescale(99)`), nil, "caught: (rescale) scale must be between 0 and 19")
-	// conversion failure
-	expectRun(t, catch(`decimal("99999999999999999999999999999999999.9").int()`), nil,
-		"caught: cannot convert decimal to int")
-}
+		}
+		// argument validation (the step-16 probe pair: chunk(0) was catchable, repeat(-1) was not)
+		expectRun(t, catch(`[1, 2, 3].repeat(-1)`), nil, "caught: (repeat) repeat count must be non-negative, got -1")
+		expectRun(t, catch(`"a,b".trim("ab")`), nil,
+			"caught: (trim) argument set expects one symbol, got string of 2 symbols")
+		expectRun(t, catch(`bytes("ab").push('é')`), nil, "caught: (push) argument items cannot convert rune to byte: 'é' is neither ASCII nor an octet escape")
+		expectRun(t, catch(`decimal("1.5").rescale(99)`), nil, "caught: (rescale) scale must be between 0 and 19")
+		// conversion failure
+		expectRun(t, catch(`decimal("99999999999999999999999999999999999.9").int()`), nil,
+			"caught: cannot convert decimal to int")
+	})
 
-func TestRecover_VMError_IsRuntime(t *testing.T) {
-	expectRun(t, `
+	t.Run("VMError_IsRuntime", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			defer func() {
 				e := recover()
@@ -17464,10 +18326,11 @@ func TestRecover_VMError_IsRuntime(t *testing.T) {
 		}
 		out = f()
 	`, nil, true)
-}
+	})
 
-func TestRecover_VMError_HasKind(t *testing.T) {
-	expectRun(t, `
+	t.Run("VMError_HasKind", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any res {
 			defer func() {
 				e := recover()
@@ -17479,11 +18342,12 @@ func TestRecover_VMError_HasKind(t *testing.T) {
 		}
 		out = f()
 	`, nil, "division_by_zero")
-}
+	})
 
-func TestRecover_VMError_HasMessage(t *testing.T) {
-	// A runtime error's value() is its message, never the bare kind repeated.
-	expectRun(t, `
+	t.Run("VMError_HasMessage", func(t *testing.T) {
+		t.Parallel()
+		// A runtime error's value() is its message, never the bare kind repeated.
+		expectRun(t, `
 		f := func() any res {
 			defer func() {
 				e := recover()
@@ -17495,11 +18359,12 @@ func TestRecover_VMError_HasMessage(t *testing.T) {
 		}
 		out = f()
 	`, nil, "division by zero")
-}
+	})
 
-func TestRecover_WrappedSentinel_KeepsDetail(t *testing.T) {
-	// The detail a wrapper adds around a message-less sentinel must survive into value().
-	expectRun(t, `
+	t.Run("WrappedSentinel_KeepsDetail", func(t *testing.T) {
+		t.Parallel()
+		// The detail a wrapper adds around a message-less sentinel must survive into value().
+		expectRun(t, `
 		f := func() any res {
 			defer func() {
 				e := recover()
@@ -17511,170 +18376,670 @@ func TestRecover_WrappedSentinel_KeepsDetail(t *testing.T) {
 		}
 		out = f()
 	`, nil, ARR{"unsupported_format_spec", "',' grouping is only supported with decimal verb 'd'"})
-	expectErrorHint(t, `format("{0:,x}", [255])`, nil, "',' grouping is only supported with decimal verb 'd'", "use '_' grouping for base-2/8/16")
+		expectErrorHint(t, `format("{0:,x}", [255])`, nil, "',' grouping is only supported with decimal verb 'd'", "use '_' grouping for base-2/8/16")
+	})
+
+	t.Run("RaiseUserError", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any res {
+			defer func() {
+				e := recover()
+				if e != undefined {
+					res = e.value()
+				}
+			}()
+			raise(error({code: "boom"}))
+		}
+		v := f()
+		out = v.code
+	`, nil, "boom")
+	})
+
+	t.Run("RaisedUserError_IsNotRuntime", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any res {
+			defer func() {
+				e := recover()
+				if e != undefined {
+					res = e.is_runtime()
+				}
+			}()
+			raise(error("nope"))
+		}
+		out = f()
+	`, nil, false)
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined {
+      res = e.is_runtime()
+    }
+  }()
+  raise(error("oops"))
+}
+out = f()
+`, nil, false)
+	})
+
+	t.Run("OnlyDirectlyInDeferred", func(t *testing.T) {
+		t.Parallel()
+		// recover() must be called directly from the deferred function; indirection through another call returns undefined,
+		// so the raised error is not cleared and propagates out.
+		expectError(t, `
+		inner := func() { return recover() }
+		f := func() {
+			defer func() {
+				inner()
+			}()
+			raise(error("escapes_through_inner"))
+		}
+		f()
+	`, nil, "escapes_through_inner")
+	})
+
+	t.Run("ErrorEscapesIfNotRecovered", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+		f := func() {
+			defer func() {
+				// don't call recover()
+			}()
+			raise(error("escapes"))
+		}
+		f()
+	`, nil, "escapes")
+	})
+
+	t.Run("NamedResultUpdatedByDefer", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any res {
+			defer func() {
+				if recover() != undefined {
+					res = "rescued"
+				}
+			}()
+			res = "ok"
+			raise(error("bang"))
+		}
+		out = f()
+	`, nil, "rescued")
+	})
+
+	// kind() reports specific runtime error kinds; new "not_iterable" tag should surface when iterating a non-iterable value.
+	t.Run("NotIterable_Kind", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined {
+      res = e.kind()
+    }
+  }()
+  for i in true {  // bool is not_iterable
+    _ = i
+  }
+}
+out = f()
+`, nil, "not_iterable")
+	})
+
+	// not_callable kind is exposed via recover().
+	t.Run("NotCallable_Kind", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined {
+      res = e.kind()
+    }
+  }()
+  x := 42
+  x()
+}
+out = f()
+`, nil, "not_callable")
+	})
+
+	// wrong_num_arguments is exposed via recover().
+	t.Run("WrongNumArguments_Kind", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined {
+      res = e.kind()
+    }
+  }()
+  g := func(a, b) { return a + b }
+  g(1)
+}
+out = f()
+`, nil, "wrong_num_arguments")
+	})
+
+	// User-raised errors carry an empty kind (kind() returns "").
+	t.Run("UserError_KindIsUser", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined {
+      res = e.kind()
+    }
+  }()
+  raise(error("boom"))
+}
+out = f()
+`, nil, "user")
+	})
+
+	// Critical (Fatal) Go errors raised by host-supplied builtins must bypass deferred recover() and escape directly to the host.
+	t.Run("FatalErrorBypassesRecover", func(t *testing.T) {
+		t.Parallel()
+		fatalBuiltin := core.NewBuiltinClosureValue(
+			"do_fatal",
+			core.SignatureOf(0, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				return core.Undefined, errs.NewFatalError("custom_fatal", "host requested abort")
+			})
+
+		expectError(t, `
+f := func() {
+  defer func() { _ = recover() }()  // tries to swallow but cannot
+  do_fatal()
+}
+f()
+`,
+			Opts().Symbol("do_fatal", fatalBuiltin).Skip2ndPass(),
+			"custom_fatal: host requested abort",
+		)
+	})
+
+	// Recoverable Go errors raised by host-supplied builtins are caught by deferred recover().
+	t.Run("RecoverableErrorIsCaught", func(t *testing.T) {
+		t.Parallel()
+		recBuiltin := core.NewBuiltinClosureValue(
+			"do_logical",
+			core.SignatureOf(0, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				return core.Undefined, errs.NewRecoverableError("custom_kind", "user level mistake")
+			})
+
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined { res = e.kind() }
+  }()
+  do_logical()
+}
+out = f()
+`,
+			Opts().Symbol("do_logical", recBuiltin).Skip2ndPass(),
+			"custom_kind",
+		)
+	})
+
+	// Script-level fatal errors raised via `error(payload, true)` must bypass deferred recover() and escape directly to the host.
+	t.Run("ScriptFatalErrorBypassesRecover", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+f := func() {
+  defer func() { _ = recover() }()  // tries to swallow but cannot
+  raise(error("boom", true))
+}
+f()
+`,
+			Opts().Skip2ndPass(),
+			"boom",
+		)
+	})
+
+	// raise(err, true) promotes an otherwise-recoverable error to fatal so recover() cannot catch it.
+	t.Run("RaiseFatalFlagPromotesToFatal", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+f := func() {
+  defer func() { _ = recover() }()
+  raise(error("boom"), true)
+}
+f()
+`,
+			Opts().Skip2ndPass(),
+			"boom",
+		)
+	})
+
+	// raise(non_error, true) wraps the payload in a fatal error.
+	t.Run("RaiseFatalFlagOnRawPayload", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+f := func() {
+  defer func() { _ = recover() }()
+  raise("plain", true)
+}
+f()
+`,
+			Opts().Skip2ndPass(),
+			"plain",
+		)
+	})
+
+	// raise(err, false) demotes a fatal error back to recoverable so recover() catches it at all — which is the only
+	// way the demotion is observable, since a caught error is recoverable by construction.
+	t.Run("RaiseFalseFlagDemotesToRecoverable", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+e := error("boom", true)
+f := func() any res {
+  defer func() {
+    r := recover()
+    if r != undefined { res = r.value() }
+  }()
+  raise(e, false)
+}
+out = f()
+`, nil, "boom")
+	})
+
+	// ...and the original error value is left untouched: raising it again, without the flag, still bypasses recover().
+	t.Run("RaiseFalseFlagLeavesOriginalFatal", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+e := error("boom", true)
+f := func() { defer func(){ _ = recover() }(); raise(e) }
+f()
+`, Opts().Skip2ndPass(), "boom")
+	})
+
+	// Script-level error with explicit fatal=false is still recoverable (matches default).
+	t.Run("ScriptExplicitNonFatalIsRecovered", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+f := func() any res {
+  defer func() {
+    e := recover()
+    if e != undefined { res = e.kind() }
+  }()
+  raise(error("boom", false))
+}
+out = f()
+`, nil, "user")
+	})
+
+	// recover() invoked from inside a host builtin running as a defer returns Undefined (the builtin is not a Kavun
+	// deferred-for frame). Therefore the raised error escapes.
+	t.Run("FromHostBuiltinAsDefer_IsIneffective", func(t *testing.T) {
+		t.Parallel()
+		probe := core.NewBuiltinClosureValue(
+			"probe_recover",
+			core.SignatureOf(0, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				// Try to recover from inside a deferred builtin — must return Undefined.
+				return v.Recover(), nil
+			})
+
+		expectError(t, `
+f := func() {
+  defer probe_recover()
+  raise(error("escapes_past_builtin_defer"))
+}
+f()
+`,
+			Opts().Symbol("probe_recover", probe).Skip2ndPass(),
+			"escapes_past_builtin_defer",
+		)
+	})
+
+	// A host builtin that returns a raw (non-*errs.Error) Go error is classified Fatal and bypasses recover(). This
+	// matches the documented severity policy: any non-*errs.Error defaults to Fatal.
+	t.Run("RawGoErrorFromBuiltin_IsFatal", func(t *testing.T) {
+		t.Parallel()
+		rawBuiltin := core.NewBuiltinClosureValue(
+			"do_raw",
+			core.SignatureOf(0, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				return core.Undefined, fmt.Errorf("plain go error")
+			})
+
+		expectError(t, `
+f := func() {
+  defer func() { _ = recover() }()  // cannot catch — error is Fatal
+  do_raw()
+}
+f()
+`,
+			Opts().Symbol("do_raw", rawBuiltin).Skip2ndPass(),
+			"plain go error",
+		)
+	})
+
+	// Selective recover: the error kind matches the protected one and is swallowed.
+	t.Run("SelectiveReraise_MatchingKindSwallowed", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		safe_div := func(a, b) any res {
+			defer func() {
+				e := recover()
+				if e != undefined {
+					if e.kind() == "division_by_zero" {
+						res = -1
+					} else {
+						raise(e)
+					}
+				}
+			}()
+			res = a / b
+		}
+		out = [safe_div(10, 2), safe_div(10, 0)]
+	`, nil, ARR{5, -1})
+	})
+
+	// Selective recover: the recovered error is of a different kind, so it is re-raised and escapes the function. The
+	// caller observes the original error (kind preserved, message preserved).
+	t.Run("SelectiveReraise_NonMatchingReraised", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+		safe_div := func(a, b) any res {
+			defer func() {
+				e := recover()
+				if e != undefined {
+					if e.kind() == "division_by_zero" {
+						res = -1
+					} else {
+						raise(e)  // not the kind we protect against — propagate
+					}
+				}
+			}()
+			arr := [1, 2, 3]
+			_ = arr[a + b]  // index_out_of_bounds, NOT division_by_zero
+		}
+		safe_div(99, 0)
+	`, nil, "index_out_of_bounds")
+	})
+
+	// The re-raised error preserves its original kind so an outer defer can still classify it correctly.
+	t.Run("SelectiveReraise_KindPreservedForOuterRecover", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		outer_kind := ""
+		safe_div := func(a, b) any res {
+			defer func() {
+				e := recover()
+				if e != undefined {
+					if e.kind() == "division_by_zero" {
+						res = -1
+					} else {
+						raise(e)
+					}
+				}
+			}()
+			arr := [1, 2, 3]
+			_ = arr[10]  // index_out_of_bounds
+		}
+		g := func() {
+			defer func() {
+				e := recover()
+				if e != undefined { outer_kind = e.kind() }
+			}()
+			safe_div(1, 1)
+		}
+		g()
+		out = outer_kind
+	`, nil, "index_out_of_bounds")
+	})
+
+	// User-raised errors aren't filtered by kind here ("user"): they too can be selectively re-raised based on payload.
+	t.Run("SelectiveReraise_UserErrorByPayload", func(t *testing.T) {
+		t.Parallel()
+		// Code "expected" is swallowed; code "fatal" is re-raised with its original payload intact.
+		expectError(t, `
+		guarded := func(payload) any res {
+			defer func() {
+				e := recover()
+				if e != undefined {
+					v := e.value()
+					if v.code == "expected" {
+						res = "handled"
+					} else {
+						raise(e)
+					}
+				}
+			}()
+			raise(error(payload))
+		}
+		_ = guarded({code: "expected"})           // swallowed
+		_ = guarded({code: "unexpected_boom"})    // re-raised
+	`, nil, "unexpected_boom")
+	})
+
+	// Re-raising the recovered error from inside a defer is itself catchable by an *earlier-registered* defer
+	// (which runs later). This mirrors the LIFO interaction already tested for fresh raises.
+	t.Run("SelectiveReraise_CaughtByEarlierDefer", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
+		f := func() any res {
+			defer func() {
+				// outermost — runs last; catches the re-raised error.
+				e := recover()
+				if e != undefined && e.kind() == "division_by_zero" {
+					res = "outer_caught"
+				}
+			}()
+			defer func() {
+				// inner — runs first; recovers, inspects, re-raises because it only handles "not_iterable".
+				e := recover()
+				if e != undefined {
+					if e.kind() == "not_iterable" {
+						res = "inner_swallowed"
+					} else {
+						raise(e)
+					}
+				}
+			}()
+			x := 1 / 0
+		}
+		out = f()
+	`, nil, "outer_caught")
+	})
+
+	// recover() called from a nested *non-deferred* helper function returns undefined and the error propagates.
+	// This is the contrapositive of TestRecover/OnlyDirectlyInDeferred phrased in terms of the new Recover() guard.
+	t.Run("NestedHelper_ReturnsUndefined", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
+		helper := func() { _ = recover() }
+		f := func() {
+			defer func() { helper() }()
+			raise(error("nested_helper_cannot_recover"))
+		}
+		f()
+	`, nil, "nested_helper_cannot_recover")
+	})
+
+	t.Run("WrongArity", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `func() { defer func() { recover(1) }(); raise("x") }()`, nil, "wrong_num_arguments: (recover) expected (), got (int)")
+	})
 }
 
-func TestRuntimeError_HostTextHasMessage(t *testing.T) {
-	// The host text is "kind: message"; an error that once rendered as "kind: kind" now carries real detail.
-	expectError(t, `1 / 0`, nil, "Runtime Error: division_by_zero: division by zero")
-	expectError(t, `format("{0:,x}", [255])`, nil,
-		"Runtime Error: unsupported_format_spec: ',' grouping is only supported with decimal verb 'd'")
-	expectError(t, `f := func() { return f() + 1 }; f()`, nil, "Runtime Error: stack_overflow: call frames")
-}
+func TestRuntimeError(t *testing.T) {
+	t.Parallel()
+	t.Run("HostTextHasMessage", func(t *testing.T) {
+		t.Parallel()
+		// The host text is "kind: message"; an error that once rendered as "kind: kind" now carries real detail.
+		expectError(t, `1 / 0`, nil, "Runtime Error: division_by_zero: division by zero")
+		expectError(t, `format("{0:,x}", [255])`, nil,
+			"Runtime Error: unsupported_format_spec: ',' grouping is only supported with decimal verb 'd'")
+		expectError(t, `f := func() { return f() + 1 }; f()`, nil, "Runtime Error: stack_overflow: call frames")
+	})
 
-func TestRuntimeError_TypedForHost(t *testing.T) {
-	// The host branches on the struct, never on the text.
-	run := func(t *testing.T, src string) *kavun.RuntimeError {
-		t.Helper()
-		c := compile(t, src, nil)
+	t.Run("TypedForHost", func(t *testing.T) {
+		t.Parallel()
+		// The host branches on the struct, never on the text.
+		run := func(t *testing.T, src string) *kavun.RuntimeError {
+			t.Helper()
+			c := compile(t, src, nil)
+			err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			require.Error(t, err)
+			var re *kavun.RuntimeError
+			require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
+			return re
+		}
+
+		t.Run("RuntimeFailure", func(t *testing.T) {
+			re := run(t, `x := 1 / 0`)
+			require.Equal(t, errs.KindDivisionByZero, re.Kind)
+			require.False(t, re.Fatal)
+			require.Equal(t, "division by zero", re.Message)
+			require.Equal(t, core.NewStringValue("division by zero"), re.Payload)
+			require.Equal(t, 1, len(re.Trace))
+			require.Equal(t, 1, re.Trace[0].Pos.Line)
+			require.Equal(t, "(main)", re.Trace[0].Function)
+			require.False(t, re.Trace[0].Deferred)
+		})
+
+		t.Run("StructuredPayloadSurvives", func(t *testing.T) {
+			re := run(t, `raise({code: 42})`)
+			require.Equal(t, core.KindUser, re.Kind)
+			require.False(t, re.Fatal)
+			v, found, err := re.Payload.AccessIndex(core.NewStringValue("code"))
+			require.NoError(t, err)
+			require.True(t, found)
+			require.Equal(t, core.IntValue(42), v)
+		})
+
+		t.Run("FatalFlag", func(t *testing.T) {
+			require.True(t, run(t, `raise("x", true)`).Fatal)
+		})
+
+		t.Run("TraceIsInnermostFirst", func(t *testing.T) {
+			re := run(t, "f := func() { return 1 / 0 }\nf()\n")
+			require.Equal(t, 2, len(re.Trace))
+			require.Equal(t, 1, re.Trace[0].Pos.Line)
+			require.Equal(t, "f", re.Trace[0].Function)
+			require.Equal(t, 2, re.Trace[1].Pos.Line)
+			require.Equal(t, "(main)", re.Trace[1].Function)
+		})
+
+		t.Run("UnwrapChainStillWorks", func(t *testing.T) {
+			c := compile(t, `x := 1 / 0`, nil)
+			err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			require.True(t, errors.Is(err, errs.ErrDivisionByZero))
+			require.NotNil(t, errs.AsError(err))
+			require.False(t, errs.IsCritical(err))
+			require.True(t, strings.HasPrefix(err.Error(), "Runtime Error: division_by_zero: division by zero\n\tat "))
+		})
+	})
+
+	// A callback runs in frames VM.Call drops before the error reaches the host; the trace still lists them, innermost
+	// first, exactly as a direct call would.
+	t.Run("TraceThroughCallbacks", func(t *testing.T) {
+		t.Parallel()
+		const defs = "inner := func(x) {\n\treturn x / 0\n}\nf := func(x) {\n\treturn inner(x)\n}\n"
+
+		// direct call, for reference, then the same raise two levels deep inside a callback
+		expectError(t, defs+"f(1)", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:7:2 in test")
+		expectError(t, defs+"[1].map(f)", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:7:5 in test")
+
+		// nested callbacks: every level keeps its frames
+		expectError(t, defs+"g := func(x) {\n\treturn [x].map(f)\n}\n[1].map(g)", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:8:13 in g\n\tat test:10:5 in test")
+
+		// defers on the way out that do not recover keep it the same error, and so keep its callback frames
+		expectError(t, defs+"g := func(x) {\n\tdefer func() { y := 1 }()\n\treturn [x].map(f)\n}\n[1].map(g)", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:9:13 in g\n\tat test:11:5 in test")
+		expectError(t, "defer func() { y := 1 }()\n"+defs+"[1].map(f)", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:3:11 in inner\n\tat test:6:14 in f\n\tat test:8:5 in test")
+
+		// a fatal error bypasses the unwinder and keeps them too
+		expectError(t, "f := func(x) {\n\traise(\"boom\", true)\n}\n[1].map(f)", nil,
+			"Runtime Error: boom\n\tat test:2:7 in f\n\tat test:4:5 in test")
+
+		// a recovered error is a value: raised again, it starts where it is raised
+		expectError(t, defs+"e := func() any r {\n\tdefer func() { r = recover() }()\n\t[1].map(f)\n}()\nraise(e)", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:11:6 in test")
+		// an error a defer raises in place of the callback's has the deferred call's trace, not the callback's frames
+		expectError(t, defs+"h := func() {\n\tdefer func() { recover(); raise(\"other\") }()\n\t[1].map(f)\n}\nh()", nil,
+			"Runtime Error: other\n\tat test:8:33 in anonymous@test:8:8\n\tat test:8:2 in h (deferred)\n\tat test:11:2 in test")
+	})
+
+	// A deferred call runs in frames dropped before the error reaches the host; the trace still lists them, and the
+	// owner's line is the defer statement, marked (deferred) — for every error and every callable kind.
+	t.Run("TraceThroughDefers", func(t *testing.T) {
+		t.Parallel()
+		const inner = "inner := func() {\n\treturn 1 / 0\n}\n"
+
+		// frames two calls deep inside a deferred closure
+		expectError(t, inner+"h := func() {\n\tdefer func() { inner() }()\n}\nh()", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:22 in anonymous@test:5:8\n\tat test:5:2 in h (deferred)\n\tat test:7:2 in test")
+
+		// raised before the deferred call has a frame: a script function's wrong count, a native's, a member's
+		expectError(t, "f := func(a, b) { return a }\nh := func() { defer f(1) }\nh()", nil,
+			"Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
+		expectError(t, "defer len()\nx := 1", nil,
+			"Runtime Error: wrong_num_arguments: (len) expected (string | runes | bytes | array | dict | record | range x), got ()\n\tat test:1:1 in test (deferred)")
+		expectError(t, "h := func() {\n\tdefer \"a\".pad_start()\n}\nh()", nil,
+			"Runtime Error: wrong_num_arguments: (pad_start) expected (int n, string fill = ' '), got ()\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
+
+		// a callback raised inside a deferred closure, and inside a deferred member call
+		expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer func() { [1].map(cb) }()\n}\nh()", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:29 in cb\n\tat test:6:21 in anonymous@test:6:8\n\tat test:6:2 in h (deferred)\n\tat test:8:2 in test")
+		expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer [1].map(cb)\n}\nh()", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:29 in cb\n\tat test:6:2 in h (deferred)\n\tat test:8:2 in test")
+
+		// nested defers: every deferred level is its owner's defer statement
+		expectError(t, "f := func() {\n\tdefer func() {\n\t\tdefer func() { x := 1 / 0 }()\n\t}()\n}\nf()", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:3:25 in anonymous@test:3:9\n\tat test:3:3 in anonymous@test:2:8 (deferred)\n\tat test:2:2 in f (deferred)\n\tat test:6:2 in test")
+
+		// a defer at the script's top level, on a normal exit and in place of the body's error
+		expectError(t, inner+"defer func() { inner() }()\nx := 1", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:21 in anonymous@test:4:7\n\tat test:4:1 in test (deferred)")
+		expectError(t, inner+"defer func() { raise(\"newer\") }()\ninner()", nil,
+			"Runtime Error: newer\n\tat test:4:21 in anonymous@test:4:7\n\tat test:4:1 in test (deferred)")
+
+		// a deferred closure raising after the function's own error, two calls deep: the newest error's trace, without
+		// the frames the first one was unwinding
+		expectError(t, inner+"g := func() { return inner() }\nf := func() {\n\tdefer func() { raise(\"newer\") }()\n\tg()\n}\nf()", nil,
+			"Runtime Error: newer\n\tat test:6:22 in anonymous@test:6:8\n\tat test:6:2 in f (deferred)\n\tat test:9:2 in test")
+
+		// a defer that does not raise leaves the function's own error and its trace alone
+		expectError(t, inner+"f := func() {\n\tdefer func() { x := 1 }()\n\tinner()\n}\nf()", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:6:7 in f\n\tat test:8:2 in test")
+
+		// an error inside a deferred call, recovered by an outer recover(): a value; nothing of it stays behind
+		expectError(t, inner+"f := func() any r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\ne := f()\nfail := func() { return 1 / 0 }\nfail()", nil,
+			"Runtime Error: division_by_zero: division by zero\n\tat test:9:27 in fail\n\tat test:10:5 in test")
+		expectRun(t, inner+"f := func() any r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\nout = f().kind()", nil, "division_by_zero")
+	})
+
+	// RuntimeError.Trace carries the function and the deferred mark beside each position.
+	t.Run("TraceFrames", func(t *testing.T) {
+		t.Parallel()
+		c := compile(t, "f := func(a, b) { return a }\nh := func() {\n\tdefer f(1)\n}\nh()\n", nil)
 		err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
-		require.Error(t, err)
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
-		return re
-	}
-
-	t.Run("RuntimeFailure", func(t *testing.T) {
-		re := run(t, `x := 1 / 0`)
-		require.Equal(t, errs.KindDivisionByZero, re.Kind)
-		require.False(t, re.Fatal)
-		require.Equal(t, "division by zero", re.Message)
-		require.Equal(t, core.NewStringValue("division by zero"), re.Payload)
-		require.Equal(t, 1, len(re.Trace))
-		require.Equal(t, 1, re.Trace[0].Pos.Line)
-		require.Equal(t, "(main)", re.Trace[0].Function)
-		require.False(t, re.Trace[0].Deferred)
-	})
-
-	t.Run("StructuredPayloadSurvives", func(t *testing.T) {
-		re := run(t, `raise({code: 42})`)
-		require.Equal(t, core.KindUser, re.Kind)
-		require.False(t, re.Fatal)
-		v, found, err := re.Payload.AccessIndex(core.NewStringValue("code"))
-		require.NoError(t, err)
-		require.True(t, found)
-		require.Equal(t, core.IntValue(42), v)
-	})
-
-	t.Run("FatalFlag", func(t *testing.T) {
-		require.True(t, run(t, `raise("x", true)`).Fatal)
-	})
-
-	t.Run("TraceIsInnermostFirst", func(t *testing.T) {
-		re := run(t, "f := func() { return 1 / 0 }\nf()\n")
 		require.Equal(t, 2, len(re.Trace))
-		require.Equal(t, 1, re.Trace[0].Pos.Line)
-		require.Equal(t, "f", re.Trace[0].Function)
-		require.Equal(t, 2, re.Trace[1].Pos.Line)
+		require.Equal(t, 3, re.Trace[0].Pos.Line)
+		require.Equal(t, 2, re.Trace[0].Pos.Column)
+		require.Equal(t, "h", re.Trace[0].Function)
+		require.True(t, re.Trace[0].Deferred)
+		require.Equal(t, 5, re.Trace[1].Pos.Line)
 		require.Equal(t, "(main)", re.Trace[1].Function)
+		require.False(t, re.Trace[1].Deferred)
+		require.Equal(t, "at (main):3:2 in h (deferred)", re.Trace[0].String())
 	})
-
-	t.Run("UnwrapChainStillWorks", func(t *testing.T) {
-		c := compile(t, `x := 1 / 0`, nil)
-		err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
-		require.True(t, errors.Is(err, errs.ErrDivisionByZero))
-		require.NotNil(t, errs.AsError(err))
-		require.False(t, errs.IsCritical(err))
-		require.True(t, strings.HasPrefix(err.Error(), "Runtime Error: division_by_zero: division by zero\n\tat "))
-	})
-}
-
-// A callback runs in frames VM.Call drops before the error reaches the host; the trace still lists them, innermost
-// first, exactly as a direct call would.
-func TestRuntimeError_TraceThroughCallbacks(t *testing.T) {
-	const defs = "inner := func(x) {\n\treturn x / 0\n}\nf := func(x) {\n\treturn inner(x)\n}\n"
-
-	// direct call, for reference, then the same raise two levels deep inside a callback
-	expectError(t, defs+"f(1)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:7:2 in test")
-	expectError(t, defs+"[1].map(f)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:7:5 in test")
-
-	// nested callbacks: every level keeps its frames
-	expectError(t, defs+"g := func(x) {\n\treturn [x].map(f)\n}\n[1].map(g)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:8:13 in g\n\tat test:10:5 in test")
-
-	// defers on the way out that do not recover keep it the same error, and so keep its callback frames
-	expectError(t, defs+"g := func(x) {\n\tdefer func() { y := 1 }()\n\treturn [x].map(f)\n}\n[1].map(g)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:14 in f\n\tat test:9:13 in g\n\tat test:11:5 in test")
-	expectError(t, "defer func() { y := 1 }()\n"+defs+"[1].map(f)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:3:11 in inner\n\tat test:6:14 in f\n\tat test:8:5 in test")
-
-	// a fatal error bypasses the unwinder and keeps them too
-	expectError(t, "f := func(x) {\n\traise(\"boom\", true)\n}\n[1].map(f)", nil,
-		"Runtime Error: boom\n\tat test:2:7 in f\n\tat test:4:5 in test")
-
-	// a recovered error is a value: raised again, it starts where it is raised
-	expectError(t, defs+"e := func() any r {\n\tdefer func() { r = recover() }()\n\t[1].map(f)\n}()\nraise(e)", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:11:6 in test")
-	// an error a defer raises in place of the callback's has the deferred call's trace, not the callback's frames
-	expectError(t, defs+"h := func() {\n\tdefer func() { recover(); raise(\"other\") }()\n\t[1].map(f)\n}\nh()", nil,
-		"Runtime Error: other\n\tat test:8:33 in anonymous@test:8:8\n\tat test:8:2 in h (deferred)\n\tat test:11:2 in test")
-}
-
-// A deferred call runs in frames dropped before the error reaches the host; the trace still lists them, and the
-// owner's line is the defer statement, marked (deferred) — for every error and every callable kind.
-func TestRuntimeError_TraceThroughDefers(t *testing.T) {
-	const inner = "inner := func() {\n\treturn 1 / 0\n}\n"
-
-	// frames two calls deep inside a deferred closure
-	expectError(t, inner+"h := func() {\n\tdefer func() { inner() }()\n}\nh()", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:5:22 in anonymous@test:5:8\n\tat test:5:2 in h (deferred)\n\tat test:7:2 in test")
-
-	// raised before the deferred call has a frame: a script function's wrong count, a native's, a member's
-	expectError(t, "f := func(a, b) { return a }\nh := func() { defer f(1) }\nh()", nil,
-		"Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
-	expectError(t, "defer len()\nx := 1", nil,
-		"Runtime Error: wrong_num_arguments: (len) expected (string | runes | bytes | array | dict | record | range x), got ()\n\tat test:1:1 in test (deferred)")
-	expectError(t, "h := func() {\n\tdefer \"a\".pad_start()\n}\nh()", nil,
-		"Runtime Error: wrong_num_arguments: (pad_start) expected (int n, string fill = ' '), got ()\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
-
-	// a callback raised inside a deferred closure, and inside a deferred member call
-	expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer func() { [1].map(cb) }()\n}\nh()", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:29 in cb\n\tat test:6:21 in anonymous@test:6:8\n\tat test:6:2 in h (deferred)\n\tat test:8:2 in test")
-	expectError(t, inner+"cb := func(x) { return inner() }\nh := func() {\n\tdefer [1].map(cb)\n}\nh()", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:29 in cb\n\tat test:6:2 in h (deferred)\n\tat test:8:2 in test")
-
-	// nested defers: every deferred level is its owner's defer statement
-	expectError(t, "f := func() {\n\tdefer func() {\n\t\tdefer func() { x := 1 / 0 }()\n\t}()\n}\nf()", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:3:25 in anonymous@test:3:9\n\tat test:3:3 in anonymous@test:2:8 (deferred)\n\tat test:2:2 in f (deferred)\n\tat test:6:2 in test")
-
-	// a defer at the script's top level, on a normal exit and in place of the body's error
-	expectError(t, inner+"defer func() { inner() }()\nx := 1", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:4:21 in anonymous@test:4:7\n\tat test:4:1 in test (deferred)")
-	expectError(t, inner+"defer func() { raise(\"newer\") }()\ninner()", nil,
-		"Runtime Error: newer\n\tat test:4:21 in anonymous@test:4:7\n\tat test:4:1 in test (deferred)")
-
-	// a deferred closure raising after the function's own error, two calls deep: the newest error's trace, without
-	// the frames the first one was unwinding
-	expectError(t, inner+"g := func() { return inner() }\nf := func() {\n\tdefer func() { raise(\"newer\") }()\n\tg()\n}\nf()", nil,
-		"Runtime Error: newer\n\tat test:6:22 in anonymous@test:6:8\n\tat test:6:2 in f (deferred)\n\tat test:9:2 in test")
-
-	// a defer that does not raise leaves the function's own error and its trace alone
-	expectError(t, inner+"f := func() {\n\tdefer func() { x := 1 }()\n\tinner()\n}\nf()", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:2:11 in inner\n\tat test:6:7 in f\n\tat test:8:2 in test")
-
-	// an error inside a deferred call, recovered by an outer recover(): a value; nothing of it stays behind
-	expectError(t, inner+"f := func() any r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\ne := f()\nfail := func() { return 1 / 0 }\nfail()", nil,
-		"Runtime Error: division_by_zero: division by zero\n\tat test:9:27 in fail\n\tat test:10:5 in test")
-	expectRun(t, inner+"f := func() any r {\n\tdefer func() { r = recover() }()\n\tdefer func() { inner() }()\n}\nout = f().kind()", nil, "division_by_zero")
-}
-
-// RuntimeError.Trace carries the function and the deferred mark beside each position.
-func TestRuntimeError_TraceFrames(t *testing.T) {
-	c := compile(t, "f := func(a, b) { return a }\nh := func() {\n\tdefer f(1)\n}\nh()\n", nil)
-	err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
-	var re *kavun.RuntimeError
-	require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
-	require.Equal(t, 2, len(re.Trace))
-	require.Equal(t, 3, re.Trace[0].Pos.Line)
-	require.Equal(t, 2, re.Trace[0].Pos.Column)
-	require.Equal(t, "h", re.Trace[0].Function)
-	require.True(t, re.Trace[0].Deferred)
-	require.Equal(t, 5, re.Trace[1].Pos.Line)
-	require.Equal(t, "(main)", re.Trace[1].Function)
-	require.False(t, re.Trace[1].Deferred)
-	require.Equal(t, "at (main):3:2 in h (deferred)", re.Trace[0].String())
 }
 
 // Every hook family has exactly one translation point, so a raw Go error can never reach the unwinder (where a
@@ -17684,6 +19049,7 @@ func TestRuntimeError_TraceFrames(t *testing.T) {
 // An empty sequence has no first/last/min/max/sum/avg to give, on any sequence type. It raises, and the member
 // form's trailing default is the one opt-out — the same shape the conversions use.
 func TestEmptySequenceAggregatesRaise(t *testing.T) {
+	t.Parallel()
 	receivers := map[string]string{
 		"array":  `[]`,
 		"string": `""`,
@@ -17728,6 +19094,7 @@ func TestEmptySequenceAggregatesRaise(t *testing.T) {
 // type that has them, unless the trailing default is given — answered as-is, undefined included. A found position
 // is unaffected, and the membership test asks the question without a miss.
 func TestLocatorMissRaises(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ recv, needle, test string }{
 		{`[1, 2]`, `9`, `x => x > 5`},
 		{`"ab"`, `"z"`, `c => c == 'z'`},
@@ -17769,6 +19136,7 @@ out = [try(func() { return [1].index(2) }), try(func() { return "a".index_last_i
 
 // No decimal operation produces a NaN: every path that would raises instead, matching float.
 func TestDecimalNaNRaises(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ src, kind string }{
 		{`1d / 0d`, "division_by_zero"},
 		{`0d / 0d`, "division_by_zero"},
@@ -17801,6 +19169,7 @@ out = try(func(){ return `+tc.src+` })
 }
 
 func TestErrorKindSeverityAndCategory(t *testing.T) {
+	t.Parallel()
 	recoverable := []*errs.Error{
 		errs.NewDivisionByZeroError(),
 		errs.NewInvalidArgumentTypeError("f", "x", "int", "string"),
@@ -17880,6 +19249,7 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 
 // The regexp expansion ceiling is argument-driven, so it is recoverable like every other declared limit.
 func TestDeclaredLimitsAreRecoverable(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
 out = [
@@ -17891,6 +19261,7 @@ out = [
 }
 
 func TestHookErrorsAreKinded(t *testing.T) {
+	t.Parallel()
 	probe := `
 try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = ["RAISED", e.kind()] } }(); result = ["OK", f()] }
 `
@@ -17923,6 +19294,7 @@ func TestHostSetupMistakesAreFatalHostErrors(t *testing.T) {
 }
 
 func TestRequire(t *testing.T) {
+	t.Parallel()
 	// The happy path: a satisfied requirement answers undefined and the script carries on.
 	expectRun(t, `require(1 > 0, "positive"); out = "ran"`, nil, "ran")
 	expectRun(t, `out = require(true, "x")`, nil, core.Undefined)
@@ -17953,6 +19325,7 @@ out = [try(func(){ require([], "empty") }), try(func(){ require([1], "nonempty")
 }
 
 func TestRequire_PayloadReachesHostTyped(t *testing.T) {
+	t.Parallel()
 	c := compile(t, `require(false, {field: "amount", reason: "must be positive"})`, nil)
 	err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
 	require.Error(t, err)
@@ -17970,6 +19343,7 @@ func TestRequire_PayloadReachesHostTyped(t *testing.T) {
 }
 
 func TestErrorCategory_HostSide(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		src      string
 		category errs.Category
@@ -17994,366 +19368,10 @@ func TestErrorCategory_HostSide(t *testing.T) {
 	}
 }
 
-func TestRecover_RaiseUserError(t *testing.T) {
-	expectRun(t, `
-		f := func() any res {
-			defer func() {
-				e := recover()
-				if e != undefined {
-					res = e.value()
-				}
-			}()
-			raise(error({code: "boom"}))
-		}
-		v := f()
-		out = v.code
-	`, nil, "boom")
-}
-
-func TestRecover_RaisedUserError_IsNotRuntime(t *testing.T) {
-	expectRun(t, `
-		f := func() any res {
-			defer func() {
-				e := recover()
-				if e != undefined {
-					res = e.is_runtime()
-				}
-			}()
-			raise(error("nope"))
-		}
-		out = f()
-	`, nil, false)
-}
-
-func TestRecover_OnlyDirectlyInDeferred(t *testing.T) {
-	// recover() must be called directly from the deferred function; indirection through another call returns undefined,
-	// so the raised error is not cleared and propagates out.
-	expectError(t, `
-		inner := func() { return recover() }
-		f := func() {
-			defer func() {
-				inner()
-			}()
-			raise(error("escapes_through_inner"))
-		}
-		f()
-	`, nil, "escapes_through_inner")
-}
-
-func TestRecover_ErrorEscapesIfNotRecovered(t *testing.T) {
-	expectError(t, `
-		f := func() {
-			defer func() {
-				// don't call recover()
-			}()
-			raise(error("escapes"))
-		}
-		f()
-	`, nil, "escapes")
-}
-
-func TestDefer_RunsBeforeUnrecoveredErrorEscapes(t *testing.T) {
-	expectError(t, `
-		log := []
-		f := func() {
-			defer func() { log = log.push("did defer") }()
-			raise(error("oops"))
-		}
-		f()
-	`, nil, "oops")
-}
-
-func TestRecover_NamedResultUpdatedByDefer(t *testing.T) {
-	expectRun(t, `
-		f := func() any res {
-			defer func() {
-				if recover() != undefined {
-					res = "rescued"
-				}
-			}()
-			res = "ok"
-			raise(error("bang"))
-		}
-		out = f()
-	`, nil, "rescued")
-}
-
-func TestDefer_AccessAndModifyNamedResult(t *testing.T) {
-	expectRun(t, `
-		f := func(x) any res {
-			defer func() {
-				res = res + 100
-			}()
-			res = x
-		}
-		out = f(5)
-	`, nil, 105)
-}
-
-func TestDefer_LaterDeferStillRunsAfterRecover(t *testing.T) {
-	expectRun(t, `
-		log := []
-		f := func() any res {
-			defer func() { log = log.push("outer") }()
-			defer func() {
-				if recover() != undefined {
-					log = log.push("recovered")
-				}
-			}()
-			raise(error("boom"))
-		}
-		f()
-		out = log
-	`, nil, ARR{"recovered", "outer"})
-}
-
-func TestDefer_RaisedInsideDefer_CanBeRecoveredByEarlierDefer(t *testing.T) {
-	// defers run LIFO; an earlier-registered defer (= later to run) can recover an error raised by a later-registered
-	// defer (= run earlier).
-	expectRun(t, `
-		f := func() any res {
-			defer func() {
-				if recover() != undefined {
-					res = "outer_caught"
-				}
-			}()
-			defer func() {
-				raise(error("from_inner_defer"))
-			}()
-			res = "ok"
-		}
-		out = f()
-	`, nil, "outer_caught")
-}
-
-// is_runtime() returns false for user errors and true for runtime ones.
-func TestRecover_IsRuntime_ForRuntimeError(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined {
-      res = e.is_runtime()
-    }
-  }()
-  x := 1 / 0
-}
-out = f()
-`, nil, true)
-}
-
-func TestRecover_IsRuntime_ForUserError(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined {
-      res = e.is_runtime()
-    }
-  }()
-  raise(error("oops"))
-}
-out = f()
-`, nil, false)
-}
-
-// kind() reports specific runtime error kinds; new "not_iterable" tag should surface when iterating a non-iterable value.
-func TestRecover_NotIterable_Kind(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined {
-      res = e.kind()
-    }
-  }()
-  for i in true {  // bool is not_iterable
-    _ = i
-  }
-}
-out = f()
-`, nil, "not_iterable")
-}
-
-// not_callable kind is exposed via recover().
-func TestRecover_NotCallable_Kind(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined {
-      res = e.kind()
-    }
-  }()
-  x := 42
-  x()
-}
-out = f()
-`, nil, "not_callable")
-}
-
-// wrong_num_arguments is exposed via recover().
-func TestRecover_WrongNumArguments_Kind(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined {
-      res = e.kind()
-    }
-  }()
-  g := func(a, b) { return a + b }
-  g(1)
-}
-out = f()
-`, nil, "wrong_num_arguments")
-}
-
-// User-raised errors carry an empty kind (kind() returns "").
-func TestRecover_UserError_KindIsUser(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined {
-      res = e.kind()
-    }
-  }()
-  raise(error("boom"))
-}
-out = f()
-`, nil, "user")
-}
-
-// Critical (Fatal) Go errors raised by host-supplied builtins must bypass deferred recover() and escape directly to the host.
-func TestRecover_FatalErrorBypassesRecover(t *testing.T) {
-	fatalBuiltin := core.NewBuiltinClosureValue(
-		"do_fatal",
-		core.SignatureOf(0, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			return core.Undefined, errs.NewFatalError("custom_fatal", "host requested abort")
-		})
-
-	expectError(t, `
-f := func() {
-  defer func() { _ = recover() }()  // tries to swallow but cannot
-  do_fatal()
-}
-f()
-`,
-		Opts().Symbol("do_fatal", fatalBuiltin).Skip2ndPass(),
-		"custom_fatal: host requested abort",
-	)
-}
-
-// Recoverable Go errors raised by host-supplied builtins are caught by deferred recover().
-func TestRecover_RecoverableErrorIsCaught(t *testing.T) {
-	recBuiltin := core.NewBuiltinClosureValue(
-		"do_logical",
-		core.SignatureOf(0, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			return core.Undefined, errs.NewRecoverableError("custom_kind", "user level mistake")
-		})
-
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined { res = e.kind() }
-  }()
-  do_logical()
-}
-out = f()
-`,
-		Opts().Symbol("do_logical", recBuiltin).Skip2ndPass(),
-		"custom_kind",
-	)
-}
-
-// Script-level fatal errors raised via `error(payload, true)` must bypass deferred recover() and escape directly to the host.
-func TestRecover_ScriptFatalErrorBypassesRecover(t *testing.T) {
-	expectError(t, `
-f := func() {
-  defer func() { _ = recover() }()  // tries to swallow but cannot
-  raise(error("boom", true))
-}
-f()
-`,
-		Opts().Skip2ndPass(),
-		"boom",
-	)
-}
-
-// raise(err, true) promotes an otherwise-recoverable error to fatal so recover() cannot catch it.
-func TestRecover_RaiseFatalFlagPromotesToFatal(t *testing.T) {
-	expectError(t, `
-f := func() {
-  defer func() { _ = recover() }()
-  raise(error("boom"), true)
-}
-f()
-`,
-		Opts().Skip2ndPass(),
-		"boom",
-	)
-}
-
-// raise(non_error, true) wraps the payload in a fatal error.
-func TestRecover_RaiseFatalFlagOnRawPayload(t *testing.T) {
-	expectError(t, `
-f := func() {
-  defer func() { _ = recover() }()
-  raise("plain", true)
-}
-f()
-`,
-		Opts().Skip2ndPass(),
-		"plain",
-	)
-}
-
-// raise(err, false) demotes a fatal error back to recoverable so recover() catches it at all — which is the only
-// way the demotion is observable, since a caught error is recoverable by construction.
-func TestRecover_RaiseFalseFlagDemotesToRecoverable(t *testing.T) {
-	expectRun(t, `
-e := error("boom", true)
-f := func() any res {
-  defer func() {
-    r := recover()
-    if r != undefined { res = r.value() }
-  }()
-  raise(e, false)
-}
-out = f()
-`, nil, "boom")
-}
-
-// ...and the original error value is left untouched: raising it again, without the flag, still bypasses recover().
-func TestRecover_RaiseFalseFlagLeavesOriginalFatal(t *testing.T) {
-	expectError(t, `
-e := error("boom", true)
-f := func() { defer func(){ _ = recover() }(); raise(e) }
-f()
-`, Opts().Skip2ndPass(), "boom")
-}
-
-// Script-level error with explicit fatal=false is still recoverable (matches default).
-func TestRecover_ScriptExplicitNonFatalIsRecovered(t *testing.T) {
-	expectRun(t, `
-f := func() any res {
-  defer func() {
-    e := recover()
-    if e != undefined { res = e.kind() }
-  }()
-  raise(error("boom", false))
-}
-out = f()
-`, nil, "user")
-}
-
 // `return EXPR` in a function with a named result is sugar for `name = EXPR; return`. Defers can observe and mutate
 // the returned value through the named result. Matches Go semantics.
 func TestReturnExpr_NamedResult_DeferMutates(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		f := func() any r {
 			defer func() { r = r + 1 }()
@@ -18364,6 +19382,7 @@ func TestReturnExpr_NamedResult_DeferMutates(t *testing.T) {
 }
 
 func TestReturnExpr_NamedResult_DeferOverrides(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		f := func() any r {
 			defer func() { r = "deferred" }()
@@ -18373,19 +19392,8 @@ func TestReturnExpr_NamedResult_DeferOverrides(t *testing.T) {
 	`, nil, "deferred")
 }
 
-func TestReturnExpr_NamedResult_NoDefer_UnaffectedByNamedSlot(t *testing.T) {
-	// Without defers, `return EXPR` should still produce EXPR — writing to the named-result slot is a no-op for
-	// the visible return value when there are no defers to observe it.
-	expectRun(t, `
-		f := func() any r {
-			r = "init"
-			return "explicit"
-		}
-		out = f()
-	`, nil, "explicit")
-}
-
 func TestReturnExpr_NoNamedResult_DeferIrrelevant(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		f := func() {
 			defer func() {}()
@@ -18399,6 +19407,7 @@ func TestReturnExpr_NoNamedResult_DeferIrrelevant(t *testing.T) {
 // NOT catch a raised error (the method dispatch path doesn't push a Kavun-level deferred-for frame). This codifies
 // the current limitation; if/when method-call defers gain recover support, this test should be updated.
 func TestDeferMethodCall_DoesNotEnableRecover(t *testing.T) {
+	t.Parallel()
 	expectError(t, `
 		// `+"`recover_helper`"+` is reachable as a method of nothing — we just verify recover() inside a deferred
 		// method call (acting on a value) cannot swallow a raised error.
@@ -18411,209 +19420,13 @@ func TestDeferMethodCall_DoesNotEnableRecover(t *testing.T) {
 	`, nil, "escapes_through_method_defer")
 }
 
-// recover() invoked from inside a host builtin running as a defer returns Undefined (the builtin is not a Kavun
-// deferred-for frame). Therefore the raised error escapes.
-func TestRecover_FromHostBuiltinAsDefer_IsIneffective(t *testing.T) {
-	probe := core.NewBuiltinClosureValue(
-		"probe_recover",
-		core.SignatureOf(0, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			// Try to recover from inside a deferred builtin — must return Undefined.
-			return v.Recover(), nil
-		})
-
-	expectError(t, `
-f := func() {
-  defer probe_recover()
-  raise(error("escapes_past_builtin_defer"))
-}
-f()
-`,
-		Opts().Symbol("probe_recover", probe).Skip2ndPass(),
-		"escapes_past_builtin_defer",
-	)
-}
-
-// A host builtin that returns a raw (non-*errs.Error) Go error is classified Fatal and bypasses recover(). This
-// matches the documented severity policy: any non-*errs.Error defaults to Fatal.
-func TestRecover_RawGoErrorFromBuiltin_IsFatal(t *testing.T) {
-	rawBuiltin := core.NewBuiltinClosureValue(
-		"do_raw",
-		core.SignatureOf(0, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			return core.Undefined, fmt.Errorf("plain go error")
-		})
-
-	expectError(t, `
-f := func() {
-  defer func() { _ = recover() }()  // cannot catch — error is Fatal
-  do_raw()
-}
-f()
-`,
-		Opts().Symbol("do_raw", rawBuiltin).Skip2ndPass(),
-		"plain go error",
-	)
-}
-
-// Stress: many defers (1000) all run in LIFO order; the first-registered defer (running last) sees the accumulated
-// counter. Exercises allocated args slice and per-defer state cleanup at scale.
-func TestDefer_ManyDefers_AllRun(t *testing.T) {
-	expectRun(t, `
-		f := func() any res {
-			counter := 0
-			defer func() { res = counter }()  // registered FIRST → runs LAST → sees final counter
-			for i := 0; i < 1000; i = i + 1 {
-				defer func() { counter = counter + 1 }()
-			}
-		}
-		out = f()
-	`, nil, 1000)
-}
-
 // Common real-world idiom: a defer recovers, decides based on the error kind whether to swallow it, and re-raises
 // otherwise. The protection is targeted (e.g. division_by_zero) and unrelated errors must propagate unchanged.
-
-// Selective recover: the error kind matches the protected one and is swallowed.
-func TestRecover_SelectiveReraise_MatchingKindSwallowed(t *testing.T) {
-	expectRun(t, `
-		safe_div := func(a, b) any res {
-			defer func() {
-				e := recover()
-				if e != undefined {
-					if e.kind() == "division_by_zero" {
-						res = -1
-					} else {
-						raise(e)
-					}
-				}
-			}()
-			res = a / b
-		}
-		out = [safe_div(10, 2), safe_div(10, 0)]
-	`, nil, ARR{5, -1})
-}
-
-// Selective recover: the recovered error is of a different kind, so it is re-raised and escapes the function. The
-// caller observes the original error (kind preserved, message preserved).
-func TestRecover_SelectiveReraise_NonMatchingReraised(t *testing.T) {
-	expectError(t, `
-		safe_div := func(a, b) any res {
-			defer func() {
-				e := recover()
-				if e != undefined {
-					if e.kind() == "division_by_zero" {
-						res = -1
-					} else {
-						raise(e)  // not the kind we protect against — propagate
-					}
-				}
-			}()
-			arr := [1, 2, 3]
-			_ = arr[a + b]  // index_out_of_bounds, NOT division_by_zero
-		}
-		safe_div(99, 0)
-	`, nil, "index_out_of_bounds")
-}
-
-// The re-raised error preserves its original kind so an outer defer can still classify it correctly.
-func TestRecover_SelectiveReraise_KindPreservedForOuterRecover(t *testing.T) {
-	expectRun(t, `
-		outer_kind := ""
-		safe_div := func(a, b) any res {
-			defer func() {
-				e := recover()
-				if e != undefined {
-					if e.kind() == "division_by_zero" {
-						res = -1
-					} else {
-						raise(e)
-					}
-				}
-			}()
-			arr := [1, 2, 3]
-			_ = arr[10]  // index_out_of_bounds
-		}
-		g := func() {
-			defer func() {
-				e := recover()
-				if e != undefined { outer_kind = e.kind() }
-			}()
-			safe_div(1, 1)
-		}
-		g()
-		out = outer_kind
-	`, nil, "index_out_of_bounds")
-}
-
-// User-raised errors aren't filtered by kind here ("user"): they too can be selectively re-raised based on payload.
-func TestRecover_SelectiveReraise_UserErrorByPayload(t *testing.T) {
-	// Code "expected" is swallowed; code "fatal" is re-raised with its original payload intact.
-	expectError(t, `
-		guarded := func(payload) any res {
-			defer func() {
-				e := recover()
-				if e != undefined {
-					v := e.value()
-					if v.code == "expected" {
-						res = "handled"
-					} else {
-						raise(e)
-					}
-				}
-			}()
-			raise(error(payload))
-		}
-		_ = guarded({code: "expected"})           // swallowed
-		_ = guarded({code: "unexpected_boom"})    // re-raised
-	`, nil, "unexpected_boom")
-}
-
-// Re-raising the recovered error from inside a defer is itself catchable by an *earlier-registered* defer
-// (which runs later). This mirrors the LIFO interaction already tested for fresh raises.
-func TestRecover_SelectiveReraise_CaughtByEarlierDefer(t *testing.T) {
-	expectRun(t, `
-		f := func() any res {
-			defer func() {
-				// outermost — runs last; catches the re-raised error.
-				e := recover()
-				if e != undefined && e.kind() == "division_by_zero" {
-					res = "outer_caught"
-				}
-			}()
-			defer func() {
-				// inner — runs first; recovers, inspects, re-raises because it only handles "not_iterable".
-				e := recover()
-				if e != undefined {
-					if e.kind() == "not_iterable" {
-						res = "inner_swallowed"
-					} else {
-						raise(e)
-					}
-				}
-			}()
-			x := 1 / 0
-		}
-		out = f()
-	`, nil, "outer_caught")
-}
-
-// recover() called from a nested *non-deferred* helper function returns undefined and the error propagates.
-// This is the contrapositive of TestRecover_OnlyDirectlyInDeferred phrased in terms of the new Recover() guard.
-func TestRecover_NestedHelper_ReturnsUndefined(t *testing.T) {
-	expectError(t, `
-		helper := func() { _ = recover() }
-		f := func() {
-			defer func() { helper() }()
-			raise(error("nested_helper_cannot_recover"))
-		}
-		f()
-	`, nil, "nested_helper_cannot_recover")
-}
 
 // TestBuiltinIsPredicates pins the property predicates — the questions about a value that are no type (a type is
 // the type test, TestTypeTest).
 func TestBuiltinIsPredicates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		expr string
@@ -18649,6 +19462,7 @@ func TestBuiltinIsPredicates(t *testing.T) {
 }
 
 func TestBuiltinIsPredicates_WrongArity(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"is_immutable", "is_callable", "is_iterable", "is_view", "is_true"} {
 		t.Run(name, func(t *testing.T) {
 			expectError(t, name+"()", nil, fmt.Sprintf("wrong_num_arguments: (%s) expected (any x), got ()", name))
@@ -18657,6 +19471,7 @@ func TestBuiltinIsPredicates_WrongArity(t *testing.T) {
 }
 
 func TestBuiltinTypeName(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = type_name(1)`, nil, "int")
 	expectRun(t, `out = type_name(1.0)`, nil, "float")
 	expectRun(t, `out = type_name("x")`, nil, "string")
@@ -18670,84 +19485,36 @@ func TestBuiltinTypeName(t *testing.T) {
 	expectError(t, `type_name()`, nil, "wrong_num_arguments: (type_name) expected (any x), got ()")
 }
 
-func TestSpread_EmptyArray_OnVariadic(t *testing.T) {
-	expectRun(t, `f := func(...a) { return a }; out = f([]...)`, nil, ARR{})
-	expectRun(t, `f := func(a, ...b) { return [a, b] }; out = f(1, []...)`, nil, ARR{1, ARR{}})
-}
-
-func TestSpread_EmptyArray_OnFixedArity(t *testing.T) {
-	expectRun(t, `f := func() { return 42 }; out = f([]...)`, nil, 42)
-	expectError(t, `f := func(a) { return a }; f([]...)`, nil, "wrong_num_arguments")
-}
-
-func TestSpread_NonArray(t *testing.T) {
-	expectError(t, `f := func(a) { return a }; r := {a:1}; f(r...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got record")
-	expectError(t, `f := func(a) { return a }; s := "abc"; f(s...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got string")
-	expectError(t, `f := func(a) { return a }; n := 1; f(n...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got int")
-}
-
-func TestSpread_MethodCall_EmptyArray_WrongArgsRaised(t *testing.T) {
-	// for_each requires exactly 1 fn argument. An empty spread degrades to zero args.
-	expectError(t, `[1,2].for_each([]...)`, nil, "wrong_num_arguments: (for_each)")
-}
-
-func TestSpread_MethodCall_NonArray(t *testing.T) {
-	expectError(t, `[1,2].for_each({a:1}...)`, nil, "invalid_argument_type: (...) argument spread expects type array, got record")
-}
-
-// A spread is never expanded on the operand stack, so a large array neither panics nor overflows the stack: it
-// reaches the callee, which accepts it or raises its own recoverable argument error. (DefaultStackSize == 2048.)
-func TestSpread_LargeArray_OpCall(t *testing.T) {
-	src := `
-		f := func(...args) { return len(args) }
-		big := []
-		for i := 0; i < 5000; i = i + 1 { big = big.push(i) }
-		out = f(big...)
-	`
-	expectRun(t, src, nil, 5000)
-}
-
-func TestSpread_LargeArray_OpMethodCall(t *testing.T) {
-	// `d.keys` takes no argument: the callee refuses the 5000 spread elements, recoverably
-	src := `
-		big := []
-		for i := 0; i < 5000; i = i + 1 { big = big.push(i) }
-		d := dict({})
-		out = len(d.keys(big...))
-	`
-	expectError(t, src, nil, "wrong_num_arguments")
-}
-
-func TestSplice_HugeDeleteCountClamps(t *testing.T) {
-	// Regression: a large positive count must be clamped, not overflow start + count.
-	expectRun(t, `
+func TestSplice(t *testing.T) {
+	t.Parallel()
+	t.Run("HugeDeleteCountClamps", func(t *testing.T) {
+		t.Parallel()
+		// Regression: a large positive count must be clamped, not overflow start + count.
+		expectRun(t, `
 		a := [1, 2, 3, 4, 5]
 		d := a.splice_in_place(2, 9223372036854775807)
 		out = [a, d]
 	`, nil, ARR{ARR{1, 2}, ARR{1, 2}})
-}
+	})
 
-func TestSplice_HugeDeleteCountWithInsertClamps(t *testing.T) {
-	expectRun(t, `
+	t.Run("HugeDeleteCountWithInsertClamps", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		a := [1, 2, 3, 4, 5]
 		d := a.splice_in_place(1, 9223372036854775807, "x", "y")
 		out = [a, d]
 	`, nil, ARR{ARR{1, "x", "y"}, ARR{1, "x", "y"}})
-}
+	})
 
-func TestSplice_NegativeStart(t *testing.T) {
-	// negative indices count from the end, like every positional slot
-	expectRun(t, `out = [1,2,3].splice(-1)`, nil, ARR{1, 2})
-	expectError(t, `[1,2,3].splice(-4)`, nil, "index_out_of_bounds: (splice, start index)")
-}
+	t.Run("StartBeyondLen", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `[1,2,3].splice(4)`, nil, "index_out_of_bounds: (splice, start index)")
+	})
 
-func TestSplice_StartBeyondLen(t *testing.T) {
-	expectError(t, `[1,2,3].splice(4)`, nil, "index_out_of_bounds: (splice, start index)")
-}
-
-func TestSplice_NegativeCount_Recoverable(t *testing.T) {
-	// Bug fix: negative-count error is now Recoverable so deferred recover() can catch it.
-	expectRun(t, `
+	t.Run("NegativeCount_Recoverable", func(t *testing.T) {
+		t.Parallel()
+		// Bug fix: negative-count error is now Recoverable so deferred recover() can catch it.
+		expectRun(t, `
 		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			[1,2,3].splice(0, -1)
@@ -18755,149 +19522,20 @@ func TestSplice_NegativeCount_Recoverable(t *testing.T) {
 		}
 		out = f()
 	`, nil, "rescued")
-}
+	})
 
-func TestSplice_OnConstArray_Errors(t *testing.T) {
-	// splice() is pure and works regardless of receiver mutability; splice_in_place() is
-	// the twin that requires a mutable receiver.
-	expectError(t, `freeze_shallow([1,2,3]).splice_in_place(0)`, nil,
-		"not_mutable: (splice_in_place) type immutable-array is immutable")
-	expectRun(t, `out = freeze_shallow([1,2,3]).splice(0)`, nil, ARR{})
-}
-
-func TestRange_StepZero_Recoverable(t *testing.T) {
-	expectRun(t, `
-		f := func() any r {
-			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
-			range(0, 5, 0)
-			return "not_rescued"
-		}
-		out = f()
-	`, nil, "rescued")
-}
-
-func TestRange_NegativeStep_Recoverable(t *testing.T) {
-	expectRun(t, `
-		f := func() any r {
-			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
-			range(0, 5, -1)
-			return "not_rescued"
-		}
-		out = f()
-	`, nil, "rescued")
-}
-
-func TestRange_WrongArity(t *testing.T) {
-	// range() is valid — the type's zero form (the empty range)
-	expectRun(t, `out = range() == range(0, 0)`, nil, true)
-	// one argument is the conversion: it takes any value and refuses one with no range with conversion — one int is
-	// no count form
-	expectError(t, `range(1)`, nil, "conversion: cannot convert int to range: no conversion exists")
-	expectError(t, `range("x")`, nil, "conversion: cannot convert string to range: no conversion exists")
-	expectError(t, `range(undefined)`, nil, "conversion: cannot convert undefined to range: value is missing")
-	// a range answers itself: a constructor on its own type copies, and an immutable range is its own copy
-	expectRun(t, `r := range(1, 10, 3); out = [range(r) == r, range(r).components() == r.components(), range(5..1)]`, nil,
-		ARR{true, true, core.NewIntRangeValue(5, 1, 1)})
-	expectRun(t, `out = range(range()) == range()`, nil, true)
-	expectError(t, `range([1, 2])`, nil, "conversion: cannot convert array to range: no conversion exists")
-	expectError(t, `range(1,2,3,4)`, nil, "wrong_num_arguments: (range) expected () | (any x) | (int start, int stop, int step = 1), got (int, int, int, int)")
-}
-
-func TestRange_NonIntArgs(t *testing.T) {
-	expectError(t, `range("a", 1, 1)`, nil, "invalid_argument_type: (range) argument start expects type int")
-	expectError(t, `range(0, "b", 1)`, nil, "invalid_argument_type: (range) argument stop expects type int")
-	expectError(t, `range(0, 1, "c")`, nil, "invalid_argument_type: (range) argument step expects type int")
-}
-
-// A range is an int sequence, so its element count must itself be an int: a range holding more elements than
-// int64 can count is refused at construction, and every closed form on a valid range is exact at the int64
-// edges — nothing wraps, loops forever, or panics on allocation.
-func TestRange_Int64Bounds(t *testing.T) {
-	const big = `big := 9223372036854775807; `
-	type tc struct {
-		name, src string
-		want      any    // expected `out`, when err is empty
-		err       string // expected error substring
-	}
-	cases := []tc{
-		// construction: a count past int64 raises, in every spelling
-		{name: "ctor", src: `range(-big, big)`, err: "invalid_value: (range) range(-9223372036854775807, 9223372036854775807) holds more elements than an int can count"},
-		{name: "ctor_syntax", src: `-big..big`, err: "holds more elements than an int can count"},
-		{name: "ctor_components", src: `range({start: -big - 1, stop: 0})`, err: "conversion: cannot convert record to range: range(-9223372036854775808, 0) holds more elements than an int can count"},
-		{name: "len_max", src: `out = range(-big, big, 2).len()`, want: int64(9223372036854775807)},
-		{name: "len_round_up", src: `out = range(0, big, big).len()`, want: int64(1)},
-		{name: "array_descending", src: `out = range(big, -big, big).array()`, want: ARR{int64(9223372036854775807), int64(0)}},
-
-		// index access and closed forms at the edges
-		{name: "index_last", src: `out = range(-big, big, 2)[-1]`, want: int64(9223372036854775805)},
-		{name: "last", src: `out = range(-big, big, 3).last()`, want: int64(9223372036854775805)},
-
-		// iteration stops after the last element instead of wrapping past the stop
-		{name: "iter_big_step", src: `out = []; for x in range(0, big, big - 1) { out.push_in_place(x); if out.len() > 3 { break } }`,
-			want: ARR{int64(0), int64(9223372036854775806)}},
-		{name: "iter_near_max", src: `out = []; for x in range(big - 1, big, 5) { out.push_in_place(x); if out.len() > 3 { break } }`,
-			want: ARR{int64(9223372036854775806)}},
-		{name: "iter_near_min", src: `out = []; for x in range(-big, -big - 1 + 10, 4) { out.push_in_place(x) }`,
-			want: ARR{int64(-9223372036854775807), int64(-9223372036854775803), int64(-9223372036854775799)}},
-
-		// membership: the operator and the member agree, and neither scans the range
-		{name: "in", src: `out = [(big - 2) in range(-big, big, 3), (big - 3) in range(-big, big, 3)]`, want: ARR{true, false}},
-		{name: "contains", src: `r := range(-big, big, 3); out = [r.contains(big - 2), r.contains(big - 3)]`, want: ARR{true, false}},
-
-		// derived ranges keep their stop inside int64
-		{name: "slice", src: `out = range(0, big, big - 1).slice(1).array()`, want: ARR{int64(9223372036854775806)}},
-		{name: "chunk", src: `out = range(0, big, big - 1).chunk(1).map(func(c) { return c.array() })`,
-			want: ARR{ARR{int64(0)}, ARR{int64(9223372036854775806)}}},
-		{name: "chunk_huge_size", src: `out = range(0, 10).chunk(big).len()`, want: int64(1)},
-		{name: "reverse", src: `out = range(-big, -big + 3).reverse().array()`,
-			want: ARR{int64(-9223372036854775805), int64(-9223372036854775806), int64(-9223372036854775807)}},
-		// a result whose exclusive stop would sit past int64 cannot be encoded: it raises
-		{name: "reverse_min", src: `range(-big - 1, -big + 5).reverse()`, err: "invalid_value: (reverse)"},
-		{name: "reverse_max", src: `range(big, big - 3).reverse()`, err: "invalid_value: (reverse)"},
-		{name: "sort_max", src: `range(big, big - 3).sort()`, err: "invalid_value: (sort)"},
-
-		// aggregation is checked int arithmetic, like the array members
-		{name: "sum_edge", src: `out = range(big - 1, big).sum()`, want: int64(9223372036854775806)},
-		{name: "sum_wide", src: `out = range(-big, big, big).sum()`, want: int64(-9223372036854775807)},
-		{name: "sum_overflow", src: `range(0, big).sum()`, err: "invalid_value: int overflow"},
-		{name: "avg_overflow", src: `range(0, big).avg()`, err: "invalid_value: int overflow"},
-
-		// materialising members hold to MaxSequenceLen and raise instead of panicking in makeslice
-		{name: "limit_array", src: `range(0, 1 << 62).array()`, err: "invalid_value: (array) result would be 4611686018427387904 elements, past the 4294967296 limit"},
-		{name: "limit_join", src: `range(0, 1 << 62).join(",")`, err: "invalid_value: (join) result would be"},
-		{name: "limit_chunk", src: `range(0, 1 << 62).chunk(1)`, err: "invalid_value: (chunk) result would be"},
-		{name: "limit_for_each", src: `range(0, 1 << 62).for_each(func(x) {})`, err: "invalid_value: (for_each) result would be"},
-		{name: "limit_bytes", src: `range(0, 1 << 62).bytes()`, err: "invalid_value: (bytes) result would be"},
-		{name: "limit_array_ctor", src: `array(range(0, 1 << 62))`, err: "invalid_value: (array) result would be"},
-		{name: "limit_string_ctor", src: `string(range(0, 1 << 62))`, err: "invalid_value: (string) result would be"},
-		{name: "limit_runes_ctor", src: `runes(range(0, 1 << 62))`, err: "invalid_value: (runes) result would be"},
-		{name: "limit_bytes_ctor", src: `bytes(range(0, 1 << 62))`, err: "invalid_value: (bytes) result would be"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if c.err != "" {
-				expectError(t, big+c.src, nil, c.err)
-			} else {
-				expectRun(t, big+c.src, nil, c.want)
-			}
-		})
-	}
-}
-
-func TestRange_DecodeBinaryValidates(t *testing.T) {
-	// a range is built unchecked on the Go side; its binary form is untrusted input and is validated on decode
-	for _, r := range []core.Value{
-		core.NewIntRangeValue(-math.MaxInt64, math.MaxInt64, 1), // count past int64
-		core.NewIntRangeValue(0, 10, 0),                         // step must be positive
-	} {
-		bs, err := r.EncodeBinary()
-		require.NoError(t, err)
-		var x core.Value
-		require.Error(t, x.DecodeBinary(bs))
-	}
+	t.Run("OnConstArray_Errors", func(t *testing.T) {
+		t.Parallel()
+		// splice() is pure and works regardless of receiver mutability; splice_in_place() is
+		// the twin that requires a mutable receiver.
+		expectError(t, `freeze_shallow([1,2,3]).splice_in_place(0)`, nil,
+			"not_mutable: (splice_in_place) type immutable-array is immutable")
+		expectRun(t, `out = freeze_shallow([1,2,3]).splice(0)`, nil, ARR{})
+	})
 }
 
 func TestConstructorFallback_Defaults(t *testing.T) {
+	t.Parallel()
 	// there is no free default form — the fallible-conversion idiom is the MEMBER's, where the
 	// receiver opts into recovery
 	expectError(t, `out = int("nope", 42)`, nil, "wrong_num_arguments: (int) expected ([any x]), got (string, int)")
@@ -18907,12 +19545,14 @@ func TestConstructorFallback_Defaults(t *testing.T) {
 }
 
 func TestConstructorFallback_NoFallback_Raises(t *testing.T) {
+	t.Parallel()
 	// a failed conversion raises — the silent undefined is gone
 	expectError(t, `int("nope")`, nil, "conversion: cannot convert string to int")
 	expectError(t, `float("nope")`, nil, "conversion: cannot convert string to float")
 }
 
 func TestConstructorWrongArity(t *testing.T) {
+	t.Parallel()
 	// scalar constructors are T() | T(x); the four buildable sequences add T(x, count)
 	expectError(t, `int(1, 2)`, nil, "wrong_num_arguments: (int) expected ([any x]), got (int, int)")
 	expectError(t, `float(1, 2)`, nil, "wrong_num_arguments: (float) expected ([any x]), got (int, int)")
@@ -18934,6 +19574,7 @@ func TestConstructorWrongArity(t *testing.T) {
 // x.copy_shallow(), with x.copy() the deep spelling — so the elements are the values handed in and a frozen
 // element stays frozen. Immutable types (string, the scalars) have no observable form of this.
 func TestConstructorSameTypeConstructs(t *testing.T) {
+	t.Parallel()
 	// the argument is never written through
 	expectRun(t, `a := [1, 2]; b := array(a); b[0] = 9; out = a`, nil, ARR{1, 2})
 	expectRun(t, `a := [1, 2]; b := array(a); b[0] = 9; out = b`, nil, ARR{9, 2})
@@ -18983,70 +19624,16 @@ func TestConstructorSameTypeConstructs(t *testing.T) {
 }
 
 func TestBuiltinDict_FromInvalidType(t *testing.T) {
+	t.Parallel()
 	expectError(t, `dict(123)`, nil, "conversion: cannot convert int to dict: no conversion exists")
 }
 
-func TestError_FatalFlag(t *testing.T) {
-	// error(payload, true) creates a fatal error which bypasses recover.
-	expectError(t, `
-		f := func() {
-			defer func() { recover() }()
-			raise(error("boom", true))
-		}
-		f()
-	`, nil, "boom")
-}
-
-func TestError_RecoverableFlag(t *testing.T) {
-	expectRun(t, `
-		f := func() any r {
-			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
-			raise(error("boom", false))
-		}
-		out = f()
-	`, nil, "rescued")
-}
-
-func TestError_WrongFlagType(t *testing.T) {
-	// A builtin function value has no AsBool conversion -> triggers the type check.
-	expectError(t, `error("x", len)`, nil,
-		"invalid_argument_type: (error) argument fatal expects type bool")
-}
-
-// An error's payload can be any value. Every text rendering of the error carries it: a string payload as itself,
-// anything else in its string form — never silently as the empty string.
-func TestError_NonStringPayload(t *testing.T) {
-	cases := []struct{ name, src, want string }{
-		{"string", `out = error([1, 2]).string()`, `[1, 2]`},
-		{"fstring", `e := error([1, 2]); out = f"{e}"`, `[1, 2]`},
-		{"fstring_spec", `e := error({a: 1}); out = f"<{e:>10}>"`, `<  {"a": 1}>`},
-		{"format", `out = format("{0}", [error([1, 2])])`, `[1, 2]`},
-		{"json", `out = import("json").encode(error([1, 2])).string()`, `{"error":"[1, 2]"}`},
-		{"json_string_payload", `out = import("json").encode(error("boom")).string()`, `{"error":"boom"}`},
-		// the payload is JSON-escaped exactly like a string, so the output is valid JSON that round-trips
-		{"json_escaping", `out = import("json").encode(error("a\x01b\x7f\"q\\")).string()`, "{\"error\":\"a\\u0001b\x7f\\\"q\\\\\"}"},
-		{"json_round_trip", `json := import("json"); out = json.decode(json.encode(error("a\x01\tb\"q"))).error`, "a\x01\tb\"q"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			expectRun(t, c.src, nil, c.want)
-		})
-	}
-	// and, like a string, a payload holding octets that are not symbols has no JSON form: it raises
-	t.Run("json_octets", func(t *testing.T) {
-		expectError(t, `import("json").encode(error("a\xffb"))`, nil,
-			"json_encoding: (error) conversion: cannot convert string to json: the text holds octets that are not symbols")
-	})
-}
-
-func TestError_WrongArity(t *testing.T) {
-	expectError(t, `error()`, nil, "wrong_num_arguments: (error) expected (any payload[, bool fatal]), got ()")
-	expectError(t, `error("a", true, "extra")`, nil, "wrong_num_arguments: (error) expected (any payload[, bool fatal]), got (string, bool, string)")
-}
-
-func TestRaise_PayloadGetsWrapped(t *testing.T) {
-	// raise of non-error wraps it.
-	expectRun(t, `
+func TestRaise(t *testing.T) {
+	t.Parallel()
+	t.Run("PayloadGetsWrapped", func(t *testing.T) {
+		t.Parallel()
+		// raise of non-error wraps it.
+		expectRun(t, `
 		f := func() any r {
 			defer func() {
 				e := recover()
@@ -19056,117 +19643,44 @@ func TestRaise_PayloadGetsWrapped(t *testing.T) {
 		}
 		out = f()
 	`, nil, "wrapped")
-}
+	})
 
-func TestRaise_FatalFlag_BypassesRecover(t *testing.T) {
-	expectError(t, `
+	t.Run("FatalFlag_BypassesRecover", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `
 		f := func() {
 			defer func() { recover() }()
 			raise("boom", true)
 		}
 		f()
 	`, nil, "boom")
-}
+	})
 
-func TestRaise_DemoteFatalFlagToRecoverable(t *testing.T) {
-	expectRun(t, `
+	t.Run("DemoteFatalFlagToRecoverable", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
 			raise(error("boom", true), false) // demote
 		}
 		out = f()
 	`, nil, "rescued")
-}
+	})
 
-func TestRaise_WrongArity(t *testing.T) {
-	expectError(t, `raise()`, nil, "wrong_num_arguments: (raise) expected (any err[, bool fatal]), got ()")
-	expectError(t, `raise("x", true, "extra")`, nil, "wrong_num_arguments: (raise) expected (any err[, bool fatal]), got (string, bool, string)")
-}
+	t.Run("WrongArity", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `raise()`, nil, "wrong_num_arguments: (raise) expected (any err[, bool fatal]), got ()")
+		expectError(t, `raise("x", true, "extra")`, nil, "wrong_num_arguments: (raise) expected (any err[, bool fatal]), got (string, bool, string)")
+	})
 
-func TestRaise_WrongFlagType(t *testing.T) {
-	expectError(t, `raise("x", len)`, nil, "invalid_argument_type: (raise) argument fatal expects type bool")
-}
-
-func TestRecover_WrongArity(t *testing.T) {
-	expectError(t, `func() { defer func() { recover(1) }(); raise("x") }()`, nil, "wrong_num_arguments: (recover) expected (), got (int)")
-}
-
-func TestDefer_DeepRecursionWithDefers(t *testing.T) {
-	// Each call registers a defer; verifies that the deferred-call slice is correctly
-	// reset on each frame across many levels and that recover-eligible frames don't
-	// leak in-flight errors between calls.
-	expectRun(t, `
-		log := []
-		f := func() {}
-		walker := 0
-		walker = func(n) {
-			defer f()
-			if n > 0 {
-				walker(n-1)
-			}
-			log = log.push(n)
-		}
-		walker(20)
-		out = len(log)
-	`, nil, 21)
-}
-
-func TestDefer_LaterDeferRunsAfterEarlierRaisedAndRecovered(t *testing.T) {
-	// First defer (LIFO last) raises. Earlier defer recovers it; the function returns normally.
-	expectRun(t, `
-		log := []
-		f := func() any r {
-			defer func() {
-				log = log.push("defer1")
-				e := recover()
-				if e != undefined { log = log.push("rescued") }
-			}()
-			defer func() {
-				log = log.push("defer2")
-				raise("from-defer2")
-			}()
-			r = "ok"
-		}
-		_ = f()
-		out = log
-	`, nil, ARR{"defer2", "defer1", "rescued"})
-}
-
-func TestDefer_NestedFunctionCallRecoverFails(t *testing.T) {
-	// recover() called from a helper INSIDE a defer must return undefined (Go parity).
-	expectRun(t, `
-		out = "untouched"
-		f := func() {
-			defer func() {
-				helper := func() { return recover() }
-				e := helper()
-				if e == undefined { out = "no_recover_through_helper" }
-			}()
-			raise("err")
-		}
-		// f re-raises since helper.recover() returned undefined.
-		// Wrap to swallow.
-		g := func() {
-			defer func() { recover() }()
-			f()
-		}
-		g()
-	`, nil, "no_recover_through_helper")
-}
-
-func TestDefer_VariadicDeferredFunction(t *testing.T) {
-	expectRun(t, `
-		log := []
-		f := func(...args) { log = log.push(args) }
-		g := func() {
-			defer f(1, 2, 3)
-		}
-		g()
-		out = log[0]
-	`, nil, ARR{1, 2, 3})
+	t.Run("WrongFlagType", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `raise("x", len)`, nil, "invalid_argument_type: (raise) argument fatal expects type bool")
+	})
 }
 
 func TestTailCall_DeepRecursionDoesNotOverflow(t *testing.T) {
+	t.Parallel()
 	// 100k iterations: only TCO keeps this within DefaultMaxFrames.
 	expectRun(t, `
 		f := func(n) {
@@ -19178,6 +19692,7 @@ func TestTailCall_DeepRecursionDoesNotOverflow(t *testing.T) {
 }
 
 func TestTailCall_DisabledWhenDefersPresent(t *testing.T) {
+	t.Parallel()
 	// With a defer registered, TCO must be skipped — otherwise the defer slice
 	// would leak across the recursive call, doubling-firing or losing entries.
 	expectRun(t, `
@@ -19194,6 +19709,7 @@ func TestTailCall_DisabledWhenDefersPresent(t *testing.T) {
 }
 
 func TestClosure_DeferMutatesCapturedVariable(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		x := 1
 		f := func() {
@@ -19205,6 +19721,7 @@ func TestClosure_DeferMutatesCapturedVariable(t *testing.T) {
 }
 
 func TestClosure_NamedResultViaClosure(t *testing.T) {
+	t.Parallel()
 	// Defer mutates named result through closure capture.
 	expectRun(t, `
 		f := func() any r {
@@ -19216,44 +19733,49 @@ func TestClosure_NamedResultViaClosure(t *testing.T) {
 	`, nil, 20)
 }
 
-func TestHostCallback_CallScriptFunction(t *testing.T) {
-	// A host-registered builtin that invokes a script function via VM.Call.
-	caller := core.NewBuiltinClosureValue("invoke", core.SignatureOf(2, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			if len(args) != 2 {
-				return core.Undefined, fmt.Errorf("invoke expects (fn, arg)")
-			}
-			fnVal := args[0]
-			if fnVal.Type != value.CompiledFunction {
-				return core.Undefined, fmt.Errorf("invoke: arg 1 not a function")
-			}
-			return v.Call(fnVal, []core.Value{args[1]})
-		})
+func TestHostCallback(t *testing.T) {
+	t.Parallel()
+	t.Run("CallScriptFunction", func(t *testing.T) {
+		t.Parallel()
+		// A host-registered builtin that invokes a script function via VM.Call.
+		caller := core.NewBuiltinClosureValue("invoke", core.SignatureOf(2, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				if len(args) != 2 {
+					return core.Undefined, fmt.Errorf("invoke expects (fn, arg)")
+				}
+				fnVal := args[0]
+				if fnVal.Type != value.CompiledFunction {
+					return core.Undefined, fmt.Errorf("invoke: arg 1 not a function")
+				}
+				return v.Call(fnVal, []core.Value{args[1]})
+			})
 
-	expectRun(t, `f := func(x) { return x * 3 }; out = invoke(f, 7)`, Opts().Symbol("invoke", caller).Skip2ndPass(), 21)
-}
+		expectRun(t, `f := func(x) { return x * 3 }; out = invoke(f, 7)`, Opts().Symbol("invoke", caller).Skip2ndPass(), 21)
+	})
 
-func TestHostCallback_PropagatesRaisedError(t *testing.T) {
-	// Errors raised by the script callback must bubble back through VM.Call to the host.
-	caller := core.NewBuiltinClosureValue("invoke", core.SignatureOf(1, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			fnVal := args[0]
-			return v.Call(fnVal, nil)
-		})
+	t.Run("PropagatesRaisedError", func(t *testing.T) {
+		t.Parallel()
+		// Errors raised by the script callback must bubble back through VM.Call to the host.
+		caller := core.NewBuiltinClosureValue("invoke", core.SignatureOf(1, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				fnVal := args[0]
+				return v.Call(fnVal, nil)
+			})
 
-	expectError(t, `f := func() { raise("script-side") }; invoke(f)`, Opts().Symbol("invoke", caller).Skip2ndPass(), "script-side")
-}
+		expectError(t, `f := func() { raise("script-side") }; invoke(f)`, Opts().Symbol("invoke", caller).Skip2ndPass(), "script-side")
+	})
 
-func TestHostCallback_RecoveredByOuterScript(t *testing.T) {
-	// If the host-invoked script function defers a recover, the error must be
-	// caught at the trampoline boundary and returned cleanly to the host.
-	caller := core.NewBuiltinClosureValue("invoke", core.SignatureOf(1, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			fnVal := args[0]
-			return v.Call(fnVal, nil)
-		})
+	t.Run("RecoveredByOuterScript", func(t *testing.T) {
+		t.Parallel()
+		// If the host-invoked script function defers a recover, the error must be
+		// caught at the trampoline boundary and returned cleanly to the host.
+		caller := core.NewBuiltinClosureValue("invoke", core.SignatureOf(1, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				fnVal := args[0]
+				return v.Call(fnVal, nil)
+			})
 
-	expectRun(t, `
+		expectRun(t, `
 		f := func() any r {
 			defer func() {
 				e := recover()
@@ -19263,18 +19785,19 @@ func TestHostCallback_RecoveredByOuterScript(t *testing.T) {
 		}
 		out = invoke(f)
 	`, Opts().Symbol("invoke", caller).Skip2ndPass(), "rescued")
-}
+	})
 
-func TestHostCallback_ErrorIgnoredByHost(t *testing.T) {
-	// A host builtin may drop the error of a script function it called. The raise left the callee's frame unpopped
-	// (the trace reads it); a later script call reusing that frame must return to its caller, not out of the run.
-	swallow := core.NewBuiltinClosureValue("swallow", core.SignatureOf(1, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			_, _ = v.Call(args[0], nil)
-			return core.Undefined, nil
-		})
+	t.Run("ErrorIgnoredByHost", func(t *testing.T) {
+		t.Parallel()
+		// A host builtin may drop the error of a script function it called. The raise left the callee's frame unpopped
+		// (the trace reads it); a later script call reusing that frame must return to its caller, not out of the run.
+		swallow := core.NewBuiltinClosureValue("swallow", core.SignatureOf(1, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				_, _ = v.Call(args[0], nil)
+				return core.Undefined, nil
+			})
 
-	expectRun(t, `
+		expectRun(t, `
 		c := func() { return 7 }
 		b := func() { return c() }
 		a := func() { return b() }
@@ -19282,17 +19805,18 @@ func TestHostCallback_ErrorIgnoredByHost(t *testing.T) {
 		g()
 		out = [a(), "after"]
 	`, Opts().Symbol("swallow", swallow).Skip2ndPass(), core.NewArrayValue([]core.Value{core.IntValue(7), core.NewStringValue("after")}, false))
-}
+	})
 
-func TestHostCallback_VarargsAndArity(t *testing.T) {
-	caller := core.NewBuiltinClosureValue("invoke3", core.SignatureOf(1, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			fnVal := args[0]
-			return v.Call(fnVal, []core.Value{core.IntValue(1), core.IntValue(2), core.IntValue(3)})
-		})
+	t.Run("VarargsAndArity", func(t *testing.T) {
+		t.Parallel()
+		caller := core.NewBuiltinClosureValue("invoke3", core.SignatureOf(1, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				fnVal := args[0]
+				return v.Call(fnVal, []core.Value{core.IntValue(1), core.IntValue(2), core.IntValue(3)})
+			})
 
-	// Variadic script function via host VM.Call.
-	expectRun(t, `
+		// Variadic script function via host VM.Call.
+		expectRun(t, `
 		f := func(...xs) {
 			s := 0
 			for _, x in xs { s += x }
@@ -19301,20 +19825,22 @@ func TestHostCallback_VarargsAndArity(t *testing.T) {
 		out = invoke3(f)
 	`, Opts().Symbol("invoke3", caller).Skip2ndPass(), 6)
 
-	// Wrong arity from host-side.
-	wrong := core.NewBuiltinClosureValue("invoke", core.SignatureOf(1, false),
-		func(v core.VM, args []core.Value) (core.Value, error) {
-			fnVal := args[0]
-			return v.Call(fnVal, nil)
-		})
+		// Wrong arity from host-side.
+		wrong := core.NewBuiltinClosureValue("invoke", core.SignatureOf(1, false),
+			func(v core.VM, args []core.Value) (core.Value, error) {
+				fnVal := args[0]
+				return v.Call(fnVal, nil)
+			})
 
-	expectError(t, `f := func(a) { return a }; invoke(f)`, Opts().Symbol("invoke", wrong).Skip2ndPass(), "wrong_num_arguments: (f) expected (a), got ()")
+		expectError(t, `f := func(a) { return a }; invoke(f)`, Opts().Symbol("invoke", wrong).Skip2ndPass(), "wrong_num_arguments: (f) expected (a), got ()")
+	})
 }
 
 // TestCallbackMember_Boundaries pins how errors, defer and recover() cross the boundary between a callback member
 // and the script function it calls back: each callback is its own call, so its defers and recover() see only its
 // own body, and an error it does not recover leaves the member as the member's error.
 func TestCallbackMember_Boundaries(t *testing.T) {
+	t.Parallel()
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 
 	// fatalRun runs src and answers the error that left it, which must be fatal.
@@ -19411,6 +19937,7 @@ reached = true`)
 }
 
 func TestStackOverflow_MutualRecursion(t *testing.T) {
+	t.Parallel()
 	expectError(t, `
 		f := 0
 		g := 0
@@ -19421,6 +19948,7 @@ func TestStackOverflow_MutualRecursion(t *testing.T) {
 }
 
 func TestStackOverflow_HostCallback_RespectsFrameLimit(t *testing.T) {
+	t.Parallel()
 	// Build a small VM with very few frames, then invoke a host-callback that
 	// wants to call back into the VM. Eventually exhaust frames.
 	machine := vm.NewVM(8, 1024) // tiny frame stack
@@ -19445,11 +19973,13 @@ func TestStackOverflow_HostCallback_RespectsFrameLimit(t *testing.T) {
 }
 
 func TestIterator_OnNonIterable(t *testing.T) {
+	t.Parallel()
 	expectError(t, `for x in 1 { _ = x }`, nil, "not_iterable")
 	expectError(t, `for k, v in true { _ = k; _ = v }`, nil, "not_iterable")
 }
 
 func TestFormatDyn_BadSpec_Recoverable(t *testing.T) {
+	t.Parallel()
 	// f"{x:{spec}}" with an invalid dynamic spec must produce a recoverable error.
 	expectRun(t, `
 		f := func() any r {
@@ -19462,6 +19992,7 @@ func TestFormatDyn_BadSpec_Recoverable(t *testing.T) {
 }
 
 func TestFormatDyn_NonStringSpec(t *testing.T) {
+	t.Parallel()
 	// The dynamic-spec inner expression is always coerced to a string by the compiler
 	// (via FormatStaticSpec with empty spec), so this guard is mostly defensive — verify that
 	// even purely non-string-looking values produce a valid (or recoverable) result
@@ -19469,50 +20000,8 @@ func TestFormatDyn_NonStringSpec(t *testing.T) {
 	expectRun(t, `x := 1; spec := 5; out = f"{x:{spec}}"`, nil, "    1")
 }
 
-func TestBuiltinFormat_TemplateModeMismatch(t *testing.T) {
-	expectError(t, `format("{a}", [1])`, nil, "invalid_value: (format) a named template takes args as a dict or a record, got array")
-	expectError(t, `format("{0}", {a:1})`, nil, "invalid_value: (format) an indexed template takes args as an array, got record")
-}
-
-func TestBuiltinFormat_MissingKey(t *testing.T) {
-	expectError(t, `format("{missing}", {a:1})`, nil, "missing key")
-}
-
-func TestBuiltinFormat_IndexOutOfRange(t *testing.T) {
-	expectError(t, `format("{5}", [1])`, nil, "out of range")
-}
-
-func TestBuiltinFormat_BytesAsTemplate(t *testing.T) {
-	expectRun(t, `out = format(bytes("hi {0}!"), ["world"])`, nil, "hi world!")
-}
-
-// Regression: format() errors used to be NewInternalError (fatal). They are now
-// recoverable so deferred recover() can catch them.
-func TestBuiltinFormat_ErrorsAreRecoverable(t *testing.T) {
-	expectRun(t, `
-		f := func() any r {
-			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
-			_ = format("{missing}", {a:1})
-		}
-		out = f()
-	`, nil, "rescued")
-	expectRun(t, `
-		f := func() any r {
-			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
-			_ = format("{0}", [])
-		}
-		out = f()
-	`, nil, "rescued")
-	expectRun(t, `
-		f := func() any r {
-			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
-			_ = format("{unterminated", {})
-		}
-		out = f()
-	`, nil, "rescued")
-}
-
 func TestArrayChunk_NonPositiveSize_Recoverable(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		f := func() any r {
 			defer func() { e := recover(); if e != undefined { r = "rescued" } }()
@@ -19529,31 +20018,22 @@ func TestArrayChunk_NonPositiveSize_Recoverable(t *testing.T) {
 	`, nil, "rescued")
 }
 
-func TestBuiltinFormat_RunesAsTemplate(t *testing.T) {
-	expectRun(t, `out = format(runes("hi {0}!"), ["world"])`, nil, "hi world!")
-}
-
-func TestBuiltinFormat_NonStringTemplate(t *testing.T) {
-	expectError(t, `format(123, [])`, nil,
-		"invalid_argument_type: (format) argument template expects type string")
-}
-
-func TestBuiltinFormat_OneArg_Renders(t *testing.T) {
-	expectRun(t, `out = format("x")`, nil, "x")
-	expectError(t, `format()`, nil, "wrong_num_arguments: (format) expected (any x) | (string template, array | dict | record args), got ()")
-}
-
 func TestRecordLiteral_StringKey_OK(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = {"a": 1, "b": 2}`, nil, MAP{"a": 1, "b": 2})
 }
 
-func TestArith_DivisionByZero_Int(t *testing.T) {
-	expectError(t, `1 / 0`, nil, "division_by_zero")
-	expectError(t, `1 % 0`, nil, "division_by_zero")
-}
+func TestArith(t *testing.T) {
+	t.Parallel()
+	t.Run("DivisionByZero_Int", func(t *testing.T) {
+		t.Parallel()
+		expectError(t, `1 / 0`, nil, "division_by_zero")
+		expectError(t, `1 % 0`, nil, "division_by_zero")
+	})
 
-func TestArith_DivisionByZero_Recoverable(t *testing.T) {
-	expectRun(t, `
+	t.Run("DivisionByZero_Recoverable", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `
 		f := func() any r {
 			defer func() { if recover() != undefined { r = "rescued" } }()
 			_ = 1 / 0
@@ -19561,43 +20041,60 @@ func TestArith_DivisionByZero_Recoverable(t *testing.T) {
 		}
 		out = f()
 	`, nil, "rescued")
-}
+	})
 
-func TestArith_IntOverflowRaises(t *testing.T) {
-	// int is a CHECKED numeric — overflow raises, catchable; wide modular
-	// arithmetic left the language (byte is the only modular type)
-	expectError(t, `min := -9223372036854775807 - 1; out = -min`, nil, "int overflow")
-	expectError(t, `out = 9223372036854775807 + 1`, nil, "int overflow")
-	expectError(t, `out = -9223372036854775807 - 2`, nil, "int overflow")
-	expectError(t, `out = 9223372036854775807 * 2`, nil, "int overflow")
-	expectError(t, `min := -9223372036854775807 - 1; out = min / -1`, nil, "int overflow")
-	expectError(t, `out = 1 << 64`, nil, "int overflow")
-	expectError(t, `out = 1 << 63`, nil, "int overflow") // the sign bit is not a value bit
-	expectRun(t, `out = 1 << 62`, nil, int64(1)<<62)
-	expectRun(t, `out = 9223372036854775806 + 1`, nil, int64(9223372036854775807))
-	expectRun(t, `min := -9223372036854775807 - 1; out = min % -1`, nil, 0)
-	// the raise is catchable, like every argument/value failure
-	expectRun(t, `
+	t.Run("IntOverflowRaises", func(t *testing.T) {
+		t.Parallel()
+		// int is a CHECKED numeric — overflow raises, catchable; wide modular
+		// arithmetic left the language (byte is the only modular type)
+		expectError(t, `min := -9223372036854775807 - 1; out = -min`, nil, "int overflow")
+		expectError(t, `out = 9223372036854775807 + 1`, nil, "int overflow")
+		expectError(t, `out = -9223372036854775807 - 2`, nil, "int overflow")
+		expectError(t, `out = 9223372036854775807 * 2`, nil, "int overflow")
+		expectError(t, `min := -9223372036854775807 - 1; out = min / -1`, nil, "int overflow")
+		expectError(t, `out = 1 << 64`, nil, "int overflow")
+		expectError(t, `out = 1 << 63`, nil, "int overflow") // the sign bit is not a value bit
+		expectRun(t, `out = 1 << 62`, nil, int64(1)<<62)
+		expectRun(t, `out = 9223372036854775806 + 1`, nil, int64(9223372036854775807))
+		expectRun(t, `min := -9223372036854775807 - 1; out = min % -1`, nil, 0)
+		// the raise is catchable, like every argument/value failure
+		expectRun(t, `
 		f := func() any res {
 			defer func() { if recover() != undefined { res = "caught" } }()
 			return 9223372036854775807 + 1
 		}
 		out = f()
 	`, nil, "caught")
-}
+	})
 
-func TestArith_BitwiseComplement_Int(t *testing.T) {
-	expectRun(t, `out = ^0`, nil, -1)
-	expectRun(t, `out = ^(-1)`, nil, 0)
+	t.Run("BitwiseComplement_Int", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `out = ^0`, nil, -1)
+		expectRun(t, `out = ^(-1)`, nil, 0)
+	})
+
+	// TestArith/RuneOverflowRaises pins rune's overflow policy on the operator side: arithmetic whose
+	// result leaves the code-point space (or lands in the surrogate range) raises — it never silently
+	// becomes U+FFFD. Surrogates are rejected by the same rule, not as a special case.
+	t.Run("RuneOverflowRaises", func(t *testing.T) {
+		t.Parallel()
+		expectRun(t, `out = 'a' + 1`, nil, 'b')
+		expectRun(t, `out = 'b' - 1`, nil, 'a')
+		expectError(t, `out = '\U0010FFFF' + 1`, nil, "rune overflow")
+		expectError(t, `out = '\x00' - 1`, nil, "rune overflow")
+		expectError(t, `out = '퟿' + 1`, nil, "rune overflow") // the first surrogate
+	})
 }
 
 func TestNotCallable(t *testing.T) {
+	t.Parallel()
 	expectError(t, `1()`, nil, "not_callable: type int is not callable")
 	expectError(t, `({})()`, nil, "not_callable")
 	expectError(t, `"x"()`, nil, "not_callable")
 }
 
 func TestSelectorAssign_GlobalRecord(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		g := {a: {b: 1}}
 		g.a.b = 99
@@ -19606,6 +20103,7 @@ func TestSelectorAssign_GlobalRecord(t *testing.T) {
 }
 
 func TestSelectorAssign_LocalRecord(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		f := func() {
 			x := {a: {b: 1}}
@@ -19617,6 +20115,7 @@ func TestSelectorAssign_LocalRecord(t *testing.T) {
 }
 
 func TestSelectorAssign_FreeVar(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		f := func() {
 			x := {a: {b: 1}}
@@ -19628,16 +20127,8 @@ func TestSelectorAssign_FreeVar(t *testing.T) {
 	`, nil, 99)
 }
 
-func TestSpread_MethodCall_EmptyArray(t *testing.T) {
-	// `arr.method(args...)` where args is an empty array — combined with a method
-	// that accepts variable arity. dict has a `keys()` method that takes 0 args.
-	expectRun(t, `
-		d := dict({a:1, b:2})
-		out = len(d.keys([]...))
-	`, nil, 2)
-}
-
 func TestHostErrorBoundary_ErrorsIsWorks(t *testing.T) {
+	t.Parallel()
 	s := kavun.NewScript([]byte("1 / 0"))
 	c, err := s.Compile()
 	require.NoError(t, err)
@@ -19649,6 +20140,7 @@ func TestHostErrorBoundary_ErrorsIsWorks(t *testing.T) {
 }
 
 func TestVM_Abort_StopsExecution(t *testing.T) {
+	t.Parallel()
 	s := kavun.NewScript([]byte("for true { _ = 1 }"))
 	c, err := s.Compile()
 	require.NoError(t, err)
@@ -19661,6 +20153,7 @@ func TestVM_Abort_StopsExecution(t *testing.T) {
 // An abort stops the script wherever it lands — before a callback, inside a callback's or a deferred body's loop,
 // inside a root defer: Run answers no error and nothing after the abort point reaches the script.
 func TestVM_Abort_InsideCallbacks(t *testing.T) {
+	t.Parallel()
 	// stop() aborts the VM it runs on, as Abort from another goroutine would at that instant
 	stop := core.NewBuiltinClosureValue("stop", core.SignatureOf(0, false), func(v core.VM, _ []core.Value) (core.Value, error) {
 		v.Abort()
@@ -19722,6 +20215,7 @@ func TestVM_Abort_InsideCallbacks(t *testing.T) {
 }
 
 func TestVM_Clear_ZerosOutSlots(t *testing.T) {
+	t.Parallel()
 	s := kavun.NewScript([]byte(`out = "ok"`), "out")
 	c, err := s.Compile()
 	require.NoError(t, err)
@@ -19734,6 +20228,7 @@ func TestVM_Clear_ZerosOutSlots(t *testing.T) {
 }
 
 func TestVM_ReuseAfterAbort(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	// 1: abort an infinite loop
 	s1 := kavun.NewScript([]byte(`for true { _ = 1 }`))
@@ -19752,6 +20247,7 @@ func TestVM_ReuseAfterAbort(t *testing.T) {
 }
 
 func TestRunContext_CancelMidExecution(t *testing.T) {
+	t.Parallel()
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 	s := kavun.NewScript([]byte(`for true {}`))
 	c, err := s.Compile()
@@ -19818,6 +20314,7 @@ func runContextWithin(t *testing.T, c *kavun.Compiled, machine *vm.VM, d, limit 
 
 // A blocking native is cancelled: a RunContext deadline ends clock.sleep at once, the run with it.
 func TestRunContext_CancelsSleep(t *testing.T) {
+	t.Parallel()
 	c := worldScript(t, `import("clock").sleep(1 << 62); after = true`, "after")
 	err := runContextWithin(t, c, worldVM(), 50*time.Millisecond, 2*time.Second)
 	require.True(t, errors.Is(err, context.DeadlineExceeded), "got %v", err)
@@ -19828,6 +20325,7 @@ func TestRunContext_CancelsSleep(t *testing.T) {
 // nothing — its deferred recover() does not run, nor does any statement after the sleep. The VM then runs a normal
 // script (sleep included) with a live context.
 func TestVM_Abort_CancelsSleep(t *testing.T) {
+	t.Parallel()
 	c := worldScript(t, `
 defer func() { deferred = true; if recover() != undefined { caught = true } }()
 import("clock").sleep(1 << 62)
@@ -19943,6 +20441,7 @@ func TestRunContext_ExecGrandchildHoldsPipe(t *testing.T) {
 // core.ErrAborted answered while the run is NOT aborted is a host defect, never a silent stop: Run reports a fatal
 // internal error, which no recover() catches.
 func TestVM_StrayErrAbortedIsInternal(t *testing.T) {
+	t.Parallel()
 	stray := core.NewBuiltinClosureValue("stray", core.SignatureOf(0, false), func(core.VM, []core.Value) (core.Value, error) {
 		return core.Undefined, core.ErrAborted
 	})
@@ -19962,6 +20461,7 @@ func TestVM_StrayErrAbortedIsInternal(t *testing.T) {
 // exec call — no loop or function call in between to notice the flag — finds the context done. The command is left
 // unstarted (no process), and nothing after the call runs.
 func TestVM_Abort_ExecStartsNothing(t *testing.T) {
+	t.Parallel()
 	requireExecSleep(t)
 	stop := core.NewBuiltinClosureValue("stop", core.SignatureOf(0, false), func(v core.VM, _ []core.Value) (core.Value, error) {
 		v.Abort()
@@ -19980,21 +20480,11 @@ func TestVM_Abort_ExecStartsNothing(t *testing.T) {
 	}
 }
 
-// TestArith_RuneOverflowRaises pins rune's overflow policy on the operator side: arithmetic whose
-// result leaves the code-point space (or lands in the surrogate range) raises — it never silently
-// becomes U+FFFD. Surrogates are rejected by the same rule, not as a special case.
-func TestArith_RuneOverflowRaises(t *testing.T) {
-	expectRun(t, `out = 'a' + 1`, nil, 'b')
-	expectRun(t, `out = 'b' - 1`, nil, 'a')
-	expectError(t, `out = '\U0010FFFF' + 1`, nil, "rune overflow")
-	expectError(t, `out = '\x00' - 1`, nil, "rune overflow")
-	expectError(t, `out = '퟿' + 1`, nil, "rune overflow") // the first surrogate
-}
-
 // TestDictKeyRule pins the index operator's key rule: a key is accepted iff its own string
 // conversion exists — so map-, record- and callable-shaped keys raise instead of being silently
 // keyed by their render.
 func TestDictKeyRule(t *testing.T) {
+	t.Parallel()
 	// a key is text; a rune or a byte widens to its one-symbol text; a number or a bool is no key (its text depends
 	// on its format), for a read, a write and `in` alike, with the hint writing the conversion
 	expectRun(t, `d := dict(); d['x'] = 1; d[b'y'] = 2; out = [d["x"], d["y"], 'x' in d, b'y' in d]`, nil, ARR{1, 2, true, true})
@@ -20023,6 +20513,7 @@ func TestDictKeyRule(t *testing.T) {
 // the value everywhere except maps, whose element is the KEY. The
 // two-variable form is unchanged: (key, value) / (index, element).
 func TestForInSoloYieldsElement(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = []; for k in dict({a: 1, b: 2}) { out = out.push(k) }; out = out.sort()`, nil, ARR{"a", "b"})
 	expectRun(t, `out = 0; for k in dict({a: 1, b: 2}) { out += k.len() }`, nil, 2)
 	expectRun(t, `out = []; for k, v in dict({a: 1}) { out = [k, v] }`, nil, ARR{"a", 1}) // two-var unchanged
@@ -20039,6 +20530,7 @@ func TestForInSoloYieldsElement(t *testing.T) {
 // `_in_place`, and the quantifiers `any`, `all`, `none`) takes exactly one test and refuses anything else the way
 // `map(3)` does. The synonyms `contains_if` ≡ `any` and `contains_only_if` ≡ `all` hold on every receiver.
 func TestMatchTestForms(t *testing.T) {
+	t.Parallel()
 	// the quantifiers on every receiver, the empty receiver included: any → false, all → true, none → true
 	for _, x := range []string{`[1, 2, 3]`, `range(1, 4)`} {
 		expectRun(t, `out = `+x+`.any(v => v == 2)`, nil, true)
@@ -20274,6 +20766,7 @@ func TestMatchTestForms(t *testing.T) {
 // not_mutable before its argument is looked at, the trailing default of index is never a match argument,
 // and a range too large to walk raises at the sequence ceiling instead of panicking.
 func TestTestFormEdges(t *testing.T) {
+	t.Parallel()
 	testForms := map[string][]string{
 		`[]`:          {"keep_if", "remove_if", "count_if", "contains_if", "contains_only_if", "index_if", "index_last_if", "keep_if_in_place", "remove_if_in_place", "any", "all", "none"},
 		`""`:          {"keep_if", "remove_if", "count_if", "contains_if", "contains_only_if", "index_if", "index_last_if", "any", "all", "none"},
@@ -20341,6 +20834,7 @@ func TestTestFormEdges(t *testing.T) {
 // (index, element) callback over text with undecodable octets: one index per symbol — an escape is one symbol —
 // counted from the front, visited from the back.
 func TestStringWalkerIndexes(t *testing.T) {
+	t.Parallel()
 	const x = `"a\xffb\xe2\x82"` // a, \xff, b, \xe2, \x82: an escape per undecodable octet, an incomplete sequence included
 	all := ARR{ARR{4, 0xDC82}, ARR{3, 0xDCE2}, ARR{2, 'b'}, ARR{1, 0xDCFF}, ARR{0, 'a'}}
 	expectRun(t, `o := []; `+x+`.last_if((i, c) => { o.push_in_place([i, c.int()]); return false }, 0); out = o`, nil, all)
@@ -20355,6 +20849,7 @@ func TestStringWalkerIndexes(t *testing.T) {
 // function forms sort_by / rsort_by / sort_with (+ _in_place), min_by / max_by, unique_by / dedup_by (+ _in_place),
 // group_by / count_by — their working cells and their raising ones.
 func TestOrderFamily(t *testing.T) {
+	t.Parallel()
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }; "
 
 	// sort is stable: equal-but-distinct elements keep their order; rsort is stable descending, not sort().reverse()
@@ -20589,6 +21084,7 @@ func TestOrderFamily(t *testing.T) {
 // <, avg's /) and a comparator run between elements — so a one-element receiver answers its element whatever it is,
 // a type with no such operator included, and the same receiver with two elements raises at the operator.
 func TestMemberRaisesFromItsCalls(t *testing.T) {
+	t.Parallel()
 	// no operator between elements: the element is the answer, whatever its type
 	for _, c := range []struct {
 		elem string
@@ -20635,23 +21131,30 @@ func TestMemberRaisesFromItsCalls(t *testing.T) {
 // sequence ceiling raises invalid_value before it is built (65536 × 65537 > 4294967296), and an _in_place twin
 // leaves its receiver untouched.
 func TestReplaceCeiling(t *testing.T) {
+	t.Parallel()
 	const limit = "past the 4294967296 limit"
 	for _, c := range []struct{ x, new string }{
 		{`"a".repeat(65536)`, `"b".repeat(65537)`},
 		{`runes("a").repeat(65536)`, `runes("b").repeat(65537)`},
 		{`bytes("a").repeat(65536)`, `bytes("b").repeat(65537)`},
 	} {
-		expectError(t, `x := `+c.x+`; out = x.replace('a', `+c.new+`)`, nil, "invalid_value: (replace) result would be 65537 × 65536 elements, "+limit)
-		expectError(t, `x := `+c.x+`; out = x.replace_if(e => true, `+c.new+`)`, nil, "invalid_value: (replace_if) result would be 65537 × 65536 elements, "+limit)
-		// under the ceiling it builds: the guard counts the hits, not the receiver (the exact boundary is
-		// seq.ReplaceTotal's unit test — nothing gigabyte-sized is built here)
-		expectRun(t, `x := `+c.x+`; out = x.replace_if((i, e) => i < 2, `+c.new+`).len()`, nil, 65534+2*65537)
-		expectRun(t, `x := `+c.x+`[:5]; out = x.replace(x[:2], `+c.new+`).len()`, nil, 1+2*65537)
+		t.Run(c.x, func(t *testing.T) {
+			t.Parallel()
+			expectError(t, `x := `+c.x+`; out = x.replace('a', `+c.new+`)`, nil, "invalid_value: (replace) result would be 65537 × 65536 elements, "+limit)
+			expectError(t, `x := `+c.x+`; out = x.replace_if(e => true, `+c.new+`)`, nil, "invalid_value: (replace_if) result would be 65537 × 65536 elements, "+limit)
+			// under the ceiling it builds: the guard counts the hits, not the receiver (the exact boundary is
+			// seq.ReplaceTotal's unit test — nothing gigabyte-sized is built here)
+			expectRun(t, `x := `+c.x+`; out = x.replace_if((i, e) => i < 2, `+c.new+`).len()`, nil, 65534+2*65537)
+			expectRun(t, `x := `+c.x+`[:5]; out = x.replace(x[:2], `+c.new+`).len()`, nil, 1+2*65537)
+		})
 	}
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }; "
 	for _, x := range []string{`runes("a").repeat(65536)`, `bytes("a").repeat(65536)`} {
-		expectRun(t, try+`x := `+x+`; r := try(() => x.replace_in_place('a', "b".repeat(65537))); out = [r.kind(), x.len(), x[0] == 'a']`, nil, ARR{"invalid_value", 65536, true})
-		expectRun(t, try+`x := `+x+`; r := try(() => x.replace_if_in_place(e => true, "b".repeat(65537))); out = [r.kind(), x.len(), x[0] == 'a']`, nil, ARR{"invalid_value", 65536, true})
+		t.Run("in_place/"+x, func(t *testing.T) {
+			t.Parallel()
+			expectRun(t, try+`x := `+x+`; r := try(() => x.replace_in_place('a', "b".repeat(65537))); out = [r.kind(), x.len(), x[0] == 'a']`, nil, ARR{"invalid_value", 65536, true})
+			expectRun(t, try+`x := `+x+`; r := try(() => x.replace_if_in_place(e => true, "b".repeat(65537))); out = [r.kind(), x.len(), x[0] == 'a']`, nil, ARR{"invalid_value", 65536, true})
+		})
 	}
 	// an old run holding octet escapes takes the symbol-by-symbol path, guarded the same way
 	expectError(t, `x := "\xff".repeat(65536); out = x.replace("\xff", "b".repeat(65537))`, nil, "invalid_value: (replace) result would be 65537 × 65536 elements, "+limit)
@@ -20662,6 +21165,7 @@ func TestReplaceCeiling(t *testing.T) {
 // passes, whatever the callback form; a miss — nothing passes, or an empty receiver — raises invalid_value as first()
 // raises on an empty receiver, unless the trailing default is given, which is answered as-is.
 func TestFirstLastIf(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		x           string
 		first, last any
@@ -20744,6 +21248,7 @@ func TestFirstLastIf(t *testing.T) {
 // is the element's position in the receiver, the trailing run's too; drop_while ≡ trim_start_if;
 // x.take_while(f).concat(x.drop_while(f)) == x for every x.
 func TestTrimIfFamily(t *testing.T) {
+	t.Parallel()
 	for _, r := range []struct {
 		x, f                         string
 		trim, start, end, take, drop any
@@ -20871,6 +21376,7 @@ func TestTrimIfFamily(t *testing.T) {
 // by new, which is read as replace reads it on that type — one element on an array, a symbol or a piece of text on
 // text — and the value form replace refuses a function as old, naming replace_if.
 func TestReplaceIf(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = [1, 2, 3, 4].replace_if(x => x % 2 == 0, 0)`, nil, ARR{1, 0, 3, 0})
 	expectRun(t, `out = [1, 2, 3].replace_if((i, x) => i > 0, [9])`, nil, ARR{1, ARR{9}, ARR{9}}) // new is one element
 	expectRun(t, `f := x => x; out = [1, 2].replace_if(x => x == 2, f)[1].is_same(f)`, nil, true) // a function as new
@@ -20956,6 +21462,7 @@ func TestReplaceIf(t *testing.T) {
 // type and in the original order. separate reads its arguments exactly as keep does, so x.separate(a, b) is
 // [x.keep(a, b), x.remove(a, b)] on every type, and x.separate_if(f) is [x.keep_if(f), x.remove_if(f)].
 func TestSeparate(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = [1, 2, 1, 3].separate(1)`, nil, ARR{ARR{1, 1}, ARR{2, 3}})
 	expectRun(t, `out = [1, 2, 3, 4].separate(2, 4)`, nil, ARR{ARR{2, 4}, ARR{1, 3}})
 	expectRun(t, `out = [[1], 2, [1]].separate([1])`, nil, ARR{ARR{ARR{1}, ARR{1}}, ARR{2}})
@@ -21033,6 +21540,7 @@ func TestSeparate(t *testing.T) {
 // argument; every value form of the match family requires its argument on every type that has it, refused by the
 // dispatcher's count check. The array default of trim is undefined alone; the text default stays the blank set.
 func TestContextualDefaults(t *testing.T) {
+	t.Parallel()
 	required := map[string][]string{
 		`[1, 2]`:       {"keep", "remove", "count", "contains", "contains_only", "index", "index_last", "keep_in_place", "remove_in_place"},
 		`"ab"`:         {"keep", "remove", "count", "contains", "contains_only", "index", "index_last"},
@@ -21101,6 +21609,7 @@ func TestContextualDefaults(t *testing.T) {
 // TestIsSpace pins is_space: rune — the Unicode White_Space property; byte — ASCII whitespace; NUL is
 // a space on neither; the sequences have no such member. Apart from NUL it agrees with the text default of trim().
 func TestIsSpace(t *testing.T) {
+	t.Parallel()
 	for _, c := range []string{`' '`, `'\t'`, `'\n'`, `'\v'`, `'\f'`, `'\r'`, `'\u0085'`, `'\u00a0'`, `'\u2003'`, `'\u2028'`, `'\u3000'`} {
 		expectRun(t, `out = `+c+`.is_space()`, nil, true)
 	}
@@ -21144,6 +21653,7 @@ for i in 0..256 {
 // and a callable operand raises, because an operator operand is always a value (a test is the member's:
 // contains_if(f) ≡ any(f)).
 func TestInOperatorReadings(t *testing.T) {
+	t.Parallel()
 	// same answers as the member
 	expectRun(t, `out = 2 in [1, 2, 3]`, nil, true)
 	expectRun(t, `out = [2, 3] in [1, 2, 3]`, nil, false)              // one element, absent: no run reading
@@ -21207,6 +21717,7 @@ func TestInOperatorReadings(t *testing.T) {
 // as a run and refuse anything that is not an array. On text, a range and a dict an array argument raises, the
 // message carrying the hint to spread.
 func TestArgumentRoles(t *testing.T) {
+	t.Parallel()
 	// array, element verbs: an array argument is one element; a set mixes arrays and scalars freely
 	const rows = `rows := [[1, 2], [3, 4], [1, 2]]; `
 	for _, c := range []struct {
@@ -21477,7 +21988,6 @@ func TestArgumentRoles(t *testing.T) {
 	}
 	expectRun(t, `out = bytes("banana").count('a', "an")`, nil, 3)
 	expectRun(t, `out = "a,b;c".split([",", ";"]...)`, nil, ARR{"a", "b", "c"})
-	expectRun(t, `out = "xyabyx".trim(['x', 'y']...)`, nil, "ab")
 	expectRun(t, `out = "ab.txt".has_suffix([".md", ".txt"]...)`, nil, true)
 	expectRun(t, `out = runes("aab").count(['a', 'b']...)`, nil, 3)
 	expectRun(t, `out = bytes("aab").keep([b'b']...)`, nil, []byte("b"))
@@ -21495,6 +22005,7 @@ func TestArgumentRoles(t *testing.T) {
 // spread at the call; on the text triple it VALIDATES (a sequence item raises even at length 1).
 // Both are positional EDITS: the position raises out of range.
 func TestMemberFunctionInsertSplice(t *testing.T) {
+	t.Parallel()
 	// splice items: each one element, an array included; the caller spreads
 	expectRun(t, `out = [1, 2].splice(1, 0, [8, 9])`, nil, ARR{1, ARR{8, 9}, 2})
 	expectRun(t, `out = [1, 2, 3].splice(0, 1, [7, 8])`, nil, ARR{ARR{7, 8}, 2, 3})
@@ -21536,6 +22047,7 @@ func TestMemberFunctionInsertSplice(t *testing.T) {
 // raises ONE kind — not_mutable — whatever the verb, so a script catches "I mutated a frozen
 // value" with a single kind test. The assignment statement keeps not_assignable.
 func TestNotMutableKind(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 		kinds := []
 		probes := [
@@ -21565,6 +22077,7 @@ func TestNotMutableKind(t *testing.T) {
 // TestLossyCountRaises pins the count/width/position slots: an int parameter converts per type only — a float
 // raises whatever its value (2.0 as much as 1.5), never silently truncating; the conversion is written.
 func TestLossyCountRaises(t *testing.T) {
+	t.Parallel()
 	expectErrorHint(t, `"ab".repeat(2.0)`, nil, "invalid_argument_type: (repeat) argument n expects type int, got float", "convert explicitly: int(f)")
 	expectRun(t, `out = "ab".repeat(int(2.0))`, nil, "abab")
 	expectErrorHint(t, `"ab".repeat(1.5)`, nil, "expects type int, got float", "")
@@ -21579,6 +22092,7 @@ func TestLossyCountRaises(t *testing.T) {
 // cannot read as an element RAISES — exactly as it does on contains/count — instead of scanning to a
 // silent miss.
 func TestLocatorNeedleAcceptance(t *testing.T) {
+	t.Parallel()
 	expectError(t, `"abc".index(55296)`, nil, "invalid_argument_type")                                                    // an int is no symbol
 	expectError(t, `"abc".index(1.5)`, nil, "invalid_argument_type")                                                      // no fractional symbol
 	expectError(t, `bytes("ab").index(98)`, nil, "invalid_argument_type: (index) argument x expects type bytes, got int") // an int is no text
@@ -21596,6 +22110,7 @@ func TestLocatorNeedleAcceptance(t *testing.T) {
 // TestDictSubParity pins that `-` is not defined on a dict, whatever the operand — removal is remove,
 // whose key reading takes any operand whose string conversion exists (d.remove(1) removes "1").
 func TestDictSubParity(t *testing.T) {
+	t.Parallel()
 	for _, operand := range []string{`1`, `"a"`, `"z"`, `dict({})`, `{a: 1}`, `["a"]`, `'a'`, `true`, `func(x) { return x }`} {
 		expectError(t, `d := dict({a: 1}); out = d - `+operand, nil, "invalid_binary_operator: dict - ")
 		expectErrorHint(t, `d := dict({a: 1}); out = d - `+operand, nil, "invalid_binary_operator: ", "- is not defined on a collection: use remove")
@@ -21615,6 +22130,7 @@ func TestDictSubParity(t *testing.T) {
 // optimizer folds a constant expression by running it, so a folded `"ab" - "a"` must raise exactly what the VM
 // raises, and a folded `[1] + [2]` must answer what it answers.
 func TestCollectionOperatorsFolded(t *testing.T) {
+	t.Parallel()
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		opts := Opts().Optimize(oc)
 		for _, src := range []string{`"ab" - "a"`, `u"ab" - "a"`, `b"ab" - "a"`, `bytes("ab") - 'a'`, `[1, 2] - 1`, `[1, 2] - [1]`,
@@ -21642,6 +22158,7 @@ func TestCollectionOperatorsFolded(t *testing.T) {
 // index, a record field, a dict entry — and through ++ / --: a compound assignment is the operator, so it raises
 // exactly what the operator raises, and the target keeps its value.
 func TestCollectionCompoundAssign(t *testing.T) {
+	t.Parallel()
 	const sub = "- is not defined on a collection: use remove"
 	for _, c := range []string{
 		`a := [[1, 2]]; a[0] -= [1]`, `a := ["ab"]; a[0] -= "a"`, `a := [dict({a: 1})]; a[0] -= "a"`,
@@ -21671,6 +22188,7 @@ func TestCollectionCompoundAssign(t *testing.T) {
 // not_mutable before any argument is looked at; and the result of a pure join never shares a body with an
 // argument.
 func TestConcatAllOrNothing(t *testing.T) {
+	t.Parallel()
 	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
 `
 	for _, c := range []struct {
@@ -21707,16 +22225,21 @@ func TestConcatAllOrNothing(t *testing.T) {
 
 // TestSpliceNegativeStart pins splice's start to the uniform rule: negative indices count from the end.
 func TestSpliceNegativeStart(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = [1, 2, 3].splice(-1, 1)`, nil, ARR{1, 2})
 	expectRun(t, `out = [1, 2, 3].splice(-2, 1, 9)`, nil, ARR{1, 9, 3})
 	expectError(t, `[1, 2, 3].splice(-4, 1)`, nil, "index_out_of_bounds")
 	expectRun(t, `out = "abc".splice(-1, 1)`, nil, "ab")
+	// negative indices count from the end, like every positional slot
+	expectRun(t, `out = [1,2,3].splice(-1)`, nil, ARR{1, 2})
+	expectError(t, `[1,2,3].splice(-4)`, nil, "index_out_of_bounds: (splice, start index)")
 }
 
 // TestRuneRosterParity pins the element-scalar twins' shared cells: rune carries runes() (the text
 // targets compose through string), int's abs() raises on the one value whose magnitude does not fit,
 // and every total conversion carries the never-firing default slot.
 func TestRuneRosterParity(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = 'є'.runes()`, nil, []rune("є"))
 	expectRun(t, `out = 'A'.runes() == b'A'.runes()`, nil, true)
 	expectRun(t, `out = 'є'.string("?")`, nil, "є") // the default is carried, never fires
@@ -21730,6 +22253,7 @@ func TestRuneRosterParity(t *testing.T) {
 // float-only — decimal's result is inexact, so it spells them with a scale (exp_round, …) — and decimal's scale
 // and representation members have no float twin.
 func TestNumericMemberParity(t *testing.T) {
+	t.Parallel()
 	shared := map[string]string{ // member → a good argument list
 		"sqrt": "()", "pow": "(2)", "round": `(0, rounding.half_up)`, "round_half_even": "(0)", "round_half_up": "(0)",
 		"round_half_down": "(0)", "round_up": "(0)", "round_down": "(0)", "round_ceiling": "(0)", "round_floor": "(0)",
@@ -21796,17 +22320,24 @@ func TestNumericMemberParity(t *testing.T) {
 // exactly, for every mode — x.round(n, mode) == x.decimal().round(n, mode).float(), and so for round_significant
 // and round_to_multiple. Ties are generated on purpose (k/10^d values), not left to chance.
 func TestFloatRoundingMatchesDecimal(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewSource(1))
 	modes := core.Rounding.Elements()
-	call := func(v core.Value, id member.ID, args ...core.Value) core.Value {
+	call := func(t *testing.T, v core.Value, id member.ID, args ...core.Value) core.Value {
 		r, err := v.CallMember(nil, id, id.String(), args)
 		require.NoError(t, err, "%s.%s%v", v.String(), id.String(), args)
 		return r
 	}
-	viaDecimal := func(f float64, id member.ID, args ...core.Value) core.Value {
-		d := call(core.FloatValue(f), members.Decimal)
-		return call(call(d, id, args...), members.Float)
+	viaDecimal := func(t *testing.T, f float64, id member.ID, args ...core.Value) core.Value {
+		d := call(t, core.FloatValue(f), members.Decimal)
+		return call(t, call(t, d, id, args...), members.Float)
 	}
+	// the values and their places first, in order (one seed); then compared in parallel shards
+	type sample struct {
+		f    float64
+		n, k []int64 // per mode: round's places, round_significant's digits
+	}
+	var samples []sample
 	compared := 0
 	for range 3000 {
 		var f float64
@@ -21822,26 +22353,41 @@ func TestFloatRoundingMatchesDecimal(t *testing.T) {
 			continue // past decimal's 19 places or 38 digits: only float can round it, nothing to compare with
 		}
 		compared++
-		for _, mode := range modes {
-			n := core.IntValue(int64(rng.Intn(10) - 3))
-			want := viaDecimal(f, members.Round, n, mode)
-			got := call(core.FloatValue(f), members.Round, n, mode)
-			require.True(t, got.Equal(want), "%v.round(%v, %q): float %s, decimal %s", f, n, mode, got.String(), want.String())
-
-			k := core.IntValue(int64(rng.Intn(6) + 1))
-			want = viaDecimal(f, members.RoundSignificant, k, mode)
-			got = call(core.FloatValue(f), members.RoundSignificant, k, mode)
-			require.True(t, got.Equal(want), "%v.round_significant(%v, %q): float %s, decimal %s", f, k, mode, got.String(), want.String())
-
-			for _, m := range []string{"0.05", "0.25", "3", "10"} {
-				mf, _ := strconv.ParseFloat(m, 64)
-				md, err := kavun.ValueOf(dec128.FromString(m))
-				require.NoError(t, err)
-				want = viaDecimal(f, members.RoundToMultiple, md, mode)
-				got = call(core.FloatValue(f), members.RoundToMultiple, core.FloatValue(mf), mode)
-				require.True(t, got.Equal(want), "%v.round_to_multiple(%s, %q): float %s, decimal %s", f, m, mode, got.String(), want.String())
-			}
+		sm := sample{f: f}
+		for range modes {
+			sm.n = append(sm.n, int64(rng.Intn(10)-3))
+			sm.k = append(sm.k, int64(rng.Intn(6)+1))
 		}
+		samples = append(samples, sm)
+	}
+	const shards = 8
+	for sh := range shards {
+		t.Run(fmt.Sprint(sh), func(t *testing.T) {
+			t.Parallel()
+			for _, sm := range samples[sh*len(samples)/shards : (sh+1)*len(samples)/shards] {
+				f := sm.f
+				for mi, mode := range modes {
+					n := core.IntValue(sm.n[mi])
+					want := viaDecimal(t, f, members.Round, n, mode)
+					got := call(t, core.FloatValue(f), members.Round, n, mode)
+					require.True(t, got.Equal(want), "%v.round(%v, %q): float %s, decimal %s", f, n, mode, got.String(), want.String())
+
+					k := core.IntValue(sm.k[mi])
+					want = viaDecimal(t, f, members.RoundSignificant, k, mode)
+					got = call(t, core.FloatValue(f), members.RoundSignificant, k, mode)
+					require.True(t, got.Equal(want), "%v.round_significant(%v, %q): float %s, decimal %s", f, k, mode, got.String(), want.String())
+
+					for _, m := range []string{"0.05", "0.25", "3", "10"} {
+						mf, _ := strconv.ParseFloat(m, 64)
+						md, err := kavun.ValueOf(dec128.FromString(m))
+						require.NoError(t, err)
+						want = viaDecimal(t, f, members.RoundToMultiple, md, mode)
+						got = call(t, core.FloatValue(f), members.RoundToMultiple, core.FloatValue(mf), mode)
+						require.True(t, got.Equal(want), "%v.round_to_multiple(%s, %q): float %s, decimal %s", f, m, mode, got.String(), want.String())
+					}
+				}
+			}
+		})
 	}
 	t.Logf("compared %d values × 7 modes × 6 calls", compared)
 	require.True(t, compared > 2000, "only %d values were in decimal's range", compared)
@@ -21895,6 +22441,7 @@ func recvTemplate(recv, typed string) string {
 // text as its string, an element as its code, an error as its kind — must agree. X is the receiver, R the same
 // receiver's own kind of run ("ab", or ['a', 'b'] on the array).
 func TestSequenceMemberParity(t *testing.T) {
+	t.Parallel()
 	type receiver struct{ x, run string }
 	all := []receiver{
 		{`"abca b"`, `"ab"`},
@@ -21917,27 +22464,31 @@ norm = func(v) {
 	return v
 }
 `
-	run := func(code string) core.Value {
+	run := func(t *testing.T, code string) core.Value {
 		file := parse(t, prelude+code)
 		if file == nil {
 			t.FailNow()
 		}
-		res, trace, err := traceCompileRun(file, map[string]core.Value{testOut: core.Undefined}, nil, nil, nil)
-		require.NoError(t, err, "\n"+strings.Join(trace, "\n"))
+		syms := map[string]core.Value{testOut: core.Undefined}
+		res, _, err := traceCompileRun(file, syms, nil, nil, nil, false)
+		require.NoError(t, err, "\n%s", traceOf(t, prelude+code, syms, nil, nil, nil))
 		return res[testOut]
 	}
-	check := func(receivers []receiver, code string) {
-		t.Helper()
-		var want core.Value
-		for i, r := range receivers {
-			src := strings.NewReplacer("X", r.x, "R", r.run).Replace(code)
-			got := run(src)
-			if i == 0 {
-				want = got
-				continue
+	// check runs code on every receiver, as a parallel subtest named name: each answers what the first answers
+	check := func(name string, receivers []receiver, code string) {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var want core.Value
+			for i, r := range receivers {
+				src := strings.NewReplacer("X", r.x, "R", r.run).Replace(code)
+				got := run(t, src)
+				if i == 0 {
+					want = got
+					continue
+				}
+				require.Equal(t, want, got, "%s\n(first receiver: %s)", src, receivers[0].x)
 			}
-			require.Equal(t, want, got, "%s\n(first receiver: %s)", src, receivers[0].x)
-		}
+		})
 	}
 
 	calls := []string{
@@ -21999,7 +22550,7 @@ norm = func(v) {
 		`X.trim(func(e) { return true })`, `X.trim_start('a', func(e) { return true })`, `X.replace(func(e) { return true }, 'z')`,
 	}
 	for _, c := range calls {
-		check(all, `out = norm(try(func() { return `+c+` }))`)
+		check(c, all, `out = norm(try(func() { return `+c+` }))`)
 	}
 
 	// where the verb gives the argument a different role on an array, the text types still agree
@@ -22020,7 +22571,7 @@ norm = func(v) {
 	// a text of several symbols where one symbol is declared (contains_only, the trim set) is a value refusal
 	// (invalid_value) on every text type, and a set mixing a symbol and a run reads on every one
 	for _, c := range textCalls {
-		check(all[:3], `out = norm(try(func() { return `+c+` }))`)
+		check("text/"+c, all[:3], `out = norm(try(func() { return `+c+` }))`)
 	}
 
 	// an undecodable octet is one symbol, its escape, on every text type that holds symbols — the callbacks see
@@ -22040,10 +22591,10 @@ norm = func(v) {
 		`X.cut_exact(2, 1).map(func(p) { return p.len() })`,
 	}
 	for _, c := range escapedCalls {
-		check(escaped, `out = norm(try(func() { return `+c+` }))`)
+		check("escaped/"+c, escaped, `out = norm(try(func() { return `+c+` }))`)
 	}
-	check(escaped, `o := []; X.for_each(func(e) { o.push_in_place(e.int()) }); out = o`)
-	check(escaped, `o := []; for e in X { o.push_in_place(e.int()) }; out = o`)
+	check("escaped/for_each", escaped, `o := []; X.for_each(func(e) { o.push_in_place(e.int()) }); out = o`)
+	check("escaped/for_in", escaped, `o := []; for e in X { o.push_in_place(e.int()) }; out = o`)
 
 	// the _in_place twins exist on the mutable types only; the receiver after the call must match too
 	mutable := all[1:]
@@ -22061,12 +22612,12 @@ norm = func(v) {
 		`trim_in_place(func(e) { return true })`, `replace_in_place(func(e) { return true }, 'z')`,
 	}
 	for _, c := range twins {
-		check(mutable, `x := X; r := try(func() { return x.`+c+` }); out = [norm(r), norm(x)]`)
-		check(mutable, `x := X.freeze(); out = norm(try(func() { return x.`+c+` }))`)
+		check("twin/"+c, mutable, `x := X; r := try(func() { return x.`+c+` }); out = [norm(r), norm(x)]`)
+		check("twin_frozen/"+c, mutable, `x := X.freeze(); out = norm(try(func() { return x.`+c+` }))`)
 	}
 	for _, c := range []string{`remove_in_place(R)`, `keep_in_place(R)`, `remove_suffix_in_place('b')`, `replace_in_place(R, 'z')`, `trim_in_place(R)`,
 		`replace_if_in_place(func(e) { return true }, ['z'])`, `replace_if_in_place(func(e) { return e == 'a' }, R)`} {
-		check(mutable[:2], `x := X; r := try(func() { return x.`+c+` }); out = [norm(r), norm(x)]`)
+		check("twin_text/"+c, mutable[:2], `x := X; r := try(func() { return x.`+c+` }); out = [norm(r), norm(x)]`)
 	}
 }
 
@@ -22074,6 +22625,7 @@ norm = func(v) {
 // receiver's mutability before anything about its arguments: a frozen receiver raises not_mutable however the
 // member was called.
 func TestInPlaceTwinErrors(t *testing.T) {
+	t.Parallel()
 	for _, r := range []struct{ x, typ string }{
 		{`[3, 1]`, "array"}, {`bytes([3, 1])`, "bytes"}, {`runes("ba")`, "runes"},
 	} {
@@ -22114,6 +22666,7 @@ func TestInPlaceTwinErrors(t *testing.T) {
 // (plain or member, deferred or not) and the names of a destructuring assignment. Past it is a compile error. A
 // spread argument counts as one; its elements are not counted (see TestSpread).
 func TestCountLimits(t *testing.T) {
+	t.Parallel()
 	args := func(n int) string { return strings.TrimSuffix(strings.Repeat("1,", n), ",") }
 	names := func(n int) string {
 		s := make([]string, n)
@@ -22146,6 +22699,7 @@ func TestCountLimits(t *testing.T) {
 // width: a closure carries its captured-variable count in two bytes. Past it is a compile error, never a truncated
 // count.
 func TestOperandWidthLimits(t *testing.T) {
+	t.Parallel()
 	names := func(n int) string {
 		s := make([]string, n)
 		for i := range s {
@@ -22169,6 +22723,7 @@ func TestOperandWidthLimits(t *testing.T) {
 // VM's operand stack, the script fails with the same fatal stack_overflow at the top level as inside a function —
 // never a contained Go panic.
 func TestMainFunctionStackBudget(t *testing.T) {
+	t.Parallel()
 	args := func(n int) string { return strings.TrimSuffix(strings.Repeat("1,", n), ",") }
 	expectRun(t, `out = [`+args(2000)+`].len()`, nil, 2000)
 	expectError(t, `out = [`+args(3000)+`]`, nil, "stack_overflow: operand stack")
@@ -22180,6 +22735,7 @@ func TestMainFunctionStackBudget(t *testing.T) {
 
 // An assignment evaluates its right-hand side first, then its target chain left to right, then writes once.
 func TestAssignmentTargetEvaluationOrder(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `
 order := []
 a := {a: {b: 0}}
@@ -22210,6 +22766,7 @@ out = [order, a.a[0]]`, nil, ARR{ARR{"t", "r", "t"}, 15})
 // x.name = r on a type that answers x[k] only refuses as not assignable, the same as every other untabled
 // property write — never as a malformed index.
 func TestPropertyAssignOnIndexOnlyTypes(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{`[1, 2]`, `bytes([1, 2])`, `runes("ab")`} {
 		tn := map[string]string{`[1, 2]`: "array", `bytes([1, 2])`: "bytes", `runes("ab")`: "runes"}[src]
 		expectError(t, `a := `+src+`; a.x = 1`, nil, "not_assignable: type "+tn+" does not support assignment via indexing or field access")
@@ -22219,6 +22776,7 @@ func TestPropertyAssignOnIndexOnlyTypes(t *testing.T) {
 
 // The member opcodes survive a bytecode encode/decode round trip: compile once, serialize, decode, run.
 func TestMemberOpcodesBytecodeRoundTrip(t *testing.T) {
+	t.Parallel()
 	src := `
 out := []
 r := {a: [0, 0]}
@@ -22269,6 +22827,7 @@ out.push_in_place(xs...)
 // Every module-owned type is registered by its module (core.ModuleBuilder.Type), so importing kavun — which imports
 // every builtin module — registers them all under their Kavun names.
 func TestModuleOwnedTypesRegistered(t *testing.T) {
+	t.Parallel()
 	for id, name := range map[uint8]string{
 		value.ExecProcess: "exec.process", value.ExecCommand: "exec.command", value.FsFile: "fs.file",
 		value.FinYearFraction: "fin.year_fraction", value.FinTieredRates: "fin.tiered_rates",
@@ -22282,6 +22841,7 @@ func TestModuleOwnedTypesRegistered(t *testing.T) {
 // A module-owned type answers the free builtins through its own hooks, as an embedder type does
 // (core.IsExtensionType): string(x) is its AsString, so the free form and the member agree.
 func TestModuleOwnedTypesAnswerFreeBuiltins(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `y := import("fin").year_fraction(31, 365)
 out = [string(y) == y.string(), string(y)]`, nil, ARR{true, "31/365"})
 	expectError(t, `out = int(import("fin").year_fraction(31, 365))`, nil, "conversion: cannot convert fin.year_fraction to int")
@@ -22290,6 +22850,7 @@ out = [string(y) == y.string(), string(y)]`, nil, ARR{true, "31/365"})
 // Values carried by type id or builtin slot survive an encode/decode round trip: a builtin module,
 // a module-owned type, a container, a static primitive, a global builtin.
 func TestTypeIDsBytecodeRoundTrip(t *testing.T) {
+	t.Parallel()
 	src := `
 math := import("math")
 fin := import("fin")
@@ -22321,6 +22882,7 @@ out := [math.hypot(3, 4), yf.string(), type_name(yf), [1, 2].len(), 'x', 1.5]
 // A member function read without a call is a bound member: a callable of type_name "function" that dispatches
 // exactly as x.name(args) does, with the receiver captured by value at bind time.
 func TestBoundMember(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `f := "ab".upper; out = f()`, nil, "AB")
 	expectRun(t, `g := func(h) { return h() }; out = g([3, 1].sort)`, nil, ARR{1, 3})
 	expectRun(t, `out = [type_name("ab".upper), is_callable("ab".upper), "ab".upper != undefined]`, nil, ARR{"function", true, true})
@@ -22362,6 +22924,7 @@ func TestBoundMember(t *testing.T) {
 // f.is_same(g). Inside a container a function is a slot: it matches any function, uncompared, and nothing else.
 // Every case runs at O0–O3: a fold must raise where the run raises.
 func TestFunctionEquality(t *testing.T) {
+	t.Parallel()
 	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
 	kinds := []struct{ name, decl, render, hint string }{
 		{"compiled", "f := func(x) { return x }", "<compiled-function:f/1>", core.FunctionEqualityHint},
@@ -22377,55 +22940,61 @@ func TestFunctionEquality(t *testing.T) {
 		{`error("x")`, "error"}, {"'a'", "rune"},
 		{"g", "<compiled-function:g/0>"}, {"len", "<builtin-function:len/1>"}, {`"x".upper`, "<bound-member:string.upper/0>"},
 	}
-	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
-		opts := Opts().Optimize(oc).Symbol("clamp", closure).Skip2ndPass()
-		for _, k := range kinds {
-			pre := k.decl + "; g := func() { return 1 }; "
-			for _, op := range []string{"==", "!="} {
-				for _, o := range others {
-					expectErrorHint(t, pre+"out = f "+op+" "+o.src, opts, "invalid_binary_operator: "+k.render+" "+op+" "+o.typ, k.hint)
-					oh := k.hint
-					switch o.src { // both are functions: the left one's hint
-					case "g", "len":
-						oh = core.FunctionEqualityHint
-					case `"x".upper`:
-						oh = "upper is a function: call it, x.upper()"
+	for level, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+		t.Run(fmt.Sprintf("O%d", level), func(t *testing.T) {
+			t.Parallel()
+			opts := Opts().Optimize(oc).Symbol("clamp", closure).Skip2ndPass()
+			for _, k := range kinds {
+				t.Run(k.name, func(t *testing.T) {
+					t.Parallel()
+					pre := k.decl + "; g := func() { return 1 }; "
+					for _, op := range []string{"==", "!="} {
+						for _, o := range others {
+							expectErrorHint(t, pre+"out = f "+op+" "+o.src, opts, "invalid_binary_operator: "+k.render+" "+op+" "+o.typ, k.hint)
+							oh := k.hint
+							switch o.src { // both are functions: the left one's hint
+							case "g", "len":
+								oh = core.FunctionEqualityHint
+							case `"x".upper`:
+								oh = "upper is a function: call it, x.upper()"
+							}
+							expectErrorHint(t, pre+"out = "+o.src+" "+op+" f", opts, "invalid_binary_operator: "+o.typ+" "+op+" "+k.render, oh)
+						}
+						// the same function, the same value read twice
+						expectErrorHint(t, pre+"out = f "+op+" f", opts, "invalid_binary_operator: "+k.render+" "+op+" "+k.render, k.hint)
 					}
-					expectErrorHint(t, pre+"out = "+o.src+" "+op+" f", opts, "invalid_binary_operator: "+o.typ+" "+op+" "+k.render, oh)
-				}
-				// the same function, the same value read twice
-				expectErrorHint(t, pre+"out = f "+op+" f", opts, "invalid_binary_operator: "+k.render+" "+op+" "+k.render, k.hint)
+					// the presence test answers, on either side
+					expectRun(t, pre+"out = [f == undefined, f != undefined, undefined == f, undefined != f]", opts, ARR{false, true, false, true})
+					// nothing else changes: x ?= y, is_function, is_callable, type_name
+					expectRun(t, pre+"h := undefined; h ?= f; out = [f is function, is_callable(f), type_name(f), h != undefined]", opts, ARR{true, true, "function", true})
+					// the slot rule: a container compares its data; a function slot matches any function slot, uncompared
+					expectRun(t, pre+"out = [[1, f] == [1, g], [f] == [1], [f] == [undefined], [[f]] == [[g]], [f] != [g], [f] != [1]]", opts, ARR{true, false, false, true, false, true})
+					expectRun(t, pre+"out = [{x: 1, area: f} == {x: 1, area: g}, {x: 1, area: f} == {x: 1, area: 3}, {x: 1, area: f} == {x: 1}, {x: 1} == {x: 1, area: f}]", opts, ARR{true, false, false, false})
+					expectRun(t, pre+"out = [dict({a: f}) == dict({a: g}), dict({a: f}) == {a: g}, dict({a: [{b: f}]}) == dict({a: [{b: g}]}), dict({a: f}) == dict({a: 1})]", opts, ARR{true, true, true, false})
+					expectRun(t, pre+"out = [error(f) == error(g), error(f) == error(1)]", opts, ARR{true, false})
+					expectRun(t, pre+"a := [1, f, 2]; out = [a.slice_view(0, 2) == [1, g], a.slice_view(1, 2) == [1]]", opts, ARR{true, false})
+				})
 			}
-			// the presence test answers, on either side
-			expectRun(t, pre+"out = [f == undefined, f != undefined, undefined == f, undefined != f]", opts, ARR{false, true, false, true})
-			// nothing else changes: x ?= y, is_function, is_callable, type_name
-			expectRun(t, pre+"h := undefined; h ?= f; out = [f is function, is_callable(f), type_name(f), h != undefined]", opts, ARR{true, true, "function", true})
-			// the slot rule: a container compares its data; a function slot matches any function slot, uncompared
-			expectRun(t, pre+"out = [[1, f] == [1, g], [f] == [1], [f] == [undefined], [[f]] == [[g]], [f] != [g], [f] != [1]]", opts, ARR{true, false, false, true, false, true})
-			expectRun(t, pre+"out = [{x: 1, area: f} == {x: 1, area: g}, {x: 1, area: f} == {x: 1, area: 3}, {x: 1, area: f} == {x: 1}, {x: 1} == {x: 1, area: f}]", opts, ARR{true, false, false, false})
-			expectRun(t, pre+"out = [dict({a: f}) == dict({a: g}), dict({a: f}) == {a: g}, dict({a: [{b: f}]}) == dict({a: [{b: g}]}), dict({a: f}) == dict({a: 1})]", opts, ARR{true, true, true, false})
-			expectRun(t, pre+"out = [error(f) == error(g), error(f) == error(1)]", opts, ARR{true, false})
-			expectRun(t, pre+"a := [1, f, 2]; out = [a.slice_view(0, 2) == [1, g], a.slice_view(1, 2) == [1]]", opts, ARR{true, false})
-		}
-		// the make_account shape: two objects with the same state and member functions are equal
-		expectRun(t, `make_account := func(n) { return {balance: n, deposit: func(x) { return make_account(n + x) }} }
+			// the make_account shape: two objects with the same state and member functions are equal
+			expectRun(t, `make_account := func(n) { return {balance: n, deposit: func(x) { return make_account(n + x) }} }
 out = [make_account(1) == make_account(1), make_account(1) == make_account(2), make_account(1) != make_account(1)]`, opts, ARR{true, false, false})
-		// a function literal written as an operand is a compile error, parenthesized or not, on either side
-		for _, src := range []string{`out = 1 == func() { return 1 }`, `f := len; out = (a => a) != f`, `out = func() {} == undefined`, `out = ((x => x)) == 1`} {
-			expectErrorHint(t, src, opts, "a function literal cannot be an operand of", core.FunctionEqualityHint)
-		}
-		// a literal anywhere else is not one: called, stored, or inside a container
-		expectRun(t, `out = [(x => x)(1) == 1, [x => x] == [len]]`, opts, ARR{true, true})
-		// a placeholder lambda as an operand (the placeholder wraps only the node it is a direct operand of): its own
-		// message and hint; a placeholder that is the whole comparison compiles
-		for _, c := range []struct{ src, op string }{
-			{`xs := [{phase: "Running"}]; out = xs.keep_if(_.phase == "Running")`, "=="},
-			{`out = _.a == 1`, "=="}, {`out = (_.a) != 1`, "!="}, {`out = 1 == _.a`, "=="}, {`out = [_ + 1 == 2]`, "=="},
-		} {
-			expectErrorHint(t, c.src, opts, "a placeholder expression cannot be an operand of "+c.op, "write the whole test as a function: x => x.name == value")
-		}
-		expectRun(t, `f := _ == 1; g := _ != 1; out = [f(1), f(2), g(1), [1, 2, 1].count_if(_ == 1)]`, opts, ARR{true, false, false, 2})
-		expectRun(t, `xs := [{phase: "Running"}, {phase: "Done"}]; out = xs.keep_if(x => x.phase == "Running").len()`, opts, 1)
+			// a function literal written as an operand is a compile error, parenthesized or not, on either side
+			for _, src := range []string{`out = 1 == func() { return 1 }`, `f := len; out = (a => a) != f`, `out = func() {} == undefined`, `out = ((x => x)) == 1`} {
+				expectErrorHint(t, src, opts, "a function literal cannot be an operand of", core.FunctionEqualityHint)
+			}
+			// a literal anywhere else is not one: called, stored, or inside a container
+			expectRun(t, `out = [(x => x)(1) == 1, [x => x] == [len]]`, opts, ARR{true, true})
+			// a placeholder lambda as an operand (the placeholder wraps only the node it is a direct operand of): its own
+			// message and hint; a placeholder that is the whole comparison compiles
+			for _, c := range []struct{ src, op string }{
+				{`xs := [{phase: "Running"}]; out = xs.keep_if(_.phase == "Running")`, "=="},
+				{`out = _.a == 1`, "=="}, {`out = (_.a) != 1`, "!="}, {`out = 1 == _.a`, "=="}, {`out = [_ + 1 == 2]`, "=="},
+			} {
+				expectErrorHint(t, c.src, opts, "a placeholder expression cannot be an operand of "+c.op, "write the whole test as a function: x => x.name == value")
+			}
+			expectRun(t, `f := _ == 1; g := _ != 1; out = [f(1), f(2), g(1), [1, 2, 1].count_if(_ == 1)]`, opts, ARR{true, false, false, 2})
+			expectRun(t, `xs := [{phase: "Running"}, {phase: "Done"}]; out = xs.keep_if(x => x.phase == "Running").len()`, opts, 1)
+		})
 	}
 }
 
@@ -22433,6 +23002,7 @@ out = [make_account(1) == make_account(1), make_account(1) == make_account(2), m
 // script function value, the same builtin, the same host closure, a bound member of the same member on an equal
 // receiver (a function receiver by identity).
 func TestFunctionIsSame(t *testing.T) {
+	t.Parallel()
 	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		opts := Opts().Optimize(oc).Symbol("clamp", closure).Symbol("clamp2", core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })).Skip2ndPass()
@@ -22468,6 +23038,7 @@ func TestFunctionIsSame(t *testing.T) {
 // the _by keys) raise on ANY function element (key), wherever it sits; a function nested inside an
 // element is a slot of that element's equality.
 func TestFunctionElementSearches(t *testing.T) {
+	t.Parallel()
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		opts := Opts().Optimize(oc)
 		pre := "f := func() { return 1 }; g := func() { return 2 }; xs := [1, f, 2, g, 1]; "
@@ -22527,6 +23098,7 @@ func TestFunctionElementSearches(t *testing.T) {
 // value when the test answers a function. A bound member's hint names the call; another function's names the call
 // and the presence test. Every case runs at O0–O3.
 func TestFunctionTruth(t *testing.T) {
+	t.Parallel()
 	const msg = "invalid_value: a function is neither true nor false in a boolean context"
 	const other = "call it, test presence with cb != undefined, or write cb ?? fallback for a fallback"
 	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
@@ -22616,6 +23188,7 @@ func TestFunctionTruth(t *testing.T) {
 // pair alone decides, so a script function, a builtin and a bound member with the same pair are called alike, and a
 // lambda is the one way to call a callable in another form.
 func TestCallbackForm(t *testing.T) {
+	t.Parallel()
 	// element callbacks, one row per pair
 	expectRun(t, `out = [5, 6].map(func(x) { return x })`, nil, ARR{5, 6})                                                // (1, no): f/1
 	expectRun(t, `out = [5, 6].map(func(i, x) { return [i, x] })`, nil, ARR{ARR{0, 5}, ARR{1, 6}})                        // (2, no): f/2
@@ -22660,6 +23233,7 @@ func TestCallbackForm(t *testing.T) {
 // builtin value (an alias included); a script's own definition of the name is called as written, and an embedder
 // binding of a builtin's name is refused.
 func TestFreeMinMaxSequenceReading(t *testing.T) {
+	t.Parallel()
 	// one argument: the receiver's member, on every type that has it
 	expectRun(t, `out = format([min([3, 1, 2]), max([3, 1, 2]), min("cab"), max(u"cab"), min(bytes("ab")), max(range(1, 4))])`, nil, `[1, 3, 'a', 'c', byte(97), 3]`)
 	expectRun(t, `xs := [3, 1, 2]; out = [min(xs) == xs.min(), max(xs) == xs.max()]`, nil, ARR{true, true})
@@ -22775,6 +23349,7 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 // A builtin module is a namespace: read by name, its functions answer the same builtin-function value every time, a
 // miss is a compile error naming the module; the host sees a module value only through the Go API.
 func TestModuleValue(t *testing.T) {
+	t.Parallel()
 	// members: functions answer the same builtin-function value every time, constants their value
 	expectRun(t, `math := import("math"); out = [math.cbrt(27), math.pi > 3, math.cbrt.is_same(math.cbrt), format(math.cbrt)]`, nil,
 		ARR{3.0, true, true, "<builtin-function:math.cbrt/1>"})
@@ -22819,6 +23394,7 @@ func TestModuleValue(t *testing.T) {
 // unit, a string parses one, an int renders one. Builds are exact on int, round to the nearest ns on float; overflow
 // and NaN raise.
 func TestDurationMembers(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `out = [1.nanoseconds(), 1.microseconds(), 1.milliseconds(), 1.seconds(), 1.minutes(), 1.hours(), 1.days(), 1.weeks()]`, nil,
 		ARR{1, 1000, 1000000, 1000000000, 60000000000, 3600000000000, 86400000000000, 604800000000000})
 	expectRun(t, `out = [1.5.hours(), 0.5.nanoseconds(), (-1.5).milliseconds(), 2.weeks() == 14.days()]`, nil, ARR{5400000000000, 1, -1500000, true})
@@ -22847,6 +23423,7 @@ func TestDurationMembers(t *testing.T) {
 // Properties entry of some registered type or module. A placeholder name is not reserved ahead of its member — the
 // id stays a free reserve until then (embedders bind their own from member.FirstUserDefined).
 func TestEveryBuiltinMemberNameIsAnswered(t *testing.T) {
+	t.Parallel()
 	answered := map[member.ID]bool{}
 	for i := range core.ValueTypes {
 		d := &core.ValueTypes[i]
@@ -22872,6 +23449,7 @@ func TestEveryBuiltinMemberNameIsAnswered(t *testing.T) {
 // "<type>.<member>" of a module-owned type (its type name carries the module prefix), the module-qualified name of a
 // module function — on the call path and on the function value alike.
 func TestArgCountErrorNames(t *testing.T) {
+	t.Parallel()
 	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
 	expectError(t, `import("fin").year_fraction(1, 2).round()`, nil, "wrong_num_arguments: (fin.year_fraction.round) expected (int n, rounding mode), got ()")
 	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (int hi) | (int lo, int hi), got (int, int, int)")
@@ -22888,6 +23466,7 @@ func TestArgCountErrorNames(t *testing.T) {
 // errs.NewRecoverableError(…)). A table entry refuses its count with core.ErrArgCount instead. Test files are not
 // scanned: they build errors of every kind on purpose.
 func TestArgCountSingleSource(t *testing.T) {
+	t.Parallel()
 	allowed := map[string]bool{
 		"core/arg_count.go:ArgCountError": true, // the checker; the VM's script paths reach it via CompiledFunction.ArgCountError
 	}
@@ -22965,6 +23544,7 @@ func TestArgCountSingleSource(t *testing.T) {
 // exception table is the record of every documented divergence of names or counts: the listed types may differ from
 // the rest, and an exception that no longer diverges fails, so the table cannot go stale.
 func TestMemberTemplateParity(t *testing.T) {
+	t.Parallel()
 	const operation = "a pattern is an operation, not a sequence: its members take the subject text as their argument"
 	exceptions := map[string]struct {
 		types  []uint8
@@ -23053,6 +23633,7 @@ func templateParityKey(t *testing.T, tpl string) string {
 // it — accepts the type and answers exactly the value a declared T slot stores (type and value), for every sample
 // value the slot accepts; a value the slot refuses by its range is refused by the conversion too.
 func TestWideningMatchesConversion(t *testing.T) {
+	t.Parallel()
 	samples := map[uint8][]core.Value{
 		value.Int: {core.IntValue(0), core.IntValue(1), core.IntValue(65), core.IntValue(200), core.IntValue(255), core.IntValue(256),
 			core.IntValue(-1), core.IntValue(0x10FFFF), core.IntValue(0x110000), core.IntValue(0xD800), core.IntValue(1 << 53),
@@ -23135,6 +23716,7 @@ func TestWideningMatchesConversion(t *testing.T) {
 // template) takes runes, bytes, a rune and a byte, a bool parameter takes a bool only, a count is an int read under
 // the constructor's name, and the builtins refuse what their declared type refuses.
 func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
+	t.Parallel()
 	// conversion defaults: a T or undefined, an accepted type converted
 	expectRun(t, `out = format([(300).byte(48), (300).byte(b'0'), (55296).rune(65), float("nan").int(true), float("nan").int(undefined)])`,
 		nil, `[byte(48), byte(48), 'A', 1, undefined]`)
@@ -23207,6 +23789,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 // conversion error ("no conversion exists"), module-owned types as much as builtin ones. The exception table holds the free-only cells, each with its reason; an exception that no
 // longer diverges fails, so the table cannot go stale.
 func TestFreeConversionParity(t *testing.T) {
+	t.Parallel()
 	src := `
 fin := import("fin")
 rand := import("rand")
@@ -23332,6 +23915,7 @@ out = [status.pending, undefined, true, false, byte(0), b'A', b'\xff', '\x00', '
 // TestFreeConversionFollowsMember pins the cells the free conversions answer by calling the member — the ones they
 // answered differently before they did — and the scalar bytes()/array() members.
 func TestFreeConversionFollowsMember(t *testing.T) {
+	t.Parallel()
 	// bytes on the scalars: a rune its encoding, an escape its one octet, a byte itself
 	expectRun(t, `out = '8'.bytes()`, nil, []byte{'8'})
 	expectRun(t, `out = 'є'.bytes()`, nil, []byte{0xD1, 0x94})
@@ -23400,6 +23984,9 @@ type callableEntry struct {
 	// invoke calls the entry through the dispatcher and answers its result; call is invoke without the result
 	invoke func(args []core.Value) (core.Value, error)
 	call   func(args []core.Value) error
+	// invokeOn is invoke on another VM that holds the walk's bytecode (walkCallablesAndValues' newVM): a caller
+	// calling entries concurrently gives each goroutine its own
+	invokeOn func(m core.VM, args []core.Value) (core.Value, error)
 }
 
 // shapeOf answers the count set a callable's Signature declares: its template parsed by package signature, or — for an
@@ -23422,14 +24009,14 @@ func shapeOf(t *testing.T, sig core.Signature) signature.Shape {
 // receivers include the world-handle types, built so that calling any member with probe arguments is harmless; a type
 // with a Methods table and no sample fails the walk.
 func walkCallables(t *testing.T) []callableEntry {
-	entries, _ := walkCallablesAndValues(t)
+	entries, _, _ := walkCallablesAndValues(t)
 	return entries
 }
 
 // walkCallablesAndValues is walkCallables with the native probes' values (nativeProbeValues): built by the same
 // script on the same VM as the entries' calls, so a script function among them is called on the VM that holds its
-// code.
-func walkCallablesAndValues(t *testing.T) ([]callableEntry, []core.Value) {
+// code. newVM answers another VM holding the same bytecode (a clone of the script run on it), for invokeOn.
+func walkCallablesAndValues(t *testing.T) ([]callableEntry, []core.Value, func() (*vm.VM, error)) {
 	src := `
 fin := import("fin")
 type status = enum { pending, shipped }
@@ -23494,6 +24081,14 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 					require.NoError(t, err)
 					r.Immutable = false
 					return r.CallMember(machine, mid, mid.String(), args)
+				},
+				invokeOn: func(m core.VM, args []core.Value) (core.Value, error) {
+					r, err := recv.Copy(true)
+					if err != nil {
+						return core.Undefined, fmt.Errorf("copying the receiver: %w", err) // no require off the test's goroutine
+					}
+					r.Immutable = false
+					return r.CallMember(m, mid, mid.String(), args)
 				}})
 		}
 	}
@@ -23520,6 +24115,9 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 				},
 				invoke: func(args []core.Value) (core.Value, error) {
 					return mod.CallMember(machine, mid, mid.String(), args)
+				},
+				invokeOn: func(m core.VM, args []core.Value) (core.Value, error) {
+					return mod.CallMember(m, mid, mid.String(), args)
 				}})
 		}
 	}
@@ -23542,6 +24140,9 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 			},
 			invoke: func(args []core.Value) (core.Value, error) {
 				return fn.Call(machine, args)
+			},
+			invokeOn: func(m core.VM, args []core.Value) (core.Value, error) {
+				return fn.Call(m, args)
 			}})
 	}
 	for i := range entries {
@@ -23551,7 +24152,15 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 			return err
 		}
 	}
-	return entries, nativeProbeValues(probeBuilt)
+	newVM := func() (*vm.VM, error) {
+		cc, err := c.Clone()
+		if err != nil {
+			return nil, err
+		}
+		m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		return m, cc.Run(m)
+	}
+	return entries, nativeProbeValues(probeBuilt), newVM
 }
 
 // TestMemberArity is the count probe — the dispatcher checks the floor, bodies keep bounds and gaps: every callable
@@ -23564,6 +24173,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 // handles built to fail safely), and every function except those of the world modules (fs, exec, os, io, clock), which
 // see their refused counts only.
 func TestMemberArity(t *testing.T) {
+	t.Parallel()
 	entries := walkCallables(t)
 	perOwner := map[string]int{}
 	for _, c := range entries {
@@ -23704,6 +24314,7 @@ var multiFormRows = []struct{ key, src, want string }{
 // and so does a row whose key names no multi-form callable or a count it does not accept. Each row runs at O0 (the
 // harness default), every module granted, and its `out` must render as the row says.
 func TestMultiFormCoverage(t *testing.T) {
+	t.Parallel()
 	multi := map[string]signature.Shape{} // owner.name → its parsed template; a module function is found twice (table and slot)
 	for _, c := range walkCallables(t) {
 		if sh := shapeOf(t, c.sig); len(sh.Readings) > 1 {
@@ -24047,12 +24658,16 @@ type probeNative struct {
 	result *reference.Callable // its reference entry: the declared result
 	invoke func(args []core.Value) (core.Value, error)
 	exc    nativeProbeException
+	// invokeOn is invoke on another VM holding the probes' bytecode (probeNatives' newVM); a native given a receiver
+	// by its exception calls on its own VM either way
+	invokeOn func(m core.VM, args []core.Value) (core.Value, error)
 }
 
 // probeNatives answers the natives the probes hold — every entry walkCallables finds that has no effect on the
-// world —, the probe values, and how many were skipped as world effects. Every native is declared by a function
-// header: an entry with no template or no result declaration fails the test.
-func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, skipped int) {
+// world —, the probe values, how many were skipped as world effects, and newVM: another VM holding the probes'
+// bytecode, for invokeOn. Every native is declared by a function header: an entry with no template or no result
+// declaration fails the test.
+func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, skipped int, newVM func() (*vm.VM, error)) {
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
 	ref, err := reference.ReadFile(filepath.Join(filepath.Dir(self), reference.FileName))
@@ -24074,7 +24689,7 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 		}
 	}
 
-	entries, values := walkCallablesAndValues(t)
+	entries, values, newVM := walkCallablesAndValues(t)
 	for _, c := range entries {
 		require.True(t, c.sig.Template() != "" && c.info().Result != "", "%s: no function header (template %q, result %q)", c.label, c.sig.Template(), c.info().Result)
 		if _, world := probeWorldEffects[c.label]; world {
@@ -24093,7 +24708,7 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 			decl = decls["module:"+c.owner+"."+c.name]
 		}
 		require.True(t, decl != nil, "%s: no reference entry", c.label)
-		exc, invoke := nativeProbeExceptions[c.label], c.invoke
+		exc, invoke, invokeOn := nativeProbeExceptions[c.label], c.invoke, c.invokeOn
 		if exc.recv != "" {
 			require.True(t, c.kind == reference.OwnerType, "%s: a receiver is given for a member only", c.label)
 			recv, err := probeEval(exc.recv, nil, nil)
@@ -24108,11 +24723,19 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 				r.Immutable = false
 				return r.CallMember(machine, mid, name, args)
 			}
+			invokeOn = func(_ core.VM, args []core.Value) (core.Value, error) {
+				r, err := probeEval(exc.recv, nil, nil) // as invoke, without require: off the test's goroutine
+				if err != nil {
+					return core.Undefined, fmt.Errorf("receiver %s: %w", exc.recv, err)
+				}
+				r.Immutable = false
+				return r.CallMember(machine, mid, name, args)
+			}
 		}
 		natives = append(natives, probeNative{label: c.label, names: []string{c.name, c.owner + "." + c.name},
-			shape: shapeOf(t, c.sig), result: decl, invoke: invoke, exc: exc})
+			shape: shapeOf(t, c.sig), result: decl, invoke: invoke, exc: exc, invokeOn: invokeOn})
 	}
-	return natives, values, skipped
+	return natives, values, skipped, newVM
 }
 
 // nativeProbeValues are the values a parameter is probed with: the script-built ones (built answers them: one of every
@@ -24520,6 +25143,62 @@ func probeQuotes(err error, c core.Value) bool {
 	return strings.Contains(e.Message, strconv.Quote(t))
 }
 
+// probeTypeCellsOn is typeCells of one native on a worker of TestNativeTypeProbe: its calls on m (a VM holding the
+// probes' bytecode), with its own copy of every value a call changes (probeOwnCopies), in the probe values and in
+// the planned bases alike.
+func probeTypeCellsOn(m core.VM, values []core.Value, n probeNative, planned [][]typeStep) (failures []string, usedCells, usedOperands map[string]bool) {
+	own, copies := probeOwnCopies(values)
+	steps := make([][]typeStep, len(planned))
+	for ri, reading := range planned {
+		for _, st := range reading {
+			if st.base != nil {
+				base := make([]core.Value, len(st.base))
+				for i, b := range st.base {
+					if c, ok := copies[b]; ok {
+						b = c
+					}
+					base[i] = b
+				}
+				st.base = base
+			}
+			steps[ri] = append(steps[ri], st)
+		}
+	}
+	invokeOn := n.invokeOn
+	n.invoke = func(args []core.Value) (core.Value, error) { return invokeOn(m, args) }
+	return (&nativeProber{values: own}).typeCells(n, steps)
+}
+
+// probeHandleType answers the world-handle type a native is a member of ("fs.file", "exec.command",
+// "exec.process"), or "": the members of one share their receiver — a handle's copy is the same handle —, so
+// TestNativeTypeProbe probes them on its own goroutine, in order.
+func probeHandleType(label string) string {
+	for _, h := range []string{"fs.file", "exec.command", "exec.process"} {
+		if strings.HasPrefix(label, h+".") {
+			return h
+		}
+	}
+	return ""
+}
+
+// probeOwnCopies answers values with every value that a call changes and probeFresh passes as is — a
+// rand.generator: a draw advances it — replaced by its own copy, and the map from each replaced value to its copy: a
+// native probed concurrently with others (TestNativeTypeProbe) shares no state with them.
+func probeOwnCopies(values []core.Value) ([]core.Value, map[core.Value]core.Value) {
+	out := slices.Clone(values)
+	copies := map[core.Value]core.Value{}
+	for i, v := range values {
+		if v.Type == value.RandGenerator && !v.Immutable {
+			c, err := v.Copy(true)
+			if err != nil {
+				panic(err) // as probeFresh: a seeded generator copies
+			}
+			out[i], copies[v] = c, c
+		}
+	}
+	return out, copies
+}
+
 // probeFreshAll answers fresh copies of values to pass (probeFresh).
 func probeFreshAll(xs []core.Value) []core.Value {
 	out := make([]core.Value, len(xs))
@@ -24556,39 +25235,78 @@ func (n probeNative) checkResult(v core.Value, call string) string {
 // Every call that answers a value must answer one of the declared result. A cell of the native's exception overrides
 // the declared outcome for one parameter and type. It answers the failures and the exception parts it used.
 func (p *nativeProber) typeProbe(n probeNative) (failures []string, usedCells map[string]bool, usedArgs map[int]bool, usedOperands map[string]bool) {
-	usedCells, usedArgs, usedOperands = map[string]bool{}, map[int]bool{}, map[string]bool{}
-	fail := func(format string, a ...any) { failures = append(failures, n.label+": "+fmt.Sprintf(format, a...)) }
+	steps, usedArgs := p.typeBases(n)
+	failures, usedCells, usedOperands = p.typeCells(n, steps)
+	return failures, usedCells, usedArgs, usedOperands
+}
+
+// typeStep is one argument position of a type probe, as typeBases plans it: the failures found before its cells,
+// and the valid arguments (base) its cells replace one of — nil: no cells.
+type typeStep struct {
+	pi    int
+	name  string
+	ts    core.TypeSet
+	fails []string
+	base  []core.Value
+}
+
+// typeBases is the first half of typeProbe: per reading and argument position, the declared type and the base
+// (nativeProber.base). It is the half that reads and grows the prober's state (the base cache, the harvested
+// vocabulary), so natives probed concurrently are planned first, one after another, in order (TestNativeTypeProbe).
+func (p *nativeProber) typeBases(n probeNative) (steps [][]typeStep, usedArgs map[int]bool) {
+	usedArgs = map[int]bool{}
+	steps = make([][]typeStep, len(n.shape.Readings))
 	for ri, r := range n.shape.Readings {
-		result := func(v core.Value, err error, call string) {
-			if err == nil {
-				if f := n.checkResult(v, call); f != "" {
-					fail("%s", f)
-				}
-			}
-		}
 		positions := len(r.Params)
 		if r.Rest != "" {
 			positions++ // the rest, by its first element
 		}
 		for pi := range positions {
 			name, typ, soft := probeParamAt(r, pi)
+			st := typeStep{pi: pi, name: name}
+			fail := func(format string, a ...any) { st.fails = append(st.fails, n.label+": "+fmt.Sprintf(format, a...)) }
 			ts, err := probeTypeSet(typ, soft)
 			if err != nil {
 				fail("parameter %s: %v", name, err)
+				steps[ri] = append(steps[ri], st)
 				continue
 			}
 			k, ok := probeCount(n.shape, ri, pi+1)
 			if !ok {
 				fail("parameter %s: no argument count reaches it that only its reading %d accepts", name, ri+1)
+				steps[ri] = append(steps[ri], st)
 				continue
 			}
 			base, err := p.base(n, ri, k, usedArgs)
 			if err != nil {
 				fail("parameter %s: %v", name, err)
-				if base == nil {
-					continue
-				}
 			}
+			st.ts, st.base = ts, base
+			steps[ri] = append(steps[ri], st)
+		}
+	}
+	return steps, usedArgs
+}
+
+// typeCells is the second half of typeProbe: the cells of the planned steps (typeBases), in order, after each step's
+// own failures. It reads p.values and nothing else of the prober, and calls only n.
+func (p *nativeProber) typeCells(n probeNative, steps [][]typeStep) (failures []string, usedCells map[string]bool, usedOperands map[string]bool) {
+	usedCells, usedOperands = map[string]bool{}, map[string]bool{}
+	fail := func(format string, a ...any) { failures = append(failures, n.label+": "+fmt.Sprintf(format, a...)) }
+	result := func(v core.Value, err error, call string) {
+		if err == nil {
+			if f := n.checkResult(v, call); f != "" {
+				fail("%s", f)
+			}
+		}
+	}
+	for _, reading := range steps {
+		for _, st := range reading {
+			failures = append(failures, st.fails...)
+			if st.base == nil {
+				continue
+			}
+			pi, name, ts, base := st.pi, st.name, st.ts, st.base
 			for _, v := range p.values {
 				site := core.StoreSite{Form: core.StoreArgument, Func: n.names[0], Name: name}
 				want := "accepts"
@@ -24667,7 +25385,7 @@ func (p *nativeProber) typeProbe(n probeNative) (failures []string, usedCells ma
 			}
 		}
 	}
-	return failures, usedCells, usedArgs, usedOperands
+	return failures, usedCells, usedOperands
 }
 
 // defaultProbe is the default probe of one native: a call without an optional parameter written with a default
@@ -24806,15 +25524,62 @@ func checkProbeExceptions(t *testing.T, natives []probeNative) {
 // effect on the world; see the probes' comment above nativeProbeException.
 func TestNativeTypeProbe(t *testing.T) {
 	t.Chdir(t.TempDir())
-	natives, values, skipped := probeNatives(t)
+	natives, values, skipped, newVM := probeNatives(t)
 	checkProbeExceptions(t, natives)
 	p := newNativeProber(t, values)
-	cells := 0
+
+	// The bases first, native by native in order: they read and grow the prober's state (typeBases). Then the cells,
+	// which read only the probe values, over a pool of workers: each worker calls on its own VM holding the probes'
+	// bytecode (a script function runs on the VM that holds its code), each native's calls run on one worker, with
+	// its own copy of every value a call changes (probeOwnCopies). The members of a world-handle type share their
+	// receiver (a handle's copy is the same handle, and set_path changes it): they are probed whole (bases, then
+	// cells) during the planning, one after another, as before. The outcomes are reported below in native order.
+	type unit struct {
+		n                       probeNative
+		steps                   [][]typeStep
+		usedArgs                map[int]bool
+		failures                []string
+		usedCells, usedOperands map[string]bool
+	}
+	var units []*unit
 	for _, n := range natives {
 		if n.exc.skip {
 			continue
 		}
-		failures, usedCells, usedArgs, usedOperands := p.typeProbe(n)
+		steps, usedArgs := p.typeBases(n)
+		u := &unit{n: n, steps: steps, usedArgs: usedArgs}
+		if probeHandleType(n.label) != "" {
+			u.failures, u.usedCells, u.usedOperands = p.typeCells(n, steps)
+			u.steps = nil // probed
+		}
+		units = append(units, u)
+	}
+	machines := make([]*vm.VM, runtime.GOMAXPROCS(0))
+	for i := range machines {
+		m, err := newVM()
+		require.NoError(t, err)
+		machines[i] = m
+	}
+	queue := make(chan *unit)
+	var wg sync.WaitGroup
+	for _, m := range machines {
+		wg.Go(func() {
+			for u := range queue {
+				u.failures, u.usedCells, u.usedOperands = probeTypeCellsOn(m, p.values, u.n, u.steps)
+			}
+		})
+	}
+	for _, u := range units {
+		if u.steps != nil {
+			queue <- u
+		}
+	}
+	close(queue)
+	wg.Wait()
+
+	cells := 0
+	for _, u := range units {
+		n, failures, usedCells, usedArgs, usedOperands := u.n, u.failures, u.usedCells, u.usedArgs, u.usedOperands
 		for _, f := range failures {
 			t.Error(f)
 		}
@@ -24852,7 +25617,7 @@ func TestNativeTypeProbe(t *testing.T) {
 // no effect on the world; see the probes' comment above nativeProbeException.
 func TestNativeDefaultProbe(t *testing.T) {
 	t.Chdir(t.TempDir())
-	natives, values, _ := probeNatives(t)
+	natives, values, _, _ := probeNatives(t)
 	p := newNativeProber(t, values)
 	checked := 0
 	for _, n := range natives {
@@ -24882,7 +25647,7 @@ func TestNativeDefaultProbe(t *testing.T) {
 func TestNativeProbesCatchWrongDeclarations(t *testing.T) {
 	t.Chdir(t.TempDir())
 	var format probeNative
-	natives, values, _ := probeNatives(t)
+	natives, values, _, _ := probeNatives(t)
 	for _, n := range natives {
 		if n.label == "bool.format" {
 			format = n
@@ -24950,6 +25715,7 @@ func TestNativeProbesCatchWrongDeclarations(t *testing.T) {
 // kind's table checked against it, both ways: each kind answers every member of its reference type. The reference
 // type `module` has no members: a module answers its functions and constants only.
 func TestReferenceMatchesRuntime(t *testing.T) {
+	t.Parallel()
 	_, self, _, ok := runtime.Caller(0)
 	require.True(t, ok, "locating kavun_test.go")
 	ref, err := reference.ReadFile(filepath.Join(filepath.Dir(self), reference.FileName))
@@ -25241,14 +26007,44 @@ func TestDocExamples(t *testing.T) {
 
 	t.Chdir(t.TempDir()) // a world-module example touches only a scratch directory
 
+	// The blocks run over a pool of workers (each block is its own script on its own VM), and their results are
+	// reported below in block order. A block of a world module (fs, exec, os) touches the shared working directory or
+	// the process: those run one after another, in order, as one unit of the pool.
+	all := examples.All(ref)
+	results := make([]examples.Result, len(all))
+	var world []int
+	units := make(chan []int)
+	var wg sync.WaitGroup
+	for range runtime.GOMAXPROCS(0) {
+		wg.Go(func() {
+			for u := range units {
+				for _, i := range u {
+					results[i] = examples.Runner{}.Run(all[i])
+				}
+			}
+		})
+	}
+	for i, ex := range all {
+		switch {
+		case ex.Block.NoRun:
+		case docExampleTouchesWorld(ex):
+			world = append(world, i)
+		default:
+			units <- []int{i}
+		}
+	}
+	units <- world
+	close(units)
+	wg.Wait()
+
 	var blocks, skipped, checks, resultTypes int
-	for _, ex := range examples.All(ref) {
+	for i, ex := range all {
 		if ex.Block.NoRun {
 			skipped++
 			continue
 		}
 		blocks++
-		res := examples.Runner{}.Run(ex)
+		res := results[i]
 		checks += len(res.Checks)
 		for _, p := range res.Problems {
 			t.Error(p)
@@ -25268,12 +26064,25 @@ func TestDocExamples(t *testing.T) {
 	require.True(t, checks >= 500, "only %d doc example checks ran", checks)
 }
 
+// docExampleTouchesWorld reports whether a doc example may touch the working directory or the process — a block of
+// the fs, exec or os module or of one of their types, or one importing them —, so TestDocExamples runs it alone.
+func docExampleTouchesWorld(ex examples.Example) bool {
+	for _, m := range []string{"fs", "exec", "os"} {
+		if ex.Module == m || ex.Owner == "module "+m || strings.HasPrefix(ex.Owner, "type "+m+".") ||
+			strings.HasPrefix(ex.Type, m+".") || strings.Contains(ex.Block.Code, `import("`+m+`")`) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestFuncInfo pins the descriptor every callable kind answers through Value.FuncInfo: a builtin and a module
 // function (named as a script calls them), a builtin closure, a bound member (named as its count errors are), a
 // script function (its static-path name, its template from the parameter list, its literal's resolved location,
 // shared by every closure of the literal), an embedder callable with no hook of its own (its pair, no name) — and
 // false for a non-callable. A native callable has the zero location.
 func TestFuncInfo(t *testing.T) {
+	t.Parallel()
 	s := kavun.NewScript([]byte(`
 math := import("math")
 mk := func(k) { return func(a, ...rest) { return a * k } }
@@ -25348,6 +26157,7 @@ draw = import("rand").generator(1).draw_int
 // — the same message for a direct, a deferred and a callback call, quoting the parameter list. The name is the
 // definition's: a function assigned elsewhere keeps it. A source module's export is rooted at the module's name.
 func TestFunctionDisplayName(t *testing.T) {
+	t.Parallel()
 	expectRun(t, `f := func(a, b) { return a }; out = format(f)`, nil, "<compiled-function:f/2>")
 	expectRun(t, `x := {a: {b: func(...r) {}}}; out = f"{x.a.b}"`, nil, "<compiled-function:x.a.b/0+>")
 	expectRun(t, `obj := {}; obj["h"] = func(a) {}; out = format(obj.h)`, nil, "<compiled-function:obj.h/1>")
@@ -25387,6 +26197,7 @@ const (
 // for it ("" = no hint). Every row runs through the public embedding API at O0 and at O3, and every hint keeps the
 // hint style (hint.CheckStyle).
 func TestMistakeCorpus(t *testing.T) {
+	t.Parallel()
 	const recoverAndRaise = "defer func() {\n\te := recover()\n\traise(e)\n}()\n"
 	rows := []struct {
 		name   string
@@ -26195,6 +27006,7 @@ func TestMistakeCorpus(t *testing.T) {
 	}{{"O0", compiler.O0()}, {"O3", compiler.O3()}} {
 		for _, row := range rows {
 			t.Run(level.name+"/"+row.name, func(t *testing.T) {
+				t.Parallel()
 				got, hintText := mistakeOutcome(t, row.script, level.oc)
 				require.Equal(t, row.want, got, "outcome")
 				require.Equal(t, row.hint, hintText, "hint")
@@ -26942,6 +27754,7 @@ var situationalMistakes = []struct {
 // every spelling of that hint compiled in the same scope, and none may fail. A second `..` (no chaining) is left
 // to the statement, which refuses it.
 func TestChainHintsCompile(t *testing.T) {
+	t.Parallel()
 	const prelude = "x := 1; y := 2; xs := [1]; ys := [2]; f := func(v) { return v }\nz := "
 	operands := []string{"x", "y", "0", "1", "!y", "xs", "ys", "-x", "f(x)", "x + 1", "(x > 0)", "true", "!f(y)"}
 	ops := []string{"<", "<=", ">", ">=", "==", "!=", "in", "not in", "&", "|", "^", "+", "&&", "??", "..", "is"}
@@ -26951,7 +27764,7 @@ func TestChainHintsCompile(t *testing.T) {
 		_, err := s.Compile()
 		return err
 	}
-	spellings := func(h string) []string {
+	spellings := func(t *testing.T, h string) []string {
 		for _, prefix := range []string{"compare each pair: ", "parenthesize each comparison: ", "parenthesize: ", "parenthesize the type test: ", "write "} {
 			if rest, ok := strings.CutPrefix(h, prefix); ok {
 				rest = strings.TrimSuffix(strings.TrimSuffix(rest, " to compare the results"), " to compare the negation")
@@ -26962,9 +27775,10 @@ func TestChainHintsCompile(t *testing.T) {
 		return nil
 	}
 
+	// the expressions first, in order (one seed, deduplicated); then compiled and checked in parallel shards
 	rng := rand.New(rand.NewSource(37))
 	seen := map[string]bool{}
-	refused, hints, fallbackHints, rangeHints, typeTestHints := 0, 0, 0, 0, 0
+	var exprs []string
 	for len(seen) < 24000 {
 		n := 2 + rng.Intn(3)
 		var sb strings.Builder
@@ -26987,41 +27801,69 @@ func TestChainHintsCompile(t *testing.T) {
 			continue
 		}
 		seen[expr] = true
-		err := compile(prelude + expr)
-		var pe *parser.Error
-		if !errors.As(err, &pe) || pe.Msg == "expected ';', found '..'" {
-			continue
-		}
-		require.True(t, pe.Msg == "comparisons do not chain" || pe.Msg == "a '!' operand of a comparison takes parentheses" ||
-			pe.Msg == "'??' next to '&&', '||', a comparison or '..' takes parentheses" ||
-			pe.Msg == "an operation as a range bound takes parentheses" ||
-			strings.HasPrefix(pe.Msg, "a type test is an operand of '"), "%s: %s", expr, pe.Msg)
-		refused++
-		if pe.Hint == "" {
-			continue
-		}
-		hints++
-		if strings.Contains(expr, " is ") {
-			typeTestHints++
-		}
-		if strings.Contains(pe.Msg, "??") {
-			fallbackHints++
-		}
-		if strings.Contains(pe.Hint, "..") {
-			rangeHints++
-		}
-		require.NoError(t, hint.CheckStyle(pe.Hint), expr)
-		for _, sp := range spellings(pe.Hint) {
-			// the spelling's reading compiles; a comparison of two types that can never be equal (`xs..y == (x in
-			// xs)`) is then refused by its own error (P-33) — another mistake the expression makes, not the hint's
-			err := compile(prelude + sp)
-			var ce *compiler.CompilerError
-			if errors.As(err, &ce) && (strings.HasSuffix(ce.Err.Error(), "a value of one is never equal to a value of the other") ||
-				strings.HasPrefix(ce.Err.Error(), "'is' tests ")) {
-				continue // the test of a known type that is never true: refused by its own error (P-33), as `==`
+		exprs = append(exprs, expr)
+	}
+	type counts struct{ refused, hints, fallbackHints, rangeHints, typeTestHints int }
+	check := func(t *testing.T, exprs []string) (c counts) {
+		for _, expr := range exprs {
+			err := compile(prelude + expr)
+			var pe *parser.Error
+			if !errors.As(err, &pe) || pe.Msg == "expected ';', found '..'" {
+				continue
 			}
-			require.NoError(t, err, fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
+			require.True(t, pe.Msg == "comparisons do not chain" || pe.Msg == "a '!' operand of a comparison takes parentheses" ||
+				pe.Msg == "'??' next to '&&', '||', a comparison or '..' takes parentheses" ||
+				pe.Msg == "an operation as a range bound takes parentheses" ||
+				strings.HasPrefix(pe.Msg, "a type test is an operand of '"), "%s: %s", expr, pe.Msg)
+			c.refused++
+			if pe.Hint == "" {
+				continue
+			}
+			c.hints++
+			if strings.Contains(expr, " is ") {
+				c.typeTestHints++
+			}
+			if strings.Contains(pe.Msg, "??") {
+				c.fallbackHints++
+			}
+			if strings.Contains(pe.Hint, "..") {
+				c.rangeHints++
+			}
+			require.NoError(t, hint.CheckStyle(pe.Hint), expr)
+			for _, sp := range spellings(t, pe.Hint) {
+				// the spelling's reading compiles; a comparison of two types that can never be equal (`xs..y == (x in
+				// xs)`) is then refused by its own error (P-33) — another mistake the expression makes, not the hint's
+				err := compile(prelude + sp)
+				var ce *compiler.CompilerError
+				if errors.As(err, &ce) && (strings.HasSuffix(ce.Err.Error(), "a value of one is never equal to a value of the other") ||
+					strings.HasPrefix(ce.Err.Error(), "'is' tests ")) {
+					continue // the test of a known type that is never true: refused by its own error (P-33), as `==`
+				}
+				require.NoError(t, err, fmt.Sprintf("%s → hint %q: spelling %s", expr, pe.Hint, sp))
+			}
 		}
+		return c
+	}
+	const shards = 8
+	var shard [shards]counts // one slot per shard, read after every shard has finished
+	t.Run("shards", func(t *testing.T) {
+		for k := range shards {
+			t.Run(fmt.Sprint(k), func(t *testing.T) {
+				t.Parallel()
+				shard[k] = check(t, exprs[k*len(exprs)/shards:(k+1)*len(exprs)/shards])
+			})
+		}
+	})
+	if t.Failed() {
+		return
+	}
+	refused, hints, fallbackHints, rangeHints, typeTestHints := 0, 0, 0, 0, 0
+	for _, c := range shard {
+		refused += c.refused
+		hints += c.hints
+		fallbackHints += c.fallbackHints
+		rangeHints += c.rangeHints
+		typeTestHints += c.typeTestHints
 	}
 	t.Logf("%d expressions, %d refused for a chain, a '!', a '??' operand, a range bound or an operator after a type test, %d hints given (%d for '??', %d for '..', %d with a type test), all compile",
 		len(seen), refused, hints, fallbackHints, rangeHints, typeTestHints)
@@ -27089,6 +27931,7 @@ func mistakeOutcome(t *testing.T, src string, oc *compiler.OptimizationConfig) (
 // The hint is the error's hidden part: a script cannot read it, it takes no part in equality, the value codec does
 // not carry it, and copies keep it. The host reads it with RuntimeError.Hint(), which contains a panicking hint.
 func TestErrorHint(t *testing.T) {
+	t.Parallel()
 	caught := "e := func() any r { defer func() { r = recover() }(); \"abc\".uper() }()\n"
 
 	t.Run("NotReadableByScripts", func(t *testing.T) {
@@ -27274,6 +28117,7 @@ const recoverAndRaiseSrc = "defer func() {\n\te := recover()\n\traise(e)\n}()\n"
 // The candidates of a did-you-mean come from the runtime registries: a type's Methods and Properties tables, a
 // module's roster — sorted, each once.
 func TestHintCandidateNames(t *testing.T) {
+	t.Parallel()
 	names := core.MemberNames(value.String)
 	require.True(t, slices.IsSorted(names))
 	require.Equal(t, len(names), len(slices.Compact(slices.Clone(names))))
@@ -27299,6 +28143,7 @@ func TestHintCandidateNames(t *testing.T) {
 // never names a name that already exists there, and keeps the hint style; table C's words are none of Kavun's
 // keywords or builtins, and each one, met by the parser, gives its row's hint.
 func TestHintTables(t *testing.T) {
+	t.Parallel()
 	for name, table := range map[string]hint.Table{"Members": hint.Members, "Names": hint.Names, "Words": hint.Words} {
 		require.NoError(t, table.Check(), name)
 	}
@@ -27441,6 +28286,7 @@ func TestHintTables(t *testing.T) {
 // hint — and in programs with an unrelated syntax error directly after such a name, none of which may get a
 // table C hint (the error has nothing to do with the word).
 func TestHintWordMisfires(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"W := 1\ny := W + 1",
 		"f := func(W) { return W }\ny := f(1)",
@@ -27534,6 +28380,7 @@ func hintReceiverTypes(t *testing.T) map[string]uint8 {
 // receiver with no script, or with no sample value for its type, fails — so a new row, or a new type a row reaches,
 // brings its proof.
 func TestHintAdvice(t *testing.T) {
+	t.Parallel()
 	// a value of each receiver type
 	samples := map[string]string{
 		"array": `[3, 1, 2]`, "string": `"cab"`, "runes": `runes("cab")`, "bytes": `bytes("cab")`, "range": `range(0, 5)`,
@@ -27734,6 +28581,7 @@ func TestHintAdvice(t *testing.T) {
 // parameter's (`expects type int, got function`), with the same hint. The other default slots of an element (array
 // get, min_by, first_if) keep taking a function; a position's (index, index_if) takes an int.
 func TestEndDefaultIsNeverAFunction(t *testing.T) {
+	t.Parallel()
 	type typ struct {
 		full, empty string
 		hints       map[string]string // member → hint
@@ -27838,6 +28686,7 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 // to the scripts that FOLLOW it, one per receiver or operand type the hint fires on in the corpus, and every one
 // must run. A hint the corpus produces with no advice here fails, and so does advice no row produces.
 func TestSituationalHintAdvice(t *testing.T) {
+	t.Parallel()
 	advice := map[string][]string{
 		"write r.?age if the field may be absent": {
 			`r := {name: "a"}; x := r.?age`,
@@ -28664,6 +29513,7 @@ func situationalHintSweep(t *testing.T) {
 // The read of a compound-assignment target carries bc.ReadCompound, which gives its miss the target's hint; bytecode
 // without the flag (compiled before it existed) raises the same error with the plain read's hint.
 func TestHintCompoundTargetFlag(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{"d := dict({a: 1})\nd[\"k\"] += 1", "r := {a: 1}\nr.k += 1"} {
 		run := func(clear bool) (string, string) {
 			file := parse(t, src)
@@ -28705,6 +29555,7 @@ func TestHintCompoundTargetFlag(t *testing.T) {
 // subset's hint only where the type has the Gather hook (this one has not). A compound target's position gets no
 // hint, as on a builtin sequence.
 func TestHintEmbedderPositional(t *testing.T) {
+	t.Parallel()
 	opts := func() *testOpts {
 		return Opts().Symbol("arr", NewStringArrayValue([]string{"one", "two", "three"})).Skip2ndPass()
 	}
@@ -28721,6 +29572,7 @@ func TestHintEmbedderPositional(t *testing.T) {
 // A world module imported without a grant: the hint names the grant call of the gate that refused — the Script's at
 // compile time, the VM's at its reset — and following it, the script runs.
 func TestHintModuleGrant(t *testing.T) {
+	t.Parallel()
 	src := []byte(`fs := import("fs"); x := fs.temp_dir()`)
 	_, err := kavun.NewScript(src).Compile()
 	var ce *compiler.CompilerError
@@ -28759,6 +29611,7 @@ func TestHintModuleGrant(t *testing.T) {
 // An import of a name that is no builtin module and in no mount: the message says so, the hint names the builtin
 // modules close to the name — and a module a mount holds is imported, never hinted at.
 func TestHintUnknownModuleWithMount(t *testing.T) {
+	t.Parallel()
 	compile := func(src string) error {
 		s := kavun.NewScript([]byte(src))
 		require.NoError(t, s.MountModules("", fstest.MapFS{"maths.kvn": {Data: []byte(`export one := 1`)}}))
@@ -28783,13 +29636,14 @@ func TestHintUnknownModuleWithMount(t *testing.T) {
 // alias of the receiver sees the result; a callback that raises midway, a function element or key, and a refused
 // argument leave the receiver untouched.
 func TestCompactionTwins(t *testing.T) {
+	t.Parallel()
 	type sample struct{ typ, x string }
 	samples := []sample{
 		{"array", `[]`}, {"array", `[1, 2, 3]`}, {"array", `[1, 2, 2, 3, 1, 3, 3, 4, 1]`},
-		{"array", `array(0..1500) + array(0..1500)`}, {"array", `[[1], [1], "a", 2, [1], "a"]`},
-		{"bytes", `bytes("")`}, {"bytes", `bytes("abc")`}, {"bytes", `bytes("aabbcabbca")`}, {"bytes", `bytes("abcab") * 700`},
-		{"runes", `runes("")`}, {"runes", `runes("abc")`}, {"runes", `runes("aabbcabbca")`}, {"runes", `runes("abcab") * 700`},
-	}
+		{"array", `array(0..520) + array(0..520)`}, {"array", `[[1], [1], "a", 2, [1], "a"]`},
+		{"bytes", `bytes("")`}, {"bytes", `bytes("abc")`}, {"bytes", `bytes("aabbcabbca")`}, {"bytes", `bytes("abcab") * 210`},
+		{"runes", `runes("")`}, {"runes", `runes("abc")`}, {"runes", `runes("aabbcabbca")`}, {"runes", `runes("abcab") * 210`},
+	} // the long samples (1040 / 1050 positions) are just past seq.BitsBuf's 1024: MakeBits' heap path
 	calls := map[string][]string{
 		"array": {`keep(1, 3)`, `remove(1, 3)`, `keep(9)`, `remove(9)`, `keep([1], "a")`, `remove(x)`, `keep(x)`,
 			`keep_if(e => { LOG.push_in_place(e); return e == 1 || e == 3 })`,
@@ -28807,21 +29661,24 @@ func TestCompactionTwins(t *testing.T) {
 	}
 	calls["runes"] = slices.Clone(calls["bytes"])
 	calls["runes"][10] = `keep_if(e => { LOG.push_in_place(e); return e != 'b' })`
-	for _, s := range samples {
-		for _, call := range calls[s.typ] {
-			m, rest, _ := strings.Cut(call, "(")
-			if strings.Contains(call, "slice_view") && strings.HasPrefix(s.x, s.typ+`("")`) {
-				continue // no view of two elements on an empty receiver
-			}
-			pure := strings.ReplaceAll(call, "LOG", "lp")
-			twin := m + "_in_place(" + strings.ReplaceAll(rest, "LOG", "lt")
-			expectRun(t, `lp := []; lt := []; x := `+s.x+`; b := x
+	for i, s := range samples {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			for _, call := range calls[s.typ] {
+				m, rest, _ := strings.Cut(call, "(")
+				if strings.Contains(call, "slice_view") && strings.HasPrefix(s.x, s.typ+`("")`) {
+					continue // no view of two elements on an empty receiver
+				}
+				pure := strings.ReplaceAll(call, "LOG", "lp")
+				twin := m + "_in_place(" + strings.ReplaceAll(rest, "LOG", "lt")
+				expectRun(t, `lp := []; lt := []; x := `+s.x+`; b := x
 p := x.`+pure+`
 r := x.`+twin+`
 require(x == p && b == p && r == p, [x, p])
 require(lp == lt, [lp, lt])
 out = true`, nil, true)
-		}
+			}
+		})
 	}
 
 	// a refusal leaves the receiver (and an alias of it) untouched
@@ -28875,19 +29732,20 @@ out = true`, nil, true)
 // a length-keeping twin writes through a view into its source, and a callback that changes the receiver (P-31)
 // never reaches a Go panic.
 func TestSpanSortSpliceTwins(t *testing.T) {
+	t.Parallel()
 	type sample struct{ typ, x string }
 	grown := func(typ, a, b string) string { // spare capacity: built by push_in_place
 		return `func() { a := ` + typ + `; for i := 0; i < 11; i++ { a.push_in_place(if i % 3 == 0 then ` + a + ` else ` + b + `) }; return a }()`
 	}
 	samples := []sample{
 		{"array", `[]`}, {"array", `[1]`}, {"array", `[1, 2, 3]`}, {"array", `[1, 1, 2, 3, 1, 3, 2, 1, 1]`},
-		{"array", `[undefined, 1, undefined, 2, undefined]`}, {"array", `array(0..1500) + array(1500..0) + [1, 1]`},
+		{"array", `[undefined, 1, undefined, 2, undefined]`}, {"array", `array(0..520) + array(520..0) + [1, 1]`},
 		{"array", `[[2], 1, "a", [1], 1, "a"]`}, {"array", grown("[]", "1", "2")},
 		{"bytes", `bytes("")`}, {"bytes", `bytes("a")`}, {"bytes", `bytes(" aab ca\x00")`}, {"bytes", `bytes("aabca")`},
-		{"bytes", `bytes("ab") + bytes("cab") * 700 + bytes("a")`}, {"bytes", grown(`bytes("")`, "b'a'", "b'c'")},
+		{"bytes", `bytes("ab") + bytes("cab") * 341 + bytes("a")`}, {"bytes", grown(`bytes("")`, "b'a'", "b'c'")},
 		{"runes", `runes("")`}, {"runes", `runes("a")`}, {"runes", `runes(" aab ca\x00")`}, {"runes", `runes("aabca")`},
-		{"runes", `runes("ab") + runes("cab") * 700 + runes("a")`}, {"runes", grown(`runes("")`, "'a'", "'c'")},
-	}
+		{"runes", `runes("ab") + runes("cab") * 341 + runes("a")`}, {"runes", grown(`runes("")`, "'a'", "'c'")},
+	} // the long samples (1042 / 1026 positions) are just past seq.BitsBuf's 1024: MakeBits' heap path
 	calls := map[string][]string{
 		"array": {`trim()`, `trim(1)`, `trim(1, undefined)`, `trim_start(1)`, `trim_end(1)`, `trim(9)`, `trim(x...)`,
 			`trim_if(e => { LOG.push_in_place(e); return e == 1 || e == undefined })`,
@@ -28919,16 +29777,18 @@ func TestSpanSortSpliceTwins(t *testing.T) {
 	}
 	calls["runes"] = slices.Clone(calls["bytes"])
 	calls["runes"][7] = `trim_if(e => { LOG.push_in_place(e); return e == 'a' })`
-	for _, s := range samples {
-		for _, call := range calls[s.typ] {
-			if strings.Contains(call, "slice_view") && (strings.HasPrefix(s.x, s.typ+`("")`) || strings.HasPrefix(s.x, s.typ+`("a")`)) {
-				continue // no view of two elements on a shorter receiver
-			}
-			m, rest, _ := strings.Cut(call, "(")
-			pure := strings.ReplaceAll(call, "LOG", "lp")
-			twin := m + "_in_place(" + strings.ReplaceAll(rest, "LOG", "lt")
-			// where the pure form raises (sort on mixed types, …), the twin raises the same kind, untouched
-			expectRun(t, `attempt := func(f) any result { defer func(){ e := recover(); if e != undefined { result = ["raised", e.kind()] } }(); result = ["ok", f()] }
+	for i, s := range samples {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			for _, call := range calls[s.typ] {
+				if strings.Contains(call, "slice_view") && (strings.HasPrefix(s.x, s.typ+`("")`) || strings.HasPrefix(s.x, s.typ+`("a")`)) {
+					continue // no view of two elements on a shorter receiver
+				}
+				m, rest, _ := strings.Cut(call, "(")
+				pure := strings.ReplaceAll(call, "LOG", "lp")
+				twin := m + "_in_place(" + strings.ReplaceAll(rest, "LOG", "lt")
+				// where the pure form raises (sort on mixed types, …), the twin raises the same kind, untouched
+				expectRun(t, `attempt := func(f) any result { defer func(){ e := recover(); if e != undefined { result = ["raised", e.kind()] } }(); result = ["ok", f()] }
 lp := []; lt := []; x := `+s.x+`; b := x; c := copy(x)
 p := attempt(func(){ return x.`+pure+` })
 r := attempt(func(){ return x.`+twin+` })
@@ -28939,7 +29799,8 @@ if p[0] == "ok" {
 	require(p[1] == r[1] && x == c && b == c, [p, r, x])
 }
 out = true`, nil, true)
-		}
+			}
+		})
 	}
 
 	// a refusal leaves the receiver (and an alias of it) untouched
@@ -29035,6 +29896,7 @@ out = true`, nil, true)
 // TestDictCallbackSkipsDeletedKeys pins that a dict callback member visits only the keys still present when it
 // reaches them: a key an earlier call deleted (P-31) is neither visited nor in the result.
 func TestDictCallbackSkipsDeletedKeys(t *testing.T) {
+	t.Parallel()
 	const cb = `func(k, v) { require(v != undefined, k); lg.push_in_place(k); d.remove_in_place("c"); return R }`
 	for _, c := range []struct{ call, want string }{
 		{`d.keep_if(CB(true))`, `dict({a: 1, b: 2, d: 4})`},
@@ -29068,6 +29930,7 @@ out = true`, nil, true)
 // TestAddItemBuffers pins the add members that read their items into a caller's buffer (a twin's stack array, or the
 // pure form's result directly): past the buffer's size, with mixed item kinds, and all-or-nothing on a refusal.
 func TestAddItemBuffers(t *testing.T) {
+	t.Parallel()
 	const try = `try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); f(); result = "NO RAISE" }
 `
 	for _, c := range []struct{ x, call, want string }{

@@ -596,6 +596,7 @@ func init() {
 // which made an embedder type structurally unable to be equal to any of them. undefined is the one
 // sanctioned exception — see core/undefined.go's undefinedTypeEqual.
 func TestEmbedderTypeEqualityDelegation(t *testing.T) {
+	t.Parallel()
 	fs := &core.FormatSpec{Text: "d"}
 	builtins := []struct {
 		name string
@@ -666,6 +667,7 @@ func TestEmbedderTypeEqualityDelegation(t *testing.T) {
 // `a == len`. string-array is callable AND a container with its own Equal, IsTrue and Len; counter is callable with
 // its own Equal and IsTrue.
 func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
+	t.Parallel()
 	sa := func(xs ...string) core.Value { return NewStringArrayValue(xs) }
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		opts := func() *testOpts {
@@ -783,6 +785,7 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 // non-commutative operators, where the reflected branch has to compute "other op v", not "v op
 // other".
 func TestEmbedderTypeBinaryOpDelegation(t *testing.T) {
+	t.Parallel()
 	box := func(v core.Value) core.Value { return NewBoxValue(v) }
 
 	cases := []struct {
@@ -906,6 +909,7 @@ func TestIndexable(t *testing.T) {
 
 // An embedder sequence (Positional, Len, AccessIndex, Slice) destructures by position like a builtin one.
 func TestEmbedderPositionalUnpack(t *testing.T) {
+	t.Parallel()
 	opts := func() *testOpts {
 		return Opts().Symbol("arr", NewStringArrayValue([]string{"one", "two", "three"})).Skip2ndPass()
 	}
@@ -981,6 +985,7 @@ func TestIndexAssignable(t *testing.T) {
 }
 
 func TestIterable(t *testing.T) {
+	t.Parallel()
 	strArr := func() core.Value {
 		return NewStringArrayValue([]string{"one", "two", "three"})
 	}
@@ -991,6 +996,7 @@ func TestIterable(t *testing.T) {
 }
 
 func TestHostHookPanic_ContainedAsFatalInternalError(t *testing.T) {
+	t.Parallel()
 	// A panicking host hook must never cross Compiled.Run. It becomes a fatal internal error, so a script-level
 	// recover() does NOT see it, and the same VM stays usable for the next run.
 	src := `f := func() any r { defer func(){ e := recover(); if e != undefined { r = "recovered" } }(); r = p.kaboom() }
@@ -1032,6 +1038,7 @@ func TestHostHookPanic_ContainedAsFatalInternalError(t *testing.T) {
 }
 
 func TestCompiled_CustomObject(t *testing.T) {
+	t.Parallel()
 	c := compile(t, `r = (t<130)`, MAP{"r": core.Undefined, "t": NewCustomNumberValue(123)})
 	compiledRun(t, c)
 	compiledGet(t, c, "r", true)
@@ -1044,6 +1051,7 @@ func TestCompiled_CustomObject(t *testing.T) {
 // An embedder type answers members from its tables (ids bound at init, emitted by the compiler) and falls back to
 // its name hook for everything else; a property with no Set is read-only.
 func TestEmbedderMemberTables(t *testing.T) {
+	t.Parallel()
 	opts := Opts().Symbol("x", core.Value{Type: MyTabled, Data: 6}).Skip2ndPass()
 	expectRun(t, `out = x.scaled(7)`, opts, 42)
 	expectRun(t, `out = x.label`, opts, "#6")
@@ -1073,6 +1081,7 @@ func TestEmbedderMemberTables(t *testing.T) {
 // A free conversion on a host type calls the type's conversion entry; without one the type's hooks answer
 // (docs/extending_types.md). An entry that is not pure with ([default]) cannot be registered (TestMemberTablesValidation).
 func TestEmbedderFreeConversions(t *testing.T) {
+	t.Parallel()
 	tabled := Opts().Symbol("x", core.Value{Type: MyTabled, Data: 6}).Skip2ndPass()
 	expectRun(t, `out = string(x)`, tabled, "member:6")
 	expectRun(t, `out = x.string()`, tabled, "member:6")
@@ -1098,6 +1107,7 @@ func TestEmbedderFreeConversions(t *testing.T) {
 // builtin types only: len through Len, copy_shallow through Copy, freeze_shallow through the header; a host type
 // without the hook keeps the hook's own refusal (remove: no Delete hook, not_deletable).
 func TestBuiltinsServeHostTypeHooks(t *testing.T) {
+	t.Parallel()
 	xs := Opts().Symbol("x", NewStringArrayValue([]string{"a", "b", "c"})).Skip2ndPass()
 	expectRun(t, `out = len(x)`, xs, 3)
 	expectRun(t, `out = copy_shallow(x) == x`, xs, true)
@@ -1218,6 +1228,7 @@ func TestModuleBuilderRefusals(t *testing.T) {
 
 // The builtin modules register each type they own under its full name and their own type under `module`.
 func TestModuleOwnedTypeNames(t *testing.T) {
+	t.Parallel()
 	for name, id := range map[string]uint8{
 		"fin.year_fraction": value.FinYearFraction, "fin.tiered_rates": value.FinTieredRates,
 		"fin.tiered_charges": value.FinTieredCharges, "fin.dated_rates": value.FinDatedRates,

@@ -67,6 +67,7 @@ func scriptName(src string, idx int) string {
 
 // Static cases — small hand-built bytecode snippets with known stack heights.
 func TestComputeMaxStack_Static(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		ins  bc.Instructions
@@ -204,6 +205,7 @@ func TestComputeMaxStack_Static(t *testing.T) {
 // Ensures that analyzeOp panics on an unknown opcode. This is a guard against forgetting to extend the analyzer
 // when a new opcode is introduced.
 func TestComputeMaxStack_UnknownOpcodePanics(t *testing.T) {
+	t.Parallel()
 	// 0xFF is well outside the range of currently defined opcodes.
 	ins := bc.Instructions{bc.Instruction{Op: 0xFF}}
 	defer func() {
@@ -225,6 +227,7 @@ func TestComputeMaxStack_UnknownOpcodePanics(t *testing.T) {
 // A conditional jump whose taken branch pops more than the stack holds is a compiler defect: the analyzer panics
 // instead of clamping the height to zero.
 func TestComputeMaxStack_TakenBranchUnderflowPanics(t *testing.T) {
+	t.Parallel()
 	ins := bc.Instructions{
 		compiler.NewPushUndefined(),   // height 1
 		compiler.NewJumpDefined(2, 3), // pops the tested value; taken pops 2 more: -2
@@ -248,6 +251,7 @@ func TestComputeMaxStack_TakenBranchUnderflowPanics(t *testing.T) {
 // (which always ends with Suspend). The `inner` slice lists expected MaxStack values for nested compiled functions in the
 // order they appear in the constants table.
 func TestComputeMaxStack_Compile_Exact(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		src   string
@@ -592,6 +596,7 @@ func TestComputeMaxStack_Compile_Exact(t *testing.T) {
 // If MaxStack were undersized for any inner function, the VM's CallFunction stack-bound check would trip and Run() would
 // return an error.
 func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
+	t.Parallel()
 	scripts := []string{
 		// Key lists and name forms in a loop: AccessIndexN leaves one value for 1 + N
 		`a := [1, 2, 3]; r := {x: 1}; s := 0
@@ -784,6 +789,7 @@ func TestComputeMaxStack_Compile_RunOK(t *testing.T) {
 // Adds coverage for opcodes not exercised by the original static cases — defer, method calls, closures with frees,
 // selector assignments, and big array literals.
 func TestComputeMaxStack_StaticExtended(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		ins  bc.Instructions

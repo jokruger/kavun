@@ -26,6 +26,7 @@ import (
 )
 
 func TestValueMarkImmutableDeep(t *testing.T) {
+	t.Parallel()
 	t.Run("scalar", func(t *testing.T) {
 		v := core.IntValue(5)
 		v.MarkImmutableDeep()
@@ -121,6 +122,7 @@ func TestValueMarkImmutableDeep(t *testing.T) {
 // next to midnight (Santiago and Havana swallow midnight, Tehran and Kyiv do not): the answer is the FIRST
 // instant whose local date is d — it reads d, and one nanosecond earlier does not.
 func TestDateStartOfDaySweep(t *testing.T) {
+	t.Parallel()
 	for _, z := range []string{"America/Santiago", "America/Havana", "Asia/Tehran", "Europe/Kyiv", "UTC"} {
 		loc, err := core.LoadZone(z)
 		require.NoError(t, err)
@@ -279,11 +281,20 @@ func TestDescriptorHookValidation(t *testing.T) {
 		{core.ValueTypeDescr{AssignIndexMany: writeMany}, "AssignIndexMany requires AssignIndex"},
 		{core.ValueTypeDescr{AccessIndex: read, AssignIndexMany: writeMany}, "AssignIndexMany requires AssignIndex"},
 	}
+	// shape is what a registration of 202 would change: its positional flag and which index hooks it has
+	shape := func() string {
+		d := core.ValueTypes[202]
+		return fmt.Sprint(d.Positional, d.Len != nil, d.AccessIndex != nil, d.AccessIndexMany != nil, d.Gather != nil,
+			d.AssignIndex != nil, d.AssignIndexMany != nil)
+	}
 	for _, c := range cases {
+		// a refused registration changes nothing: the descriptor stays what it was (none on a first run; the one
+		// this test registers last, on a repeated run such as -count=2)
+		before := shape()
 		err := core.SetValueType(202, "core_test.t202", c.d)
 		require.Error(t, err, c.msg)
 		require.Equal(t, "host: (SetValueType) type 202: "+c.msg, err.Error())
-		require.False(t, core.ValueTypes[202].Positional, c.msg+": a refused type is not registered")
+		require.Equal(t, before, shape(), c.msg+": a refused type is not registered")
 	}
 	require.NoError(t, core.SetValueType(202, "core_test.t202", core.ValueTypeDescr{Positional: true, Len: length, AccessIndex: read,
 		AccessIndexMany: readMany, Gather: gather, AssignIndex: write, AssignIndexMany: writeMany}))
@@ -336,6 +347,7 @@ func TestWriteManyRefusals(t *testing.T) {
 // runs a single write that could succeed. The descriptor is installed straight into the registry at a free builtin
 // id (no builtin type takes a selector write today, TestBuiltinSelectorWrites) and restored afterwards.
 func TestWriteNamesSelectorWriter(t *testing.T) {
+	t.Parallel()
 	id := uint8(value.FirstUserDefinedType - 1)
 	for builtinTypeIDs[id] {
 		id--
@@ -388,6 +400,7 @@ func TestWriteNamesSelectorWriter(t *testing.T) {
 // write, which is what lets the name form x.(a, b) = v answer the single write's error for it. A builtin type that
 // starts taking selector writes changes this list on purpose.
 func TestBuiltinSelectorWrites(t *testing.T) {
+	t.Parallel()
 	takes := []uint8{}
 	for id := range core.ValueTypes {
 		if builtinTypeIDs[uint8(id)] && core.ValueTypes[id].TakesSelectorWrite() {
@@ -415,6 +428,7 @@ var builtinTypeIDs = func() map[uint8]bool {
 // + 32, every builtin descriptor is registered below 192, the module ids fill 112–143 and the module-owned ids
 // 144–191, and the embedder space starts at 192.
 func TestTypeIDLayout(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, uint8(0), value.Undefined)
 	require.Equal(t, uint8(15), value.LastPrimitiveType)
 	for _, id := range []uint8{value.Undefined, value.Bool, value.Byte, value.Rune, value.Int, value.Float, value.Date} {
@@ -461,6 +475,7 @@ func TestTypeIDLayout(t *testing.T) {
 // with an error, never a panic: every truncation, trailing bytes, a template that does not parse, a layout or
 // source map field out of range, a variadic proto with no parameter slot. An empty template decodes as the bare pair.
 func TestCompiledFunctionCodec(t *testing.T) {
+	t.Parallel()
 	proto := &core.FunctionProto{
 		Instructions:  bc.Instructions{{Op: opcodes.Return, Op1: 0}},
 		SourceMap:     map[int]core.Pos{0: 7},
@@ -589,6 +604,7 @@ func TestCompiledFunctionCodec(t *testing.T) {
 }
 
 func TestCodeIsNotData(t *testing.T) {
+	t.Parallel()
 	ins := bc.Instructions{{Op: opcodes.Return, Op1: 0}}
 	for _, c := range []struct {
 		v    core.Value
@@ -648,6 +664,7 @@ func TestCodeIsNotData(t *testing.T) {
 }
 
 func TestValuePtrTypeName(t *testing.T) {
+	t.Parallel()
 	x := core.IntValue(1)
 	require.Equal(t, "<value-ptr:int>", core.NewValuePtrValue(&x).TypeName())
 	require.Equal(t, "<value-ptr:nil>", core.NewValuePtrValue(nil).TypeName())
@@ -656,6 +673,7 @@ func TestValuePtrTypeName(t *testing.T) {
 // A function's display name is its Name, or for an anonymous one "anonymous@" and its location spelled as a trace
 // line spells it ("anonymous" alone with no location); the render and the wrong-count error use it.
 func TestFuncInfoDisplayName(t *testing.T) {
+	t.Parallel()
 	loc := core.Loc{File: "q.kvn", Line: 12, Column: 5}
 	require.Equal(t, "q.kvn:12:5", loc.String())
 	require.Equal(t, "12:5", core.Loc{Line: 12, Column: 5}.String())
@@ -700,6 +718,7 @@ func TestFuncInfoDisplayName(t *testing.T) {
 // The single-read hooks answer three outcomes — the part, a miss (found false, nil error), or an error for what is
 // not a miss — and never build a miss error themselves; MissError is the one that does.
 func TestSingleReadOutcomes(t *testing.T) {
+	t.Parallel()
 	arr := core.NewArrayValue([]core.Value{core.IntValue(1), core.IntValue(2)}, false)
 	dict := core.NewDictValue(map[string]core.Value{"a": core.IntValue(1), "u": core.Undefined}, false)
 	rec := core.NewRecordValue(map[string]core.Value{"a": core.IntValue(1)}, false)
@@ -770,6 +789,7 @@ func TestSingleReadOutcomes(t *testing.T) {
 // with a soft bound reversed bounds are the empty slice; undefined raises key_not_found when strict and answers
 // undefined with a soft bound. The SliceSoft bits are the instructions' Op1 bits.
 func TestSliceHooks(t *testing.T) {
+	t.Parallel()
 	require.Equal(t, uint8(core.SliceSoftLow), bc.SliceSoftLow)
 	require.Equal(t, uint8(core.SliceSoftHigh), bc.SliceSoftHigh)
 
@@ -945,6 +965,7 @@ var declaredTypeNames = []string{"bool", "int", "float", "decimal", "byte", "run
 // The registry answers every builtin name with its ids — `function` its four kinds — and back; `any`, a frozen
 // container's render name and the iterators' are no type names.
 func TestTypeNameRegistryBuiltins(t *testing.T) {
+	t.Parallel()
 	want := map[string][]uint8{
 		"undefined": {value.Undefined}, "bool": {value.Bool}, "byte": {value.Byte}, "rune": {value.Rune},
 		"int": {value.Int}, "float": {value.Float}, "date": {value.Date}, "string": {value.String},
@@ -1182,6 +1203,7 @@ func TestTypeSetStoreCells(t *testing.T) {
 // int within ±2^53; a byte and a rune convert by their text — a byte 128…255 is its octet escape, a rune is a byte
 // when ASCII or an escape. Past them the store raises invalid_value.
 func TestTypeSetStoreRanges(t *testing.T) {
+	t.Parallel()
 	cells := []struct {
 		declared string
 		v        core.Value
@@ -1231,6 +1253,7 @@ func TestTypeSetStoreRanges(t *testing.T) {
 // Several types: an exact member first, else the first listed type that accepts the value's TYPE, converted — never a
 // rank of widenings, never the particular value (300 into byte | float picks byte and raises).
 func TestTypeSetStoreSeveral(t *testing.T) {
+	t.Parallel()
 	cells := []struct {
 		declared []string
 		v        core.Value
@@ -1309,6 +1332,7 @@ func TestTypeSetStoreAbsence(t *testing.T) {
 // The refusal's three message forms (variable, argument, result) and the range refusal's prefix, built in one place;
 // the declared set renders as its members' names joined by " | ", `any` for none.
 func TestTypeSetStoreMessages(t *testing.T) {
+	t.Parallel()
 	set := mustTypeSet(t, false, "int")
 	cases := []struct {
 		at   core.StoreSite
@@ -1361,6 +1385,7 @@ func TestTypeSetStoreMessages(t *testing.T) {
 // An int too large to be exactly a float reads the same wherever it is refused: the float parameter reader and a
 // declared float slot's argument store answer one message.
 func TestFloatRangeOneWording(t *testing.T) {
+	t.Parallel()
 	n := core.IntValue(1<<53 + 1)
 	_, readErr := core.FloatArg("f", "x", n)
 	_, storeErr := mustTypeSet(t, false, "float").Store(n, core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "x"})
@@ -1370,6 +1395,7 @@ func TestFloatRangeOneWording(t *testing.T) {
 
 // A type listed again is dropped, keeping each type's first place; the set stores and renders as the shorter list.
 func TestTypeSetDuplicates(t *testing.T) {
+	t.Parallel()
 	set := mustTypeSet(t, false, "string", "int", "string", "int")
 	require.Equal(t, 2, len(set.Members))
 	require.Equal(t, "string | int", set.String())
@@ -1382,6 +1408,7 @@ func TestTypeSetDuplicates(t *testing.T) {
 
 // The zero TypeSet is no declared type: a store into it that finds nothing to store is a fatal internal error.
 func TestTypeSetZero(t *testing.T) {
+	t.Parallel()
 	_, err := core.TypeSet{}.Store(core.IntValue(1), storeAtX)
 	e := errs.AsError(err)
 	require.True(t, e != nil && e.Kind == errs.KindInternal && !e.Recoverable, "%v", err)

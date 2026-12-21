@@ -60,6 +60,7 @@ func loadContext(t *testing.T) *Context {
 // (a page there that nothing renders is stale). It first pins the emitter's line width: no generated kavun_gen.go
 // line is wider than maxLine.
 func TestGeneratedInSync(t *testing.T) {
+	t.Parallel()
 	// every kavun_gen.go the generator produces for the repository stays within maxLine
 	root := repoRoot(t)
 	dirs, err := ResolvePatterns(root, []string{"./..."})
@@ -135,6 +136,7 @@ func TestGeneratedInSync(t *testing.T) {
 // kavun_gen.go of core naming a Go function that no longer exists cannot stop `go generate` from building its tools.
 // Leaf sub-packages of core (core/value, core/token, core/member, …) are allowed: none imports core.
 func TestGeneratorDoesNotLinkCore(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("-short: go list is not run")
 	}
@@ -229,23 +231,42 @@ func checkLineWidth(t *testing.T, name string, content []byte) {
 }
 
 // TestScratchIsSkipped: a package under <kavun root>/tmp/ — here a members file without its type, which would stop
-// generation anywhere else — is not read by a run over ./... .
+// generation anywhere else — is not read by a run over ./... . The Kavun root is a minimal copy in a temporary
+// directory (module github.com/jokruger/kavun with the four files LoadContext reads, plus the scratch package), so
+// the run neither scans the whole repository nor writes into its tmp/.
 func TestScratchIsSkipped(t *testing.T) {
-	root := repoRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "tmp"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	scratch, err := os.MkdirTemp(filepath.Join(root, "tmp"), "kavungen-scratch-")
+	t.Parallel()
+	repo := repoRoot(t)
+	root := t.TempDir()
+	gomod, err := os.ReadFile(filepath.Join(repo, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(scratch) })
-	src, err := os.ReadFile(filepath.Join(root, "core", "array_members.go"))
+	goLine := regexp.MustCompile(`(?m)^go \S+$`).Find(gomod)
+	files := map[string][]byte{"go.mod": []byte("module " + KavunModule + "\n\n" + string(goLine) + "\n")}
+	for _, name := range []string{"core/member/builtin.go", "core/value/value.go", "core/types.go", "vm/bytecode.go"} {
+		if files[name], err = os.ReadFile(filepath.Join(repo, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src, err := os.ReadFile(filepath.Join(repo, "core", "array_members.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(scratch, "array_members.go"), src, 0o644); err != nil {
-		t.Fatal(err)
+	scratch := filepath.Join(root, "tmp", "kavungen-scratch")
+	files["tmp/kavungen-scratch/array_members.go"] = src
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the scratch package would stop a run that read it
+	if _, err := Generate(loadContext(t), []string{scratch}, Options{}); err == nil {
+		t.Fatal("the scratch package generates without error: it proves nothing")
 	}
 
 	var stdout, stderr strings.Builder
@@ -261,6 +282,7 @@ func TestScratchIsSkipped(t *testing.T) {
 // reference file with kavun_reference.json.golden; a fixture with no golden file must generate nothing. The pages
 // of each fixture's reference are internal/kavundocs's goldens.
 func TestGolden(t *testing.T) {
+	t.Parallel()
 	ctx := *loadContext(t)
 	ctx.coreVersion = "0.0" // the goldens do not change with Kavun's core version
 	for _, name := range []string{"core", "ext", "builtins", "module", "module_plain", "none", "pageonly"} {
@@ -345,6 +367,7 @@ func checkGolden(t *testing.T, golden string, content []byte, n int) {
 // TestStaleFileIsDeleted: a package that declares nothing any more answers a nil-content file, which Write deletes
 // and Check reports while it still exists.
 func TestStaleFileIsDeleted(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{"plain.go", GeneratedFile} {
 		src, err := os.ReadFile(filepath.Join("testdata", "ok", "stale", name))
@@ -378,6 +401,7 @@ func TestStaleFileIsDeleted(t *testing.T) {
 
 // TestForeignGeneratedFileIsRefused: a kavun_gen.go that kavun-gen did not write is never replaced.
 func TestForeignGeneratedFileIsRefused(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, GeneratedFile), []byte("package x\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -390,6 +414,7 @@ func TestForeignGeneratedFileIsRefused(t *testing.T) {
 
 // TestWriteAndCheck: Write produces exactly what Check then finds in sync, and Check diffs a changed file.
 func TestWriteAndCheck(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for _, name := range []string{"path.go"} {
 		src, err := os.ReadFile(filepath.Join("testdata", "ok", "module", name))
@@ -453,6 +478,7 @@ func hdr(decl string) []sourceFile {
 
 // TestStrictness: every rule that stops generation, each with the file:line it must name.
 func TestStrictness(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	cases := []struct {
 		name  string
@@ -898,6 +924,7 @@ func TestStrictness(t *testing.T) {
 // examples untouched) and every kavun: target but kavun:doc/ must name something the run declares — a type, a
 // member, a module, a module function, a builtin, a heading of the owner's root block — reported at the link's line.
 func TestLinkTargets(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	build := func(t *testing.T, memberDoc string) (*reference.Reference, errorList) {
 		t.Helper()
@@ -954,6 +981,7 @@ func TestLinkTargets(t *testing.T) {
 // enum's directive — a script's builtin or module name would hide it, and the registration refuses it at init — and a
 // module's enum (`m.x`) whose module the run does not declare, or whose module exports x.
 func TestEnumNameFree(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	enum := func(name string) []sourceFile {
 		return fixture("e.go", "package x\n\n// E.\n//\n//kavun:enum "+name+" a\nvar E *core.Enum\n")
@@ -995,6 +1023,7 @@ func TestEnumNameFree(t *testing.T) {
 // path embedders cannot import (internal/builtinenum), an embedder module's package through core.MustRegisterEnum,
 // and a builtin module's package declares no undotted enum.
 func TestBuiltinModuleEnum(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	enumDecl := func(name string) string {
 		return "// E.\n//\n//kavun:enum " + name + " a b\nvar E *core.Enum\n"
@@ -1024,8 +1053,10 @@ func TestBuiltinModuleEnum(t *testing.T) {
 
 // TestPartialRunTargets: a run over part of the module (no reference written) still resolves the targets whose
 // owner it declares — a missing member or heading of its own type is refused at its line, a summary's second line
-// included — and lets pass a target whose owner another package may declare; the whole-module run refuses that one.
+// included — and lets pass a target whose owner another package may declare (and a kavun:doc/ page, parsed only);
+// the whole-module run refuses that one.
 func TestPartialRunTargets(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	write := func(t *testing.T, memberDoc string) string {
 		t.Helper()
@@ -1049,7 +1080,7 @@ func TestPartialRunTargets(t *testing.T) {
 			t.Errorf("got %v, want %q", err, want)
 		}
 	}
-	elsewhere := write(t, "// Answer the length.\n//\n// See [s](kavun:type/string), [r](kavun:builtin/range), [f](kavun:module/fin/irr).\n//\n")
+	elsewhere := write(t, "// Answer the length.\n//\n// See [s](kavun:type/string), [r](kavun:builtin/range), [f](kavun:module/fin/irr), [d](kavun:doc/language).\n//\n")
 	if _, err := Generate(ctx, []string{elsewhere}, Options{}); err != nil {
 		t.Fatalf("a partial run refused a target of another package: %v", err)
 	}
@@ -1063,6 +1094,7 @@ func TestPartialRunTargets(t *testing.T) {
 // type the run declares, or one a loaded reference declares; the whole-module run refuses any other at the
 // directive's line, and a partial run, which does not see every type of its module, lets it pass.
 func TestHeaderTypeNames(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	dir := t.TempDir()
 	for name, src := range map[string]string{
@@ -1108,6 +1140,7 @@ func TestHeaderTypeNames(t *testing.T) {
 // TestHeaderConversionForm: a conversion member declared `func([T ?default]) T ?value` — T its
 // own name — is accepted (TestStrictness holds every other spelling to it).
 func TestHeaderConversionForm(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	dir := t.TempDir()
 	for name, src := range map[string]string{
@@ -1126,6 +1159,7 @@ func TestHeaderConversionForm(t *testing.T) {
 // TestHeaderCounts: the counts the parsed headers accept are held to the template's (checkCounts) — every form of
 // every reading together, open-ended alike; a difference names both.
 func TestHeaderCounts(t *testing.T) {
+	t.Parallel()
 	parse := func(src string) *expression.FunctionType {
 		t.Helper()
 		ft, err := kparser.ParseFuncHeader(src)
@@ -1173,6 +1207,7 @@ func TestHeaderCounts(t *testing.T) {
 // TestOtherDirectivesAreIgnored: lines that look like directives but are not ours (another tool's, or `// kavun:`
 // with a space) neither count as a directive nor join a doc block.
 func TestOtherDirectivesAreIgnored(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	src := membersHead + "// Answer the length.\n//\n//nolint:revive\n//go:noinline\n//kavun:member len pure func() int\nfunc wLen" + memberFunc +
 		"\n// kavun:member is_empty pure () — prose, not a directive\nfunc wIsEmpty" + memberFunc
@@ -1198,6 +1233,7 @@ func TestOtherDirectivesAreIgnored(t *testing.T) {
 // TestDocBlock: the summary is the first line, the body keeps its markdown verbatim, and a directive written first
 // in its group (accepted, though gofmt moves it last in a doc comment) still takes the other lines as its doc block.
 func TestDocBlock(t *testing.T) {
+	t.Parallel()
 	src := membersHead + "//kavun:member len pure func() int\n// Answer the length.\n//\n// It counts **elements**.\n//\n// ```go\n// [1].len()   // 1\n// ```\nfunc wLen" + memberFunc
 	scanned, errs := scanPackage("fx", fixture(widgetMembersF, src))
 	if len(errs) > 0 {
@@ -1214,6 +1250,7 @@ func TestDocBlock(t *testing.T) {
 }
 
 func TestParseDirective(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		text string
 		want Directive
@@ -1263,6 +1300,7 @@ func TestParseDirective(t *testing.T) {
 // TestConstOldFormAdvice: the refusal of `//kavun:const <name> -> <type>` writes the new spelling only when that
 // spelling is accepted, in the parser's rendering; otherwise it says only what is wanted.
 func TestConstOldFormAdvice(t *testing.T) {
+	t.Parallel()
 	const want = "malformed directive: //kavun:const %q: want `//kavun:const <type> <name>`, as a typed variable is declared (`//kavun:const float pi`)"
 	for decl, fix := range map[string]string{
 		"pi -> float":        "float pi",
@@ -1283,6 +1321,7 @@ func TestConstOldFormAdvice(t *testing.T) {
 }
 
 func TestMethodsVar(t *testing.T) {
+	t.Parallel()
 	for stem, want := range map[string]string{"array": "arrayMethods", "int_range": "intRangeMethods", "fin_year_fraction": "finYearFractionMethods"} {
 		if got := methodsVar(stem); got != want {
 			t.Fatalf("methodsVar(%q) = %q, want %q", stem, got, want)
@@ -1295,6 +1334,7 @@ func TestMethodsVar(t *testing.T) {
 // and the same Go. testdata/gofmt holds sources that are deliberately not canonical (as .go.txt, so `gofmt -l` does
 // not see them); every fixture under testdata/ok is checked too.
 func TestGofmtStable(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	dirs := []string{filepath.Join("testdata", "gofmt")}
 	for _, name := range []string{"core", "ext", "builtins", "module", "module_plain"} {
@@ -1382,6 +1422,7 @@ func generateInMemory(t *testing.T, ctx *Context, dir string, files []sourceFile
 // gofmt's blank lines, the list, table and headings pass through, and every member is its own anchored entry, listed
 // in the index and ordered by name whatever the source order.
 func TestGofmtFixtureRendering(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	var files []sourceFile
 	for _, name := range []string{"widget.go", "widget_members.go"} {
@@ -1414,6 +1455,7 @@ func TestGofmtFixtureRendering(t *testing.T) {
 
 // TestTypeFromTwoPackages: a type two packages of the module declare is refused when the reference is generated.
 func TestTypeFromTwoPackages(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join("testdata", "ok", "ext")
 	twin := t.TempDir()
 	for _, name := range []string{"gadget.go", "gadget_members.go"} {
@@ -1434,6 +1476,7 @@ func TestTypeFromTwoPackages(t *testing.T) {
 // TestNoCascade: a refused doc block drops its directive; the follow-ups its absence trips (an empty section, a type
 // with no members) are not reported on top of it.
 func TestNoCascade(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	_, _, errs := generateSources(ctx, "fx", fixture("widget.go", widgetRoot, widgetMembersF, membersHead+"// Answer the length\n//\n//kavun:member len pure func() int\nfunc wLen"+memberFunc))
 	if len(errs) != 1 || !strings.Contains(errs[0], "fx/widget_members.go:5: summary") {
@@ -1443,6 +1486,7 @@ func TestNoCascade(t *testing.T) {
 
 // TestFenceSpans: backtick fences only, closed by a run at least as long as the opening one.
 func TestFenceSpans(t *testing.T) {
+	t.Parallel()
 	lines := []string{"a", "````md", "```go", "x", "```", "````", "~~~", "```", "y", "``````"}
 	want := []fenceSpan{{1, 5}, {7, 9}}
 	if got := fenceSpans(lines); !slices.Equal(got, want) {
@@ -1455,6 +1499,7 @@ func TestFenceSpans(t *testing.T) {
 
 // TestRenderBody: verbatim, except a fenced block in gofmt's code-block form.
 func TestRenderBody(t *testing.T) {
+	t.Parallel()
 	body := []string{"text", "", "```go", "", "\tf(func() {", "\t    g()", "", "\t})", "", "```", "", "```", "a", "", "b", "```"}
 	want := []string{"text", "", "```go", "f(func() {", "    g()", "", "})", "```", "", "```", "a", "", "b", "```"}
 	if got := renderBody(body); !slices.Equal(got, want) {
@@ -1472,6 +1517,7 @@ func TestRenderBody(t *testing.T) {
 // kavun_gen.go from an earlier run is answered with nil content and Write deletes it; the type is still in the
 // reference.
 func TestPageOnlyStaleGenerated(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	dir := t.TempDir()
 	src, err := os.ReadFile(filepath.Join("testdata", "ok", "pageonly", "thing.go"))
@@ -1509,6 +1555,7 @@ func TestPageOnlyStaleGenerated(t *testing.T) {
 
 // TestFenceInfo: the `norun` marker and its reason; a plain fence and another language.
 func TestFenceInfo(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		line, lang, reason string
 		noRun              bool
@@ -1533,16 +1580,18 @@ func TestFenceInfo(t *testing.T) {
 
 // TestReferenceRun: the reference file is generated only by a run over the whole module (a partial run says so),
 // -reference names another path or ("") none, and the docs field is the -docs-url value: none without it, whatever
-// the file on disk holds.
+// the file on disk holds. None of it depends on the module's content, so it runs on the fixture embedder module (two
+// packages, gadget and mymod), not on the whole repository.
 func TestReferenceRun(t *testing.T) {
-	root := repoRoot(t)
+	embedWorkspace(t)
+	root := embedDir
 	run := func(refPath *string, docsURL string, patterns ...string) (string, string, error) {
 		var stdout, stderr strings.Builder
 		err := Run(RunConfig{Dir: root, Check: true, Reference: refPath, DocsURL: docsURL, Patterns: patterns, Stdout: &stdout, Stderr: &stderr})
 		return stdout.String(), stderr.String(), err
 	}
 
-	if _, stderr, err := run(nil, "", "./core"); err != nil || !strings.Contains(stderr, "kavun_reference.json not generated: the packages do not cover the whole module") {
+	if _, stderr, err := run(nil, "", "./gadget"); err != nil || !strings.Contains(stderr, "kavun_reference.json not generated: the packages do not cover the whole module") {
 		t.Fatalf("a partial run: %v, note %q", err, stderr)
 	}
 
@@ -1584,6 +1633,7 @@ func TestReferenceRun(t *testing.T) {
 // TestExplicitReferenceKept: with nothing declared, the file at the default location is deleted, a file named by
 // -reference is left alone.
 func TestExplicitReferenceKept(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	dir := filepath.Join("testdata", "ok", "none")
 	path := filepath.Join(t.TempDir(), "mine.json")
@@ -1603,6 +1653,7 @@ func TestExplicitReferenceKept(t *testing.T) {
 // code-block tab (renderBody), each ```go block an example with its code (fence lines, gofmt tab and edge blank lines
 // removed), the source line of its first code line, and its norun marker — and Doc.Markdown giving back the body.
 func TestDocBlocks(t *testing.T) {
+	t.Parallel()
 	body := []string{
 		"Intro.", "",
 		"```go", "", "\tx := 1", "\tx   // => 1", "", "```", "",
@@ -1643,6 +1694,7 @@ func TestDocBlocks(t *testing.T) {
 // are rendered from the reference alone (kavun-docs), so TestGeneratedInSync cannot see what the reference loses;
 // this test can.
 func TestReferenceMatchesSource(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	root := repoRoot(t)
 	dirs, err := ResolvePatterns(root, []string{"./..."})
@@ -1956,6 +2008,7 @@ func TestEmbedderWith(t *testing.T) {
 // its own declarations, entries and headings included; a type the run declares that a loaded reference declares
 // too is a conflict.
 func TestLoadedReferences(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	kavun, err := reference.ReadFile(filepath.Join(repoRoot(t), reference.FileName))
 	if err != nil {
@@ -1989,6 +2042,7 @@ func TestLoadedReferences(t *testing.T) {
 // TestNamesAcrossPackages: a member name declared by one package's //kavun:names is used from another package of the
 // run by its key, which must then be exported; the run's names are collected before any table is checked.
 func TestNamesAcrossPackages(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	write := func(files map[string]string) string {
 		dir := t.TempDir()
@@ -2030,6 +2084,7 @@ func TestNamesAcrossPackages(t *testing.T) {
 // TestNoFollowOn: a refused //kavun:module or //kavun:names entry is reported once — its functions, constants and
 // members using its names are not reported again as lacking a module or a name.
 func TestNoFollowOn(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	for name, c := range map[string]struct {
 		files []sourceFile
@@ -2056,6 +2111,7 @@ func TestNoFollowOn(t *testing.T) {
 // TestNamesCycle: two packages whose tables use each other's //kavun:names would make their generated files import
 // each other; the run refuses it at a directive using the other's name, naming the cycle.
 func TestNamesCycle(t *testing.T) {
+	t.Parallel()
 	ctx := loadContext(t)
 	pkg := func(name, key, member, uses string) string {
 		dir := filepath.Join(t.TempDir(), name)

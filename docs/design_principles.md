@@ -63,7 +63,7 @@ f := func(n) { return 1 + f(n + 1) }
 try(func() { return f(0) })              // the run stops: stack_overflow is fatal, recover() never sees it
 ```
 
-**Pinned by.** `TestErrorKindSeverityAndCategory`, `TestRecover_FatalErrorBypassesRecover`,
+**Pinned by.** `TestErrorKindSeverityAndCategory`, `TestRecover/FatalErrorBypassesRecover`,
 `TestDeclaredLimitsAreRecoverable`.
 
 ## P-3 Reading a part is strict; `?` marks the slot that may be absent
@@ -454,7 +454,7 @@ byte(255) + byte(1)        // byte(0) — byte with byte is modular
 1 + byte(255)              // 256 — next to an int the byte widens
 ```
 
-**Pinned by.** `TestArith_IntOverflowRaises`, `TestArith_RuneOverflowRaises`, `TestMathResultCheck`.
+**Pinned by.** `TestArith/IntOverflowRaises`, `TestArith/RuneOverflowRaises`, `TestMathResultCheck`.
 
 ## P-21 `undefined` answers questions about itself; an operator that needs its value raises
 

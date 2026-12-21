@@ -9,6 +9,7 @@ import (
 )
 
 func TestEval(t *testing.T) {
+	t.Parallel()
 	eval := func(expr string, params map[string]any, expected any) {
 		e, err := kavun.ValueOf(expected)
 		require.NoError(t, err)

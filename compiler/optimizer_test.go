@@ -143,6 +143,7 @@ func normalizeStr(s string) string {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_FoldConstantSubexpressions(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -317,6 +318,7 @@ func TestOptimizer_FoldConstantSubexpressions(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_FoldConstantArithmetic(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -432,6 +434,7 @@ func TestOptimizer_FoldConstantArithmetic(t *testing.T) {
 // only), FoldConstantArithmetic is enabled starting at O1, precisely because isFoldableArithmeticExpr bounds its
 // cost to be proportional to AST size — see the OptimizationConfig design notes in optimizer.go.
 func TestOptimizer_FoldConstantArithmetic_O1Plus(t *testing.T) {
+	t.Parallel()
 	require.False(t, compiler.O0().FoldConstantArithmetic, "O0 must not enable any folding")
 	require.True(t, compiler.O1().FoldConstantArithmetic, "O1 must enable the cost-bounded arithmetic tier")
 	require.True(t, compiler.O2().FoldConstantArithmetic, "O2 must enable the cost-bounded arithmetic tier")
@@ -443,6 +446,7 @@ func TestOptimizer_FoldConstantArithmetic_O1Plus(t *testing.T) {
 // literal; foldConstantSubexpressions then sees an already-literal node and skips it via IsScalarLiteral(), so it
 // must report unchanged even though the arithmetic *did* fold overall.
 func TestOptimizer_FoldConstantArithmetic_NoDuplicateWorkAtO3(t *testing.T) {
+	t.Parallel()
 	cases := []optCase{
 		{
 			name:          "plain arithmetic is folded by the light tier, not the heavy one, at O3",
@@ -462,6 +466,7 @@ func TestOptimizer_FoldConstantArithmetic_NoDuplicateWorkAtO3(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_FoldLogicalShortCircuit(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 2
@@ -580,6 +585,7 @@ func TestOptimizer_FoldLogicalShortCircuit(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_SimplifyConstantConditions(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -647,6 +653,7 @@ func TestOptimizer_SimplifyConstantConditions(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_EliminateDeadBranches(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -692,6 +699,7 @@ func TestOptimizer_EliminateDeadBranches(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_EliminateNoOpIfStatements(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -767,6 +775,7 @@ func TestOptimizer_EliminateNoOpIfStatements(t *testing.T) {
 // simplifyConstantConditions/eliminateDeadBranches, which is how it actually runs in O2/O3: those two passes reduce
 // a naturally-written dead branch to the empty shape first, then this pass deletes the now-empty shell.
 func TestOptimizer_EliminateNoOpIfStatements_FullPipeline(t *testing.T) {
+	t.Parallel()
 	full := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -812,6 +821,7 @@ func TestOptimizer_EliminateNoOpIfStatements_FullPipeline(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_EliminateUnreachableAfterTerminator(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 2
@@ -851,6 +861,7 @@ func TestOptimizer_EliminateUnreachableAfterTerminator(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_PropagateConstants(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 2
@@ -936,6 +947,7 @@ func TestOptimizer_PropagateConstants(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_CopyPropagation(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 2
@@ -984,6 +996,7 @@ func TestOptimizer_CopyPropagation(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_EliminateDeadAssignments(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 2
@@ -1045,6 +1058,7 @@ func TestOptimizer_EliminateDeadAssignments(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_O2_Pipeline(t *testing.T) {
+	t.Parallel()
 	cases := []optCase{
 		{
 			name:    "constant folded through propagation and dead-assign",
@@ -1069,6 +1083,7 @@ func TestOptimizer_O2_Pipeline(t *testing.T) {
 }
 
 func TestOptimizer_O3_Pipeline_NoOp_Passes_AreSafe(t *testing.T) {
+	t.Parallel()
 	// O3 has no interprocedural pass yet (folding or inlining calls to user-defined pure functions is not
 	// implemented); verify that O3 leaves programs built around such functions intact.
 	cases := []optCase{
@@ -1096,12 +1111,14 @@ func TestOptimizer_O3_Pipeline_NoOp_Passes_AreSafe(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_FoldConstantSubexpressions_O3Only(t *testing.T) {
+	t.Parallel()
 	require.False(t, compiler.O1().FoldConstantSubexpressions, "O1 must not enable speculative constant folding")
 	require.False(t, compiler.O2().FoldConstantSubexpressions, "O2 must not enable speculative constant folding")
 	require.True(t, compiler.O3().FoldConstantSubexpressions, "O3 must enable speculative constant folding")
 }
 
 func TestOptimizer_FoldConstantSubexpressions_RunsAfterDeadCodeElimination(t *testing.T) {
+	t.Parallel()
 	cases := []optCase{
 		{
 			// The only foldable subexpression in this program lives inside a branch whose condition is already a
@@ -1151,6 +1168,7 @@ func TestOptimizer_FoldConstantSubexpressions_RunsAfterDeadCodeElimination(t *te
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_RangeLiteralFolding(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -1243,6 +1261,7 @@ func compileAndRunOut(t *testing.T, src string, oc *compiler.OptimizationConfig)
 //   - "(1..5).array()" is the range converted to an array.
 //   - a range's operands can be arbitrary expressions ("a..(b+1)"), not just literals.
 func TestRangeSliceAndArrayInteractions(t *testing.T) {
+	t.Parallel()
 	ocs := []struct {
 		name string
 		fn   func() *compiler.OptimizationConfig
@@ -1330,6 +1349,7 @@ func TestRangeSliceAndArrayInteractions(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_ShadowingCornerCases(t *testing.T) {
+	t.Parallel()
 	cases := []optCase{
 		{
 			name: "block-scope shadow of outer var not clobbered by propagation",
@@ -1398,6 +1418,7 @@ out = y`,
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_DynamicTypingCornerCases(t *testing.T) {
+	t.Parallel()
 	cases := []optCase{
 		{
 			name:    "decimal precision preserved through propagation",
@@ -1481,6 +1502,7 @@ func TestOptimizer_DynamicTypingCornerCases(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_MethodCallPurityGate(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 2
@@ -1543,6 +1565,7 @@ func TestOptimizer_MethodCallPurityGate(t *testing.T) {
 // would merge with a fixed-offset one at the same instant and offset — and lose the DST rule that decides its
 // next wall clock. Both values must keep their own zone at every optimization level.
 func TestOptimizer_NamedZoneTimeNeverBecomesAConstant(t *testing.T) {
+	t.Parallel()
 	src := `x := t"2026-03-28T22:00:00+02:00"; y := t"2026-03-28T20:00:00Z".in_zone("Europe/Kyiv"); out = [x.add_days(1).zone_offset(), y.add_days(1).zone_offset()]`
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		fileSet := ast.NewFileSet()
@@ -1570,6 +1593,7 @@ func TestOptimizer_NamedZoneTimeNeverBecomesAConstant(t *testing.T) {
 // the conversion stays and raises at run time (conversion), never a compile error — only re"…" is checked at
 // compile time.
 func TestOptimizer_RegexFolding(t *testing.T) {
+	t.Parallel()
 	only := func() *compiler.OptimizationConfig {
 		oc := compiler.O0()
 		oc.MaxPasses = 3
@@ -1615,6 +1639,7 @@ func TestOptimizer_RegexFolding(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestOptimizer_O0_NoChanges(t *testing.T) {
+	t.Parallel()
 	// With O0, MaxPasses = 0 → Optimize returns node unchanged. Verify the
 	// AST matches the raw parse output.
 	src := `out = 1 + 2`

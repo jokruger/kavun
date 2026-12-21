@@ -351,6 +351,7 @@ func traceCompile(input string, symbols map[string]core.Value) (res *vm.Bytecode
 }
 
 func TestCompiler_CompileBytesLiteral(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `b"abc"`,
 		bytecode(
 			bc.Instructions{
@@ -364,6 +365,7 @@ func TestCompiler_CompileBytesLiteral(t *testing.T) {
 }
 
 func TestCompiler_CompileByteCharLiteral(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `'A'`,
 		bytecode(
 			bc.Instructions{
@@ -388,6 +390,7 @@ func TestCompiler_CompileByteCharLiteral(t *testing.T) {
 }
 
 func TestCompiler_CompileTimeLiteral(t *testing.T) {
+	t.Parallel()
 	v := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	expectCompile(t, `t"2024-01-01T00:00:00Z"`,
 		bytecode(
@@ -403,6 +406,7 @@ func TestCompiler_CompileTimeLiteral(t *testing.T) {
 
 // Every spelling of one uuid literal shares one pool entry.
 func TestCompiler_CompileUUIDLiteral(t *testing.T) {
+	t.Parallel()
 	v := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
 	expectCompile(t, `uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"; uuid"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"; uuid"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6"; uuid"f81d4fae7dec11d0a76500a0c91e6bf6"`,
 		bytecode(
@@ -426,6 +430,7 @@ func TestCompiler_CompileUUIDLiteral(t *testing.T) {
 
 // Equal regex sources share one pool entry, compiled once; the source is kept as written (raw: `\"` stays).
 func TestCompiler_CompileRegexLiteral(t *testing.T) {
+	t.Parallel()
 	mustRegex := func(src string) *core.Regex {
 		r, err := core.NewStaticRegex(src)
 		require.NoError(t, err)
@@ -453,6 +458,7 @@ func TestCompiler_CompileRegexLiteral(t *testing.T) {
 
 // A uuid folded by the optimizer lands in the uuid pool, as the literal does.
 func TestCompiler_FoldedUUIDIsStatic(t *testing.T) {
+	t.Parallel()
 	src := `a := uuid("F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6"); b := uuid"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"; x := [a, b]`
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(src))
@@ -472,6 +478,7 @@ func TestCompiler_FoldedUUIDIsStatic(t *testing.T) {
 // trusted, not re-checked (docs/vm.md § Bytecode format), so the compiler's guarantee is pinned here. Anything else
 // reaching the pool is a compiler defect and panics at compile time.
 func TestStaticPrimitivePool(t *testing.T) {
+	t.Parallel()
 	src := `a := 1 << 40; b := 1.5; c := -7.25; e := [a, b, c, undefined, true, 'x', b'y']`
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(src))
@@ -502,6 +509,7 @@ func TestStaticPrimitivePool(t *testing.T) {
 // The bytecode lists every builtin module its code can import, once each, ascending by type id: the main function,
 // nested functions, unreached code and source modules alike (the VM checks the list against its grant at Reset).
 func TestCompilerImports(t *testing.T) {
+	t.Parallel()
 	src := `h := import("helpers"); f := func(x) { if x { return import("os").args() } }; m := import("math"); m2 := import("math")`
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(src))
@@ -519,6 +527,7 @@ func TestCompilerImports(t *testing.T) {
 }
 
 func TestCompiler_Compile(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `1 + 2`,
 		bytecode(
 			bc.Instructions{
@@ -1696,6 +1705,7 @@ r["x"] = {
 }
 
 func TestCompiler_AbortCheckEmission(t *testing.T) {
+	t.Parallel()
 	loopRes, _, err := traceCompile(`for i := 0; i < 3; i++ {}`, nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, countOpcode(loopRes.MainFunction.Instructions, opcodes.AbortCheck))
@@ -1715,6 +1725,7 @@ func TestCompiler_AbortCheckEmission(t *testing.T) {
 // AND_JUMP / OR_JUMP pair): once at the root of a logical expression whose value is used, never where the value only
 // feeds a truth test — an if / for / conditional-value condition, the operand of !, an operand of another && / ||.
 func TestCompiler_LogicalToBool(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		src  string
 		nots int
@@ -1743,6 +1754,7 @@ func TestCompiler_LogicalToBool(t *testing.T) {
 }
 
 func TestCompilerErrorReport(t *testing.T) {
+	t.Parallel()
 	expectCompileError(t, `import("user1")`,
 		"Compile Error: module 'user1' not found\n\tat test:1:1")
 
@@ -1797,6 +1809,7 @@ func TestCompilerErrorReport(t *testing.T) {
 
 // A slice's soft bounds are two bits in Op1 of Slice / SliceStep; a strict slice carries none.
 func TestCompiler_SliceSoftBounds(t *testing.T) {
+	t.Parallel()
 	for src, op := range map[string]bc.Instruction{
 		`a := [1]; a[0:1]`:     compiler.NewSlice(),
 		`a := [1]; a[?0:1]`:    compiler.NewSliceFlags(bc.SliceSoftLow),
@@ -1826,6 +1839,7 @@ func TestCompiler_SliceSoftBounds(t *testing.T) {
 // The soft slot is one bit in Op1 of the read; x.?name(args) is the soft read and an ordinary call; `x ?= y` is a
 // soft read of the target that keeps its operands, a JumpDefined over the write, and a write with the value on top.
 func TestCompiler_SoftSlotAndCondAssign(t *testing.T) {
+	t.Parallel()
 	b := member.Lookup("b")
 	k := member.Lookup("k")
 	expectCompile(t, `a := [1]; a[?0]`,
@@ -1959,6 +1973,7 @@ func TestCompiler_SoftSlotAndCondAssign(t *testing.T) {
 // soft, else a static bytes value. The name form is one AccessPropertyN over a static name list. A single key stays
 // AccessIndex; a key list is never an assignment target.
 func TestCompilerKeyList(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `a := [1]; k := 2; a[0, ?1, k]`, bytecode(
 		concatInsts(
 			compiler.NewPushInt(1),
@@ -2173,6 +2188,7 @@ func TestCompilerKeyList(t *testing.T) {
 }
 
 func TestCompilerUnpack(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `x := 0; a, _, ?b, ...d := x`, bytecode(
 		concatInsts(
 			compiler.NewPushInt(0),
@@ -2228,6 +2244,7 @@ func TestCompilerUnpack(t *testing.T) {
 // A variable is declared only by ':=' or 'var' (docs/language.md § Declaration and assignment): every other
 // assignment to a plain name no scope declares is a compile error, wherever it stands.
 func TestCompilerDeclaration(t *testing.T) {
+	t.Parallel()
 	const hint = "declare it: a := …"
 	for _, src := range []string{
 		`a = 1`, `a ?= 1`, `a += 1`, `a -= 1`, `a *= 2`, `a |= 1`, `a++`, `a--`, // top level
@@ -2269,6 +2286,7 @@ func TestCompilerDeclaration(t *testing.T) {
 // value the compiler cannot prove exact, none for an undeclared variable (its stores are what they always were), and
 // none where the value is of a declared type (a literal, a typed variable listing only declared types).
 func TestCompilerTypeCheck(t *testing.T) {
+	t.Parallel()
 	checks := func(src string) (int, *vm.Bytecode) {
 		b, trace, err := traceCompile(src, nil)
 		require.NoError(t, err, "%s\n%s", src, strings.Join(trace, "\n"))
@@ -2336,6 +2354,7 @@ func TestCompilerTypeCheck(t *testing.T) {
 }
 
 func TestCompilerDeadCode(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `
 func() {
 	a := 4.0
@@ -2505,6 +2524,7 @@ func() {
 }
 
 func TestCompilerScopes(t *testing.T) {
+	t.Parallel()
 	expectCompile(t, `
 if a := 1.0; a {
     a = 2.0
@@ -2600,6 +2620,7 @@ func() {
 }
 
 func TestCompiler_custom_extension(t *testing.T) {
+	t.Parallel()
 	pathFileSource := "../testdata/issue286/test.yb"
 
 	src, err := os.ReadFile(pathFileSource)
@@ -2628,6 +2649,7 @@ func TestCompiler_custom_extension(t *testing.T) {
 }
 
 func TestCompilerNew_default_file_extension(t *testing.T) {
+	t.Parallel()
 	input := "{}"
 	fileSet := ast.NewFileSet()
 	file := fileSet.AddFile("test", -1, len(input))
@@ -2637,6 +2659,7 @@ func TestCompilerNew_default_file_extension(t *testing.T) {
 }
 
 func TestCompilerSetModuleFileExt_validation(t *testing.T) {
+	t.Parallel()
 	file := ast.NewFileSet().AddFile("test", -1, 0)
 	c := compiler.NewCompiler(compiler.O0(), nil, file, nil, nil, nil)
 	for _, test := range []struct {
@@ -2673,6 +2696,7 @@ func TestCompilerSetModuleFileExt_validation(t *testing.T) {
 // a value by its source text). The main body is "()" at its file's
 // start, named by the file's stem.
 func TestFunctionInfo(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		src      string
 		template string
@@ -2722,6 +2746,7 @@ func TestFunctionInfo(t *testing.T) {
 // `if … then … else`) ends the walk, and no segment at all is an anonymous function (""). A nested literal's body starts afresh. The
 // names are the same at every optimization level. Names are compared as a sorted list over the static pool.
 func TestFunctionNames(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		src   string
 		names []string
@@ -2777,6 +2802,7 @@ func TestFunctionNames(t *testing.T) {
 // and the module body is named by it; a module's other bindings are named as anywhere else. Same at every
 // optimization level.
 func TestModuleFunctionNames(t *testing.T) {
+	t.Parallel()
 	fsys := fstest.MapFS{
 		"lib/math_utils.kvn": {Data: []byte(`helper := func(x) { return x }; export square := func(x) { return helper(x) * x }; cube := x => x * x * x; export cube`)},
 		"double.kvn":         {Data: []byte(`export double := func(x) { return x * 2 }`)},

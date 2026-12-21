@@ -895,6 +895,7 @@ func TestScanner_Scan(t *testing.T) {
 }
 
 func TestStripCR(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		input  string
 		expect string
@@ -916,6 +917,7 @@ func TestStripCR(t *testing.T) {
 }
 
 func TestParserError(t *testing.T) {
+	t.Parallel()
 	err := &parser.Error{Pos: ast.SourceFilePos{
 		Offset: 10, Line: 1, Column: 10,
 	}, Msg: "test"}
@@ -923,6 +925,7 @@ func TestParserError(t *testing.T) {
 }
 
 func TestParseByteLiteral(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `b'A'`, func(p pfn) []ast.Statement {
 		return stmts(exprStmt(byteLit('A', p(1, 1))))
 	})
@@ -962,6 +965,7 @@ func TestParseByteLiteral(t *testing.T) {
 }
 
 func TestParseTimeLiteral(t *testing.T) {
+	t.Parallel()
 	v := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	expectParse(t, `t"2024-01-01T00:00:00Z"`, func(p pfn) []ast.Statement {
 		return stmts(exprStmt(timeLit(v, p(1, 1), `"2024-01-01T00:00:00Z"`)))
@@ -977,6 +981,7 @@ func TestParseTimeLiteral(t *testing.T) {
 }
 
 func TestParseDateLiteral(t *testing.T) {
+	t.Parallel()
 	v, _ := civil.New(2024, 1, 1)
 	expectParse(t, `d"2024-01-01"`, func(p pfn) []ast.Statement {
 		return stmts(exprStmt(dateLit(v, p(1, 1), `"2024-01-01"`)))
@@ -995,6 +1000,7 @@ func TestParseDateLiteral(t *testing.T) {
 }
 
 func TestParseUUIDLiteral(t *testing.T) {
+	t.Parallel()
 	v := uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")
 	for _, s := range []string{`"f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, `"{F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6}"`,
 		`"urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6"`, `"F81D4FAE7DEC11D0A76500A0C91E6BF6"`} {
@@ -1016,6 +1022,7 @@ func TestParseUUIDLiteral(t *testing.T) {
 // re"…" is raw: nothing is unescaped, a backslash pairs with the next character (so `\"` keeps the literal open
 // and `\\` is one escaped backslash), and the pattern must compile — RE2's reason is the error, at the literal.
 func TestParseRegexLiteral(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ src, pattern string }{
 		{`re"[0-9]+"`, `[0-9]+`},
 		{`re""`, ``},
@@ -1057,6 +1064,7 @@ func TestParseRegexLiteral(t *testing.T) {
 }
 
 func TestParserErrorList(t *testing.T) {
+	t.Parallel()
 	var list parser.ErrorList
 	list.Add(ast.SourceFilePos{Offset: 20, Line: 2, Column: 10}, "error 2")
 	list.Add(ast.SourceFilePos{Offset: 30, Line: 3, Column: 10}, "error 3")
@@ -1066,6 +1074,7 @@ func TestParserErrorList(t *testing.T) {
 }
 
 func TestParseArray(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "[1, 2, 3]", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -1185,6 +1194,7 @@ func TestParseArray(t *testing.T) {
 }
 
 func TestParseAssignment(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a = 5", func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
@@ -1327,6 +1337,7 @@ func TestParseAssignment(t *testing.T) {
 }
 
 func TestParseBoolean(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "true", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -1375,6 +1386,7 @@ func TestParseBoolean(t *testing.T) {
 }
 
 func TestParseCall(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "add(1, 2, 3)", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -1533,6 +1545,7 @@ func TestParseCall(t *testing.T) {
 }
 
 func TestParseChar(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `'A'`, func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -1550,6 +1563,7 @@ func TestParseChar(t *testing.T) {
 }
 
 func TestParseConditional(t *testing.T) {
+	t.Parallel()
 	const (
 		ternaryMsg            = "there is no '? :' operator"
 		conditionalOperandMsg = "a conditional value inside another expression takes parentheses"
@@ -1783,6 +1797,7 @@ func TestParseConditional(t *testing.T) {
 // marks a selector, a '?' before a slice's high bound marks it; a '?' anywhere an operand starts is refused, and so
 // is a '?' on a slice step or a '?' that no index or bound follows.
 func TestParseSoftSlot(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `a[?1]`, func(p pfn) []ast.Statement {
 		return stmts(exprStmt(softIndexExpr(ident("a", p(1, 1)), intLit(1, p(1, 4)), p(1, 2), p(1, 5))))
 	})
@@ -1883,6 +1898,7 @@ func TestParseSoftSlot(t *testing.T) {
 // A destructuring target list: `?name`, `...name` beside plain names and `_`, before '=' or ':='. An item starting
 // with '?' or '...' is a target; an expression followed by '...' is refused — a target takes no size.
 func TestParseUnpackTargets(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `a, ?b := v`, func(p pfn) []ast.Statement {
 		soft := &expression.UnpackTarget{From: p(1, 4), Soft: true, Name: ident("b", p(1, 5))}
 		return stmts(assignStmt(exprs(ident("a", p(1, 1)), soft), exprs(ident("v", p(1, 10))), tokens.Define, p(1, 7)))
@@ -1935,6 +1951,7 @@ func TestParseUnpackTargets(t *testing.T) {
 // renders as written; the forms that mix or misplace declarations are parse errors. Which names are types is the
 // compiler's business: a declaration is recognized by its shape alone.
 func TestParseDeclarations(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		// variables
 		`x := 0`, `any x = 10`, `any x`, `int x = 10`, `int x`, `int ?x = f()`, `int ?x`, `int | string id = lookup(key)`,
@@ -2107,6 +2124,7 @@ func TestParseDeclarations(t *testing.T) {
 // TestParseTypeAlias pins the type alias statement, `type name = <type expression>`, and `type` as an ordinary
 // identifier everywhere else.
 func TestParseTypeAlias(t *testing.T) {
+	t.Parallel()
 	// the statement: a name and a type expression, wherever a statement stands
 	for src, want := range map[string]string{
 		`type number = int | float | decimal`:        `type number = int | float | decimal`,
@@ -2213,6 +2231,7 @@ func TestParseTypeAlias(t *testing.T) {
 // declaration is the declaration, placed in the statement list before an export of the names it declares; any other
 // expression is kept as a value form, for the compiler to refuse; an assignment that declares nothing is refused.
 func TestParseExport(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string][]string{
 		`export a`:                      {"export a"},
 		`export a, b`:                   {"export a, b"},
@@ -2265,6 +2284,7 @@ func TestParseExport(t *testing.T) {
 }
 
 func TestParseEnum(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string]string{
 		`type status = enum { pending, shipped }`:         `type status = enum { pending, shipped }`,
 		"type status = enum {\n\tpending,\n\tshipped,\n}": `type status = enum { pending, shipped }`,
@@ -2365,6 +2385,7 @@ func TestParseEnum(t *testing.T) {
 // TestParseDeclarationPrefixes parses every prefix of declaration sources: an incomplete declaration is a parse
 // error, never a panic.
 func TestParseDeclarationPrefixes(t *testing.T) {
+	t.Parallel()
 	for _, src := range []string{
 		`int | fs.file ?x = f(1)`, `int a, any ?b, any ...r = v`, `for i, string ?s in xs { }`,
 		`f := func(string s, int ?w = 1, string | rune ...fill) int q = 0, any ?r { return q, r }`,
@@ -2380,6 +2401,7 @@ func TestParseDeclarationPrefixes(t *testing.T) {
 
 // x ?= y: the conditional assignment, a statement with one target, scanned as one token.
 func TestParseCondAssign(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `x ?= 1`, func(p pfn) []ast.Statement {
 		return stmts(assignStmt(exprs(ident("x", p(1, 1))), exprs(intLit(1, p(1, 6))), tokens.QuestionAssign, p(1, 3)))
 	})
@@ -2397,6 +2419,7 @@ func TestParseCondAssign(t *testing.T) {
 }
 
 func TestParseForIn(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "for x in y {}", func(p pfn) []ast.Statement {
 		return stmts(
 			forInStmt(
@@ -2458,6 +2481,7 @@ func TestParseForIn(t *testing.T) {
 }
 
 func TestParseFor(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "for {}", func(p pfn) []ast.Statement {
 		return stmts(
 			forStmt(nil, nil, nil, blockStmt(p(1, 5), p(1, 6)), p(1, 1)))
@@ -2604,6 +2628,7 @@ func TestParseFor(t *testing.T) {
 }
 
 func TestParseFunction(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a = func(b, c, d) { return d }", func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
@@ -2625,6 +2650,7 @@ func TestParseFunction(t *testing.T) {
 }
 
 func TestParseVariadicFunction(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a = func(...args) { return args }", func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
@@ -2651,6 +2677,7 @@ func TestParseVariadicFunction(t *testing.T) {
 }
 
 func TestParseVariadicFunctionWithArgs(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a = func(x, y, ...z) { return z }", func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
@@ -2682,6 +2709,7 @@ func TestParseVariadicFunctionWithArgs(t *testing.T) {
 }
 
 func TestParseIf(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "if a == 5 {}", func(p pfn) []ast.Statement {
 		return stmts(
 			ifStmt(
@@ -2904,6 +2932,7 @@ if a == 5 {
 }
 
 func TestParseImport(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `a := import("mod1")`, func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
@@ -2942,6 +2971,7 @@ func TestParseImport(t *testing.T) {
 }
 
 func TestParseIndex(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "[1, 2, 3][1]", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -3071,6 +3101,7 @@ func TestParseIndex(t *testing.T) {
 // x[1], x[2]), never a slice: the slice is spelled with ':' only, and '..' as a slice separator, an omitted range
 // bound or a range step inside the brackets is refused.
 func TestParseRange(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "1..5", func(p pfn) []ast.Statement {
 		return stmts(exprStmt(&expression.Range{
 			Low:  intLit(1, p(1, 1)),
@@ -3210,6 +3241,7 @@ func TestParseRange(t *testing.T) {
 }
 
 func TestParseLogical(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a && 5 || true", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -3256,6 +3288,7 @@ func TestParseLogical(t *testing.T) {
 }
 
 func TestParseDict(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "{ key1: 1, key2: \"2\", key3: true }", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -3357,6 +3390,7 @@ key2: 2,
 }
 
 func TestParsePrecedence(t *testing.T) {
+	t.Parallel()
 	expectParseString(t, `a + b + c`, `((a + b) + c)`)
 	expectParseString(t, `a + b * c`, `(a + (b * c))`)
 	expectParseString(t, `x = 2 * 1 + 3 / 4`, `x = ((2 * 1) + (3 / 4))`)
@@ -3405,6 +3439,7 @@ func TestParsePrecedence(t *testing.T) {
 // chains, or at the '!'; the hint writes the intended forms from the source text of the operands, or none where
 // that text does not fit a hint or the forms are not clear.
 func TestParseComparisonChain(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		src, msg string
 		col      int
@@ -3558,6 +3593,7 @@ func TestParseComparisonChain(t *testing.T) {
 // the '??' parenthesized from the source text, or none where the expression has two mixes or the text does not fit.
 // `x ??= v` is refused with the hint `write x ?= v`.
 func TestParseFallback(t *testing.T) {
+	t.Parallel()
 	expectParseString(t, `a ?? b`, `(a ?? b)`)
 	expectParseString(t, `a ?? b ?? c`, `((a ?? b) ?? c)`)
 	expectParseString(t, `a ?? b + 1`, `(a ?? (b + 1))`)
@@ -3670,6 +3706,7 @@ func TestParseFallback(t *testing.T) {
 }
 
 func TestParseSelector(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a.b", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -3848,6 +3885,7 @@ func TestParseSelector(t *testing.T) {
 }
 
 func TestParseSemicolon(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "1", func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(intLit(1, p(1, 1))))
@@ -3886,6 +3924,7 @@ func TestParseSemicolon(t *testing.T) {
 }
 
 func TestParseMultilineSelectorContinuation(t *testing.T) {
+	t.Parallel()
 	actual, err := parseSource("test", []byte(`x := [1, 2, 3]
    .sort()
    .sum()`), nil)
@@ -3901,6 +3940,7 @@ func TestParseMultilineSelectorContinuation(t *testing.T) {
 }
 
 func TestParseString(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `a = "foo\nbar"`, func(p pfn) []ast.Statement {
 		return stmts(
 			assignStmt(
@@ -3921,6 +3961,7 @@ func TestParseString(t *testing.T) {
 }
 
 func TestParseInt(t *testing.T) {
+	t.Parallel()
 	testCases := []string{
 		// All valid digits
 		"1234567890",
@@ -3987,6 +4028,7 @@ func TestParseInt(t *testing.T) {
 }
 
 func TestParseFloat(t *testing.T) {
+	t.Parallel()
 	testCases := []string{
 		// Different placements of decimal point
 		".0",
@@ -4055,6 +4097,7 @@ func TestParseFloat(t *testing.T) {
 // 30.seconds() calls a member of the int 30. So Go's 1.e+0, 0x2.p10 and 0x1.Fp+0 are not float literals here (write
 // 1e+0, 0x2p10, 0x1.Fp+0 with a digit after the point), and 1._5 reads the member _5.
 func TestParseMemberOnIntLiteral(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "30.seconds()", func(p pfn) []ast.Statement {
 		return stmts(exprStmt(methodCallExpr(intLit(30, p(1, 1)), "seconds", p(1, 4), p(1, 11), p(1, 12), pos.NoPos)))
 	})
@@ -4076,6 +4119,7 @@ func TestParseMemberOnIntLiteral(t *testing.T) {
 }
 
 func TestMismatchBrace(t *testing.T) {
+	t.Parallel()
 	expectParseError(t, `
 io := import("io")
 out := 0
@@ -4090,6 +4134,7 @@ io.print(out)
 }
 
 func TestParseNumberExpressions(t *testing.T) {
+	t.Parallel()
 	expectParse(t, `0x15e+2`, func(p pfn) []ast.Statement {
 		return stmts(
 			exprStmt(
@@ -4112,6 +4157,7 @@ func TestParseNumberExpressions(t *testing.T) {
 }
 
 func TestIdentListString(t *testing.T) {
+	t.Parallel()
 	identListVar := &expression.Identifiers{
 		List: []*expression.Identifier{
 			{Name: "a"},
@@ -4196,6 +4242,7 @@ func TestScanner_LineContinuation(t *testing.T) {
 // a range), each optionally marked '?'; one item without the comma is the single index x[k]. The name form
 // x.(a, ?b): one selector name or more. The subset access x@(k1, ?k2): the items of a key list, in parentheses.
 func TestParseKeyList(t *testing.T) {
+	t.Parallel()
 	expectParse(t, "a[1, ?b, 2..4]", func(p pfn) []ast.Statement {
 		return stmts(exprStmt(&expression.IndexList{
 			Expr:   ident("a", p(1, 1)),
@@ -4436,6 +4483,7 @@ func parseFirstExpr(t *testing.T, src string) (ast.Expression, error) {
 // The rune and runes literals spell an octet escape rune (U+DC80–U+DCFF) as \udcNN / \U0000DCNN; every other
 // literal refuses it, and every literal refuses every other surrogate.
 func TestParseEscapeRuneLiterals(t *testing.T) {
+	t.Parallel()
 	runeOf := func(src string) rune {
 		t.Helper()
 		x, err := parseFirstExpr(t, src)
@@ -4514,6 +4562,7 @@ func TestParseEscapeRuneLiterals(t *testing.T) {
 // Inside an f-string's {…} the expression is written exactly as outside it, except that `"` is written `\"`:
 // every other backslash sequence reaches the expression's own literal untouched.
 func TestParseFStringExpressionEscapes(t *testing.T) {
+	t.Parallel()
 	exprOf := func(src string) ast.Expression {
 		t.Helper()
 		x, err := parseFirstExpr(t, src)
@@ -4558,6 +4607,7 @@ func TestParseFStringExpressionEscapes(t *testing.T) {
 // An f-string's literal text is checked by the string-literal rule and an error is reported at the escape itself,
 // with the scanner's wording; the expression inside {…} is the sub-parser's, so its own raw literals pass through.
 func TestParseFStringLiteralEscapeErrors(t *testing.T) {
+	t.Parallel()
 	parseErrAt := func(src, msg, at string) {
 		t.Helper()
 		_, err := parseFirstExpr(t, src)
@@ -4614,6 +4664,7 @@ func TestParseFStringLiteralEscapeErrors(t *testing.T) {
 // TestParseBinding: a host binding is a bare name or a typed name ('?' allowed); `?name`, a rest and a value are
 // refused by name, anything else as neither.
 func TestParseBinding(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string][3]string{
 		"limit":                {"", "limit", ""},
 		"  limit ":             {"", "limit", ""},
@@ -4658,6 +4709,7 @@ func TestParseBinding(t *testing.T) {
 // TestParseTypedName: a typed name is a type expression and a name, nothing else — the declaration of a module
 // constant (cmd/kavun-gen).
 func TestParseTypedName(t *testing.T) {
+	t.Parallel()
 	for src, want := range map[string][2]string{
 		"float pi":             {"float", "pi"},
 		"string | rune sep":    {"string | rune", "sep"},

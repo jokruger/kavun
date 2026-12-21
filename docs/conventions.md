@@ -3,6 +3,9 @@
 ## Coding Conventions
 
 This section outlines coding conventions for Go code, including VM specific guidelines and general best practices.
+Tests run with `t.Parallel()`; a test that registers anything process-global (a module, an enum, a member name, a
+type, the host version), reads a package-level counter, uses `testing.AllocsPerRun` or calls `t.Chdir` / `t.Setenv`
+stays serial, and so does every subtest of it.
 
 ### Variadic Arguments: Immutability Contract
 

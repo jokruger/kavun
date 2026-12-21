@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -26,6 +27,7 @@ import (
 // an inserted escape with its neighbors into one symbol ("\xe2\x82" + "\xa9" reads "₩") where runes keeps the
 // escapes apart — the same text, read by each type's own rule.
 func TestStringMembersAgreeWithRunes(t *testing.T) {
+	t.Parallel()
 	atoms := []string{"a", "b", "c", " ", "\t", "\x00", " ", " ", "é", "€", "😀", "�",
 		"\xff", "\x80", "\xc3", "\xa9", "\xe2\x82", "\xed\xa0\x80", "\xf0\x9f\x98"}
 	rng := rand.New(rand.NewSource(7))
@@ -131,6 +133,12 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 		{"split_once", members.SplitOnce, 0, 3, false},
 		{"separate", members.Separate, 0, 3, false},
 	}
+	// shard is chunk k of n contiguous chunks of the receivers, in order: the n shards together cover every receiver
+	// once, so a sharded subtest runs exactly the checks of one loop over all receivers. Every subtest below is
+	// parallel and only reads what it shares (pool, widths, tests, receivers); the receiver values are built per
+	// check and the per-case arguments are drawn from rng up front, in the order a serial run draws them.
+	shard := func(n, k int) []string { return receivers[len(receivers)*k/n : len(receivers)*(k+1)/n] }
+	const padShards, replaceIfShards = 2, 8
 	// the pads, exhaustively over every fill: an escape fill joins octets with the receiver's edge, and only an
 	// exhaustive sweep is sure to meet each such seam
 	for _, name := range []string{"pad_start", "pad_end"} {
@@ -139,12 +147,18 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 			id = members.PadEnd
 		}
 		t.Run(name+"/every_fill", func(t *testing.T) {
-			for _, recv := range receivers {
-				for _, w := range widths {
-					for _, fill := range pool {
-						check(t, name, id, recv, []core.Value{w, fill})
+			t.Parallel()
+			for k := range padShards {
+				t.Run(strconv.Itoa(k), func(t *testing.T) {
+					t.Parallel()
+					for _, recv := range shard(padShards, k) {
+						for _, w := range widths {
+							for _, fill := range pool {
+								check(t, name, id, recv, []core.Value{w, fill})
+							}
+						}
 					}
-				}
+				})
 			}
 		})
 	}
@@ -175,6 +189,7 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 		{"separate_if", members.SeparateIf, nil}, {"split_if", members.SplitIf, nil}, {"split_once_if", members.SplitOnceIf, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			for _, recv := range receivers {
 				for _, f := range tests {
 					check(t, c.name, c.id, recv, []core.Value{f})
@@ -187,29 +202,44 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 	}
 	// replace_if over every new of the pool: an escape new joins octets with its neighbours, as replace's does
 	t.Run("replace_if", func(t *testing.T) {
-		for _, recv := range receivers {
-			for _, f := range tests {
-				for _, repl := range pool {
-					check(t, "replace_if", members.ReplaceIf, recv, []core.Value{f, repl})
+		t.Parallel()
+		for k := range replaceIfShards {
+			t.Run(strconv.Itoa(k), func(t *testing.T) {
+				t.Parallel()
+				for _, recv := range shard(replaceIfShards, k) {
+					for _, f := range tests {
+						for _, repl := range pool {
+							check(t, "replace_if", members.ReplaceIf, recv, []core.Value{f, repl})
+						}
+					}
 				}
-			}
+			})
 		}
 	})
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			for _, recv := range receivers {
-				for n := c.min; n <= c.max; n++ {
-					for rep := 0; rep < 4; rep++ {
-						args := make([]core.Value, n)
-						for i := range args {
-							args[i] = pool[rng.Intn(len(pool))]
-						}
-						if c.width && n > 0 {
-							args[0] = widths[rng.Intn(len(widths))]
-						}
-						check(t, c.name, c.id, recv, args)
+		type call struct {
+			recv string
+			args []core.Value
+		}
+		var calls []call
+		for _, recv := range receivers {
+			for n := c.min; n <= c.max; n++ {
+				for rep := 0; rep < 4; rep++ {
+					args := make([]core.Value, n)
+					for i := range args {
+						args[i] = pool[rng.Intn(len(pool))]
 					}
+					if c.width && n > 0 {
+						args[0] = widths[rng.Intn(len(widths))]
+					}
+					calls = append(calls, call{recv, args})
 				}
+			}
+		}
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			for _, cl := range calls {
+				check(t, c.name, c.id, cl.recv, cl.args)
 			}
 		})
 	}
