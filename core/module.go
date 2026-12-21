@@ -10,6 +10,7 @@ import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/registry"
 )
 
 // ModuleDef is a registered builtin module: a TYPE (module id == type id) whose Methods entries are its functions and
@@ -253,9 +254,14 @@ func (b *ModuleBuilder) Descr() *ValueTypeDescr {
 	return &b.descr
 }
 
-// Register installs the module and its type. Builtin registration panics on the error at init.
+// Register installs the module and its type, once, at init: a module id or name registered already is refused (the
+// same module registered again included), and so is every call after the registries are sealed (the first compile,
+// decode or run). Builtin registration panics on the error at init.
 func (b *ModuleBuilder) Register() error {
 	t, name := b.def.Type, b.def.Name
+	if registry.Sealed() {
+		return sealedError("module " + name)
+	}
 	if b.err != nil {
 		return errs.NewHostError(fmt.Sprintf("(module %s) %v", name, b.err))
 	}
@@ -299,6 +305,8 @@ func (b *ModuleBuilder) Register() error {
 			return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is already owned by module '%s'", name, id, typeOwners[id].Name))
 		case moduleDefs[id] != nil:
 			return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is module '%s'", name, id, moduleDefs[id].Name))
+		case embedderTypes[id]:
+			return errs.NewHostError(fmt.Sprintf("(module %s) type id %d is already a registered type", name, id))
 		}
 		if !strings.HasPrefix(o.name, name+".") {
 			return errs.NewHostError(fmt.Sprintf("(module %s) type %d: name %q does not start with %q", name, id, o.name, name+"."))
@@ -341,32 +349,6 @@ func (b *ModuleBuilder) Register() error {
 	bindModuleType(t)
 	moduleDefs[t] = b.def
 	moduleByName[name] = b.def
-	return nil
-}
-
-// UnregisterModule removes an embedder module (type id 192–255): its registration, its builtin-function slots, its
-// type descriptor and the types it owns. For host teardown and test harnesses.
-func UnregisterModule(typeID uint8) error {
-	if typeID < value.FirstUserDefinedType {
-		return errs.NewHostError(fmt.Sprintf("(UnregisterModule) cannot unregister builtin module type %d", typeID))
-	}
-	def := moduleDefs[typeID]
-	if def == nil {
-		return errs.NewHostError(fmt.Sprintf("(UnregisterModule) no module at type %d", typeID))
-	}
-	base := uint64(typeID) * ModuleSlotSize
-	clear(BuiltinFunctions[base : base+ModuleSlotSize])
-	ValueTypes[typeID] = DefaultValueType
-	embedderTypes[typeID] = false
-	unbindTypeName(typeID)
-	for _, id := range def.types {
-		ValueTypes[id] = DefaultValueType
-		embedderTypes[id] = false
-		typeOwners[id] = nil
-		unbindTypeName(id)
-	}
-	moduleDefs[typeID] = nil
-	delete(moduleByName, def.Name)
 	return nil
 }
 

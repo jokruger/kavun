@@ -6,6 +6,9 @@ This section outlines coding conventions for Go code, including VM specific guid
 Tests run with `t.Parallel()`; a test that registers anything process-global (a module, an enum, a member name, a
 type, the host version), reads a package-level counter, uses `testing.AllocsPerRun` or calls `t.Chdir` / `t.Setenv`
 stays serial, and so does every subtest of it.
+A test that registers resets the registries first (`internal/registry.Reset`, not safe for concurrent use: the
+first compile, decode or run seals them) and stays serial; a registration several tests share goes in the test
+file's `init()`.
 
 ### Variadic Arguments: Immutability Contract
 

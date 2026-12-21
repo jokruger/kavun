@@ -378,9 +378,20 @@ check: a call is checked against it before the function runs (`(mymod.double) ex
 `core.ErrArgCount`. Every `import` of a module answers its one immutable value (`ModuleDef.Value()`, the same for
 every import), `Type(typeID, name, descr)` registers a type the module owns (a handle or
 record type its functions answer, in the embedder range like the module, under its full name, `mymod.handle`), and `Descr()` lets you amend the module
-type's hooks before `Register`. `core.UnregisterModule(typeID)` removes an embedder module and its types again
-(teardown, tests); `kavun.ModuleNames()` lists every registered module. The standard modules are built the same
-way, one package each under `stdlib/` — `stdlib/fs` is a compact example of a module with an owned type.
+type's hooks before `Register`. `kavun.ModuleNames()` lists every registered module. The standard modules are built
+the same way, one package each under `stdlib/` — `stdlib/fs` is a compact example of a module with an owned type.
+
+### Registration: once, at init
+
+What a host registers — types (`core.SetValueType`), modules (`ModuleBuilder.Register`), enums (`core.RegisterEnum`,
+`core.RegisterEnumOf`), member names (`member.Define`) and the host version (`core.SetHostVersion`) — is
+process-wide, and registered once, at init: in an `init()`, or in `main` before the first compile, decode or run.
+The first compile (`Script.Compile`, `Eval`, `compiler.NewCompiler`), the first decode (`kavun.DecodeCompiled`,
+`vm.Bytecode.Decode`, `vm.Inspect`) and the first run (`VM.Reset`, which every run goes through) seal the
+configuration. A second registration of an id or a name — the same registration repeated included — is a `host`
+error, and so is every registration after the seal; `member.Define` and `core.SetHostVersion` (set once too, the
+same version repeated included), which answer no error, panic instead. Nothing is unregistered. Once sealed, the
+registries are only read, so scripts compile, decode and run concurrently from any goroutine.
 
 ### Enums
 
@@ -440,9 +451,8 @@ in turn); the identifiers are distinct lowercase snake_case names, not `_`. A na
 with `core.EnumOf(v)` (the enum, by identity: `e == Level`) and `core.EnumElementName(v)`, refusing anything else
 with `errs.NewParameterTypeError(fn, param, "level", core.DeclaredTypeName(v))`, and declares the parameter `level`
 in its `//kavun:fn` / `//kavun:member` header. `core.LookupEnum(name)` answers a registered enum,
-`core.RegisteredEnums()` all of them; `core.UnregisterEnum(name)` removes a host's (teardown, tests). Like the type
-registry, the enum registry is not synchronized: register and unregister only while no script compiles, decodes or
-runs.
+`core.RegisteredEnums()` all of them. An enum is registered once, at init, as everything a host registers is
+([§ Registration: once, at init](#registration-once-at-init)).
 
 The same registration can be generated: `//kavun:enum level low high`, ending the doc comment of a package-level
 `var Level *core.Enum` with no value, makes `kavun-gen` write the `MustRegisterEnum` call into the package's

@@ -22,6 +22,7 @@ import (
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/vm"
 )
@@ -172,6 +173,13 @@ func NewPanickerValue() core.Value {
 
 type Panicker struct{}
 
+// mustRegister panics on a refused registration at init: a test setup mistake.
+func mustRegister(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
 // hostLevel is the embedder enum the tests register.
 var hostLevel *core.Enum
 
@@ -188,7 +196,7 @@ func init() {
 
 	// Register Tabled — an int wrapper whose members are table entries: scaled under the embedder's own id, the
 	// label property under the builtin id, raw answered by name.
-	core.SetValueType(MyTabled, "tabled", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyTabled, "tabled", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "tabled" },
 		String: func(v core.Value) string { return fmt.Sprintf("tabled(%d)", int64(v.Data)) },
 		Methods: []core.Method{
@@ -227,11 +235,11 @@ func init() {
 			}
 			return core.Undefined, errs.NewInvalidMethodError(name, "tabled")
 		},
-	})
+	}))
 
 	// Register Hooked — no Methods table: the free conversions reach it through its hooks only. AsArray answers
 	// [n, n + 1] for a positive n and declines otherwise.
-	core.SetValueType(MyHooked, "hooked", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyHooked, "hooked", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "hooked" },
 		String: func(v core.Value) string { return fmt.Sprintf("hooked(%d)", int64(v.Data)) },
 		Equal:  func(v core.Value, r core.Value, _ bool) bool { return r.Type == MyHooked && r.Data == v.Data },
@@ -244,10 +252,10 @@ func init() {
 			}
 			return nil, false
 		},
-	})
+	}))
 
 	// Register Counter
-	core.SetValueType(MyCounter, "counter", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyCounter, "counter", core.ValueTypeDescr{
 		Interface: func(v core.Value) any { return toCounter(v) },
 		Name:      func(v core.Value) string { return "counter" },
 		String:    func(v core.Value) string { return fmt.Sprintf("Counter(%d)", toCounter(v).value) },
@@ -297,10 +305,10 @@ func init() {
 			toCounter(v).value = n
 			return nil
 		},
-	})
+	}))
 
 	// Register CustomNumber
-	core.SetValueType(MyCustomNumber, "number", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyCustomNumber, "number", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "Number" },
 		String: func(v core.Value) string { return strconv.FormatInt(toCustomNumber(v).value, 10) },
 		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
@@ -322,10 +330,10 @@ func init() {
 			t := core.IntValue(i)
 			return core.Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), t.TypeName())
 		},
-	})
+	}))
 
 	// Register Box
-	core.SetValueType(MyBox, "box", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyBox, "box", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "box" },
 		String: func(v core.Value) string { return "box(" + toBox(v).inner.String() + ")" },
 		// Recognizes every type, so it never needs the delegate itself and `final` is irrelevant —
@@ -348,10 +356,10 @@ func init() {
 			}
 			return inner.BinaryOp(op, other)
 		},
-	})
+	}))
 
 	// Register StringArray
-	core.SetValueType(MyStringArray, "string_array", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyStringArray, "string_array", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-array" },
 		String: func(v core.Value) string { return strings.Join(toStringArray(v).Value, ", ") },
 		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
@@ -455,10 +463,10 @@ func init() {
 			return NewStringArrayIteratorValue(toStringArray(v)), nil
 		},
 		IsIterable: func(v core.Value) bool { return true },
-	})
+	}))
 
 	// Register StringCircle
-	core.SetValueType(MyStringCircle, "string_circle", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyStringCircle, "string_circle", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-circle" },
 		String: func(v core.Value) string { return "" },
 		AccessIndex: func(v core.Value, index core.Value) (core.Value, bool, error) {
@@ -490,10 +498,10 @@ func init() {
 			o.Value[r] = strVal
 			return nil
 		},
-	})
+	}))
 
 	// Register StringDict
-	core.SetValueType(MyStringDict, "string_dict", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyStringDict, "string_dict", core.ValueTypeDescr{
 		Name:        func(v core.Value) string { return "string-dict" },
 		String:      func(v core.Value) string { return "" },
 		AccessIndex: stringDictRead, // PURE
@@ -557,10 +565,10 @@ func init() {
 			}
 			return nil
 		},
-	})
+	}))
 
 	// Register StringArrayIterator
-	core.SetValueType(MyStringArrayIterator, "string_array_iterator", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyStringArrayIterator, "string_array_iterator", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-array-iterator" },
 		String: func(v core.Value) string { return "" },
 		Next: func(v core.Value) bool {
@@ -576,16 +584,16 @@ func init() {
 			i := toStringArrayIterator(v)
 			return core.NewStringValue(i.strArr.Value[i.idx-1]), nil
 		},
-	})
+	}))
 
 	// Register Panicker — a deliberately defective host type whose method hook panics.
-	core.SetValueType(MyPanicker, "panicker", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(MyPanicker, "panicker", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "panicker" },
 		String: func(core.Value) string { return "panicker" },
 		CallNamedMethod: func(_ core.VM, _ core.Value, _ string, _ []core.Value) (core.Value, error) {
 			panic("host hook exploded")
 		},
-	})
+	}))
 }
 
 // Every builtin type's Equal must delegate to an unrecognized type's own hook, so that an embedder
@@ -1116,8 +1124,10 @@ func TestBuiltinsServeHostTypeHooks(t *testing.T) {
 }
 
 // An embedder module is a type in the embedder range: it answers one immutable value, the same for every import, may
-// amend its descriptor before Register, and UnregisterModule removes it again.
+// amend its descriptor before Register.
 func TestEmbedderModule(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	const tid = uint8(230)
 	b := core.NewModule(tid, "embedder_mod", true).
 		PureFn(memberScaled, 0, "(x)", func(_ core.VM, args []core.Value) (core.Value, error) {
@@ -1127,7 +1137,6 @@ func TestEmbedderModule(t *testing.T) {
 		Const(memberLabel, core.NewStringValue("embedder"))
 	b.Descr().String = func(v core.Value) string { return fmt.Sprintf("embedder_mod@%p", v.Ptr) }
 	require.NoError(t, b.Register())
-	defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 
 	expectRun(t, `m := import("embedder_mod"); out = [m.scaled(21), m.label]`, nil, ARR{42, "embedder"})
 	expectError(t, `m := import("embedder_mod"); m.nope`, nil, "module 'embedder_mod' has no member 'nope'") // a compile error
@@ -1145,13 +1154,14 @@ func TestEmbedderModule(t *testing.T) {
 // A module converts to nothing — an embedder module included: a function named like a conversion with the conversion
 // template is a function of the module, and a module is no value a conversion takes.
 func TestEmbedderModuleConversions(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	const tid = uint8(230)
 	b := core.NewModule(tid, "conv_mod", true).
 		PureFn(members.Int, 0, "([default])", func(core.VM, []core.Value) (core.Value, error) { return core.IntValue(7), nil })
 	b.Descr().AsInt = func(core.Value) (int64, bool) { return 9, true }
 	b.Descr().AsString = func(core.Value) (string, bool) { return "hook", true }
 	require.NoError(t, b.Register())
-	defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 
 	expectRun(t, `m := import("conv_mod"); out = m.int()`, nil, 7) // a function of the module, not its conversion
 	expectError(t, `m := import("conv_mod"); int(m)`, Opts().Optimize(compiler.O0()), "module 'm' used outside a read")
@@ -1162,6 +1172,8 @@ func TestEmbedderModuleConversions(t *testing.T) {
 // The conversion-name rule holds every value type's table, a module-owned type's included, but not a module's own
 // functions: they are never conversions, so an impure int(lo, hi) is just a function of the module.
 func TestEmbedderModuleConversionNames(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	const tid = uint8(230)
 	b := core.NewModule(tid, "conv_names", true).
 		Fn(members.Int, 0, "(lo, hi)", func(_ core.VM, args []core.Value) (core.Value, error) {
@@ -1170,8 +1182,9 @@ func TestEmbedderModuleConversionNames(t *testing.T) {
 			return core.IntValue(lo + hi), nil
 		})
 	require.NoError(t, b.Register())
-	defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 	expectRun(t, `m := import("conv_names"); out = m.int(1, 2)`, nil, 3)
+
+	registry.Reset() // the run sealed the registries: the next module registers as if first
 
 	noop := func(core.VM, core.Value, member.ID, []core.Value) (core.Value, error) { return core.Undefined, nil }
 	owned := core.NewModule(231, "conv_owned", true).
@@ -1184,6 +1197,8 @@ func TestEmbedderModuleConversionNames(t *testing.T) {
 
 // The builder refuses what would make a module ambiguous; each refusal is a host error from Register.
 func TestModuleBuilderRefusals(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	noop := func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil }
 	cases := []struct {
 		name string
@@ -1222,8 +1237,6 @@ func TestModuleBuilderRefusals(t *testing.T) {
 		require.True(t, e != nil && e.Kind == errs.KindHost, c.name)
 		require.True(t, strings.Contains(e.Message, c.msg), "%s: %s", c.name, e.Message)
 	}
-	require.Error(t, core.UnregisterModule(value.ModuleMath))
-	require.Error(t, core.UnregisterModule(231))
 }
 
 // The builtin modules register each type they own under its full name and their own type under `module`.

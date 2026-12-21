@@ -20,6 +20,7 @@ import (
 	"github.com/jokruger/kavun/internal/builtinenum"
 	"github.com/jokruger/kavun/internal/format"
 	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/text"
 )
 
@@ -138,7 +139,8 @@ func (e *Enum) qualifiedName() string {
 	case e.registered && !e.embedder:
 		return e.name + " (builtin)"
 	case e.registered:
-		// a host may unregister an enum and register the name again: the two are told apart by registration
+		// a registry reset (tests: internal/registry) lets a name be registered again: the two are told apart by
+		// registration
 		return fmt.Sprintf("%s (registered by the host, #%d)", e.name, e.serial)
 	case !e.at.IsValid():
 		return e.name
@@ -747,11 +749,13 @@ var ErrUnknownEnum = errors.New("unknown registered enum")
 // turn), no element, more than MaxEnumElements, an element that is no identifier, `_` or one named twice. A dotted
 // name, `module.x`, is the enum of the embedder's module `module` (checkModuleEnumName): it stands in type position as
 // written, and a script reaches its elements through the module (`m := import("module"); m.x.element`). An
-// embedder's enum is an extension (HasExtensions): encoding and decoding bytecode then needs a host version. Call it
-// at init, before any script compiles; a kavun_gen.go generated from a //kavun:enum directive does. The registry is
-// not synchronized, as the type registry is not: it must not run while any script compiles, decodes or runs.
+// embedder's enum is an extension (HasExtensions): encoding and decoding bytecode then needs a host version. An enum
+// is registered once, at init — a kavun_gen.go generated from a //kavun:enum directive does it in its init(): a name
+// registered already is refused (the same enum registered again included), and so is every call after the
+// registries are sealed (the first compile, decode or run). Every refusal is a host error (kind host), opened by
+// the function the host called: `(RegisterEnum) enum "x": …`.
 func RegisterEnum(name string, names ...string) (*Enum, error) {
-	return RegisterEnumOf(name, identifierDecls(names, nil)...)
+	return registerEmbedderEnum("RegisterEnum", name, identifierDecls(names, nil))
 }
 
 // RegisterEnumOf is RegisterEnum with each element declared in full: its identifier (how a script writes it,
@@ -764,18 +768,32 @@ func RegisterEnum(name string, names ...string) (*Enum, error) {
 // registered enum by its name and identifiers; its names and values come from the registration of the process that
 // decodes it.
 func RegisterEnumOf(name string, elems ...EnumElementDecl) (*Enum, error) {
+	return registerEmbedderEnum("RegisterEnumOf", name, elems)
+}
+
+// registerEmbedderEnum registers an embedder's enum; origin, the function the host called, opens every refusal, each
+// a host error.
+func registerEmbedderEnum(origin, name string, elems []EnumElementDecl) (*Enum, error) {
+	if registry.Sealed() {
+		return nil, sealedError(origin)
+	}
 	if module, _, dotted := strings.Cut(name, "."); dotted && value.IsBuiltinModuleName(module) {
 		// a builtin module's enums are Kavun's (core or the module's package declares them, the module's page lists
 		// them, internal/builtinenum registers a module's own): an embedder's enum
 		// under it would read as the module's own, and whether it is depends on no registration order
-		return nil, fmt.Errorf("enum %q: %q is a builtin module: an embedder's enum is named under its own module", name, module)
+		return nil, enumHostError(origin, fmt.Errorf("enum %q: %q is a builtin module: an embedder's enum is named under its own module", name, module))
 	}
 	e, err := registerEnum(name, elems)
 	if err != nil {
-		return nil, err
+		return nil, enumHostError(origin, err)
 	}
 	e.embedder = true
 	return e, nil
+}
+
+// enumHostError is a refusal of an embedder's enum registration as the host error it is, opened by origin.
+func enumHostError(origin string, err error) error {
+	return errs.NewHostError(fmt.Sprintf("(%s) %v", origin, err))
 }
 
 // identifierDecls declares the elements ids, each named by its identifier, with the values values (nil for none:
@@ -800,23 +818,6 @@ func valuesDecls(name string, values []Value, ids []string) ([]EnumElementDecl, 
 	return identifierDecls(ids, values), nil
 }
 
-// UnregisterEnum removes an embedder's enum (RegisterEnum) and its type name. For host teardown and test harnesses:
-// bytecode naming it no longer decodes, and a script naming it no longer compiles. Kavun's own enums are refused.
-// The registry is not synchronized, as the type registry is not: it must not run while any script compiles,
-// decodes or runs (a compiled program keeps the descriptor; one compiled after a re-registration has another).
-func UnregisterEnum(name string) error {
-	e, ok := registeredEnums[name]
-	if !ok {
-		return errs.NewHostError(fmt.Sprintf("(UnregisterEnum) no enum named %q", name))
-	}
-	if !e.embedder {
-		return errs.NewHostError(fmt.Sprintf("(UnregisterEnum) cannot unregister builtin enum %q", name))
-	}
-	delete(registeredEnums, name)
-	delete(typeNames, name)
-	return nil
-}
-
 // hasEmbedderEnums reports whether an embedder's enum is registered.
 func hasEmbedderEnums() bool {
 	for _, e := range registeredEnums {
@@ -829,7 +830,7 @@ func hasEmbedderEnums() bool {
 
 // MustRegisterEnum is RegisterEnum that panics on a refusal: for the generated registration at init.
 func MustRegisterEnum(name string, names ...string) *Enum {
-	e, err := RegisterEnum(name, names...)
+	e, err := registerEmbedderEnum("MustRegisterEnum", name, identifierDecls(names, nil))
 	if err != nil {
 		panic(err)
 	}
@@ -838,7 +839,7 @@ func MustRegisterEnum(name string, names ...string) *Enum {
 
 // MustRegisterEnumOf is RegisterEnumOf that panics on a refusal.
 func MustRegisterEnumOf(name string, elems ...EnumElementDecl) *Enum {
-	e, err := RegisterEnumOf(name, elems...)
+	e, err := registerEmbedderEnum("MustRegisterEnumOf", name, elems)
 	if err != nil {
 		panic(err)
 	}
@@ -851,9 +852,13 @@ func MustRegisterEnumOf(name string, elems ...EnumElementDecl) *Enum {
 func MustRegisterEnumValues(name string, values []Value, ids ...string) *Enum {
 	elems, err := valuesDecls(name, values, ids)
 	if err != nil {
+		panic(enumHostError("MustRegisterEnumValues", err))
+	}
+	e, err := registerEmbedderEnum("MustRegisterEnumValues", name, elems)
+	if err != nil {
 		panic(err)
 	}
-	return MustRegisterEnumOf(name, elems...)
+	return e
 }
 
 // mustRegisterBuiltinEnum registers one of Kavun's own enums (core's kavun_gen.go): no extension, no values.
@@ -907,8 +912,14 @@ func checkBuiltinModuleEnumName(name string) {
 
 // registerEnum checks and registers an enum declared in Go, keeping a frozen deep copy of each element's value.
 func registerEnum(name string, elems []EnumElementDecl) (*Enum, error) {
+	if registry.Sealed() {
+		return nil, sealedError("registerEnum") // Kavun's own, at init: never sealed by then
+	}
 	if err := checkTypeName(value.Enum, name); err != nil {
 		return nil, fmt.Errorf("enum %q: %w", name, err)
+	}
+	if _, ok := registeredEnums[name]; ok {
+		return nil, fmt.Errorf("enum %q: the name is a registered enum's already: an enum is registered once", name)
 	}
 	module, own, dotted := strings.Cut(name, ".")
 	if dotted {

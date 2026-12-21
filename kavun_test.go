@@ -43,6 +43,7 @@ import (
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 	"github.com/jokruger/kavun/internal/hint"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
@@ -159,13 +160,14 @@ func traceCompileRun(
 	}
 
 	// custom builtin modules are embedder modules (type ids from 240, clear of the embedder test types at 193+),
-	// granted at both gates like the CLI does; the grant rules themselves are tested in script_test.go
+	// granted at both gates like the CLI does; the grant rules themselves are tested in script_test.go. They are
+	// registered per run, as if first in the process, and dropped after it (registry.Reset, not safe for concurrent
+	// use): every test using Opts().BuiltinModule must be serial — no t.Parallel(), in the test or its subtests.
 	var registered []uint8
-	defer func() {
-		for _, t := range registered {
-			_ = core.UnregisterModule(t)
-		}
-	}()
+	if len(customBuiltinModules) > 0 {
+		registry.Reset()
+		defer registry.Reset()
+	}
 	for name, mod := range customBuiltinModules {
 		t := uint8(240) + uint8(len(registered))
 		b := core.NewModule(t, name, false)
@@ -287,7 +289,17 @@ func parse(t *testing.T, input string) *ast.File {
 	return file
 }
 
-// testMemberID answers name's member id, binding the next free embedder id for a name no builtin uses.
+// resetRegistry restores the registries as init left them, now and when the test ends, so the test registers as if
+// first in the process (and again on a rerun, -count=2). A test that calls it is not parallel: registry.Reset is not
+// safe for concurrent use.
+func resetRegistry(t *testing.T) {
+	t.Helper()
+	registry.Reset()
+	t.Cleanup(registry.Reset)
+}
+
+// testMemberID answers name's member id, binding the next free embedder id for a name no builtin uses (before the
+// registries are sealed: after a registry.Reset).
 func testMemberID(name string) member.ID {
 	if id := member.Lookup(name); id != member.Unknown {
 		return id
@@ -15231,15 +15243,20 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 	// the element form: an embedder declares each element's identifier, name and value (core.RegisterEnumOf); the
 	// enum keeps a frozen deep copy of each value, leaving the host's own value as it is
 	t.Run("host_elements", func(t *testing.T) {
+		// not parallel (nor is its test): registers enums (resetRegistry)
+		resetRegistry(t)
 		limits := core.NewArrayValue([]core.Value{core.IntValue(0), core.IntValue(100)}, false)
-		_, err := core.RegisterEnumOf("host_tier",
-			core.EnumElementDecl{Identifier: "basic", Name: "Basic", Value: core.NewRecordValue(map[string]core.Value{"limits": limits, "code": core.NewStringValue("B")}, false)},
-			core.EnumElementDecl{Identifier: "gold", Name: "Gold plan", Value: core.IntValue(7)},
-			core.EnumElementDecl{Identifier: "trial"}, // the name is the identifier, no value
-		)
-		require.NoError(t, err)
+		register := func() {
+			_, err := core.RegisterEnumOf("host_tier",
+				core.EnumElementDecl{Identifier: "basic", Name: "Basic", Value: core.NewRecordValue(map[string]core.Value{"limits": limits, "code": core.NewStringValue("B")}, false)},
+				core.EnumElementDecl{Identifier: "gold", Name: "Gold plan", Value: core.IntValue(7)},
+				core.EnumElementDecl{Identifier: "trial"}, // the name is the identifier, no value
+			)
+			require.NoError(t, err)
+		}
+		register()
 		testEnums["host_tier"] = true
-		t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("host_tier")); delete(testEnums, "host_tier") })
+		t.Cleanup(func() { delete(testEnums, "host_tier") })
 		// the host's value stays its own: mutable, and a change to it changes nothing the enum answers
 		require.True(t, !limits.Immutable)
 		la, _ := limits.AsArray()
@@ -15260,7 +15277,11 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 		name, _ := core.EnumElementName(en.Element(1))
 		require.Equal(t, "Gold plan", name)
 
-		// a refusal is whole: names collide (declared and defaulted together), a value that is no constant data
+		// a refusal is whole: names collide (declared and defaulted together), a value that is no constant data — each
+		// registered as if first (the runs above sealed the registries), host_tier beside them
+		registry.Reset()
+		register()
+		en, _ = core.LookupEnum("host_tier")
 		fn := core.BuiltinFunctionValue(0) // a builtin function
 		for _, bad := range []struct {
 			elems []core.EnumElementDecl
@@ -15279,10 +15300,9 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 			_, ok := core.LookupEnum("tier_refused")
 			require.True(t, !ok)
 		}
-		_, err = core.RegisterEnumOf("tier_refused", core.EnumElementDecl{Identifier: "a"}, core.EnumElementDecl{Identifier: "b"})
+		_, err := core.RegisterEnumOf("tier_refused", core.EnumElementDecl{Identifier: "a"}, core.EnumElementDecl{Identifier: "b"})
 		require.NoError(t, err)
-		require.NoError(t, core.UnregisterEnum("tier_refused"))
-		func() { // one value per element
+		func() { // one value per element (checked before the name: tier_refused is registered)
 			defer func() {
 				r := recover()
 				require.True(t, r != nil && strings.Contains(fmt.Sprint(r), "1 values for 2 elements"), "%v", r)
@@ -16687,6 +16707,7 @@ export f := func() {
 }
 
 func TestVMErrorUnwrap(t *testing.T) {
+	// not parallel: its builtin modules are registered per run (traceCompileRun resets the registries)
 	userErr := errors.New("user runtime error")
 
 	userFunc := func(err error) core.Value {
@@ -16747,6 +16768,7 @@ export res
 }
 
 func TestCustomBuiltin(t *testing.T) {
+	// not parallel: its builtin modules are registered per run (traceCompileRun resets the registries)
 	m := Opts().BuiltinModule("math1",
 		module{
 			fns: map[uint64]*core.BuiltinFunction{
@@ -17357,6 +17379,8 @@ out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.don
 		// a module initialises at most once per run: the first import runs its body and every later one — by the same
 		// importer, by another module, from a function — answers the same module. A Go counter observes the body
 		// runs: a pure embedder module's function, called by the body.
+		// not parallel (nor is its test): registers a module (resetRegistry)
+		resetRegistry(t)
 		const tid = uint8(233)
 		runs := 0
 		require.NoError(t, core.NewModule(tid, "init_probe", true).
@@ -17365,7 +17389,6 @@ out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.don
 				return core.IntValue(int64(runs)), nil
 			}).
 			Register())
-		defer func() { require.NoError(t, core.UnregisterModule(tid)) }()
 		mods := map[string]string{
 			"a": `export n := import("init_probe").tick()`,
 			"b": `export n := import("a").n`,
@@ -17637,6 +17660,7 @@ x := f()`}, `true`)
 }
 
 func TestCustomModuleBlockScopes(t *testing.T) {
+	// not parallel: its builtin modules are registered per run (traceCompileRun resets the registries)
 	// rand1 is a world module (the harness registers its builtin modules not pure): the script run as a module (the
 	// second pass) would call it while initialising, which raises module_not_allowed
 	m := Opts().Skip2ndPass().BuiltinModule("rand1",
@@ -19284,6 +19308,8 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 }
 
 func TestHostSetupMistakesAreFatalHostErrors(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	// Registering over a builtin type slot is a host mistake, not a script fault.
 	err := core.SetValueType(1, "host_type", core.ValueTypeDescr{})
 	require.Error(t, err)

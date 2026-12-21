@@ -13,6 +13,7 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/text"
 )
 
@@ -125,11 +126,14 @@ func (b *Bytecode) Encode(w io.Writer, signer Signer) error {
 // Decode reads a bytecode envelope from r (to EOF) and decodes it into b. The checks run in this order, each
 // refusing with its own sentinel error: trust (signer set: the tag must be present and verify; nil: the tag is
 // ignored), host identity (ErrHostVersionUnset), compatibility (core version, then host version), then the gob
-// decode. Nothing else is checked: trusted bytecode is our compiler's output, valid by construction.
+// decode. Nothing else is checked: trusted bytecode is our compiler's output, valid by construction. The first decode
+// seals the registries (internal/registry): no type, module, enum, member name or host version can be registered
+// after it.
 //
 // NB: files in b.FileSet.File does not have their 'set' field properly set to b.FileSet as it's private field and not
 // serialized by gob encoder/decoder.
 func (b *Bytecode) Decode(r io.Reader, signer Signer) error {
+	registry.Seal()
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return fmt.Errorf("failed to read bytecode: %w", err)
@@ -182,8 +186,9 @@ type BytecodeInfo struct {
 // Inspect reads an encoded bytecode's metadata for tooling (`kavun -info`): the versions, whether it is signed,
 // and — with a signer — whether the tag verifies, then the payload. It never refuses on trust or compatibility;
 // that is how one finds out why Decode refuses. The only error is ErrNotBytecode/ErrIncompatible for a stream that
-// has no envelope at all. Nothing is run or registered.
+// has no envelope at all. Nothing is run or registered; it decodes, so it seals the registries as Decode does.
 func Inspect(r io.Reader, signer Signer) (*BytecodeInfo, error) {
+	registry.Seal()
 	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read bytecode: %w", err)

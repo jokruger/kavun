@@ -317,10 +317,6 @@ func TestReaderStoreParity(t *testing.T) {
 	// None today: every reader agrees with the table — OctetsArg refuses a host type whatever its AsBytes hook answers
 	// (the "host type with AsBytes" sample), as a bytes slot does.
 	readerParityExceptions := map[string]string{}
-	require.NoError(t, core.SetValueType(232, "core_test.octets", core.ValueTypeDescr{
-		Name:    func(core.Value) string { return "core_test.octets" },
-		AsBytes: func(core.Value) ([]byte, bool) { return []byte("ab"), true },
-	}))
 	samples := storeSamples(t)
 	samples = append(samples,
 		storeSample{"int", "int 2^53+1", core.IntValue(1<<53 + 1)},
@@ -330,7 +326,7 @@ func TestReaderStoreParity(t *testing.T) {
 		storeSample{"rune", "rune escape", core.RuneValue(0xDCFF)},
 		storeSample{"bytes", "bytes, not UTF-8", core.NewBytesValue([]byte{0xff, 'a'}, false)},
 		storeSample{"string", "string, frozen", frozenString("ab")},
-		storeSample{"core_test.octets", "host type with AsBytes", core.Value{Type: 232}},
+		storeSample{"core_test.octets", "host type with AsBytes", core.Value{Type: octetsType}}, // registered at init
 	)
 	at := core.StoreSite{Form: core.StoreArgument, Func: "f", Name: "x"}
 	var departures []string // every cell where the two disagree, reported together

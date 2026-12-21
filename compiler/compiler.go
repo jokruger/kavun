@@ -8,6 +8,7 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
 	"github.com/jokruger/set"
@@ -79,7 +80,8 @@ type Compiler struct {
 // pure ones (core.PureModuleNames), and AllowAllModules lifts the gate. The VM checks the same grant again against
 // the bytecode's imports before running it (vm.VM.SetAllowedModules), so bytecode compiled under a wider grant
 // cannot run under a narrower one. Source modules come from the mounts (MountModules); with none, an import names a
-// builtin module only.
+// builtin module only. Every compile goes through it, so it seals the registries (internal/registry): no type,
+// module, enum, member name or host version can be registered after the first compile.
 func NewCompiler(
 	oc *OptimizationConfig,
 	sb *StaticBuilder,
@@ -88,6 +90,7 @@ func NewCompiler(
 	allowedModules []string,
 	trace io.Writer,
 ) *Compiler {
+	registry.Seal()
 	if oc == nil {
 		oc = O0()
 	}

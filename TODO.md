@@ -128,9 +128,11 @@ Places where a mistaken script silently lands in another valid reading instead o
 - **T029** · Lazy host-data binding *(agent)* — only after measuring: a view over `map[string]any` / `[]any`
   converting a child on read (must answer the whole dict / array roster or materialise on touch). Cheaper first
   steps: T028, and decoding cached JSON straight to values with `stdlib/json`'s `Decode`.
-- **T030** · Instance model for engine configuration — types, builtins, modules, host version and signer are
-  process-global `core` state; review whether a configuration can be an INSTANCE (several per process, per
-  tenant / application). Significant redesign: every `ValueTypes[v.Type]` lookup becomes instance-relative.
+- **T030** · Instance model for engine configuration — types, member names, modules, registered enums and the
+  host version are process-global `core` state (the signer is not: it is a parameter of `Encode` / `Decode`).
+  Parked until a case needs two configurations in one process that a superset plus grants can't serve. First:
+  seal the registries after first use (loud late registration). If instances come: embedder range, enums and
+  modules only; built-in types stay global; values never cross instances.
 - **T208** · Precompiled modules — a module the host supplies already compiled, with no source, bundled into a
   script's bytecode at compile time; to the script it is a module like any other (a namespace, resolved at compile
   time). Needs a MODULE UNIT format: code, its own static pool, its INTERFACE (exports with kind, type, signature,

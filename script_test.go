@@ -2,6 +2,7 @@ package kavun_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"math/rand"
@@ -26,6 +27,7 @@ import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
 	stdfin "github.com/jokruger/kavun/stdlib/fin"
 	"github.com/jokruger/kavun/vm"
@@ -1176,8 +1178,10 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 		require.True(t, xs[1].Equal(stdfin.DayCount.Element(1)))
 	}
 
-	// an enum registered only while the script is compiled: its bytecode is refused once it is gone, and when a
-	// later registration of the name declares other elements
+	// an enum registered only while the script is compiled: its bytecode is refused once it is gone (a reset drops
+	// it), and when a later registration of the name declares other elements. Each registration below follows a
+	// reset (the compiles, decodes and runs seal the registries); not parallel for that (resetRegistry).
+	resetRegistry(t)
 	_, err := core.RegisterEnum("encode_probe", "a", "b")
 	require.NoError(t, err)
 	c, err := kavun.NewScript([]byte(`out = encode_probe.b`), "out").Compile()
@@ -1190,18 +1194,29 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 	require.Equal(t, "encode_probe.b", d.MustGet("out").String())
 
-	require.NoError(t, core.UnregisterEnum("encode_probe"))
+	registry.Reset()
 	_, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
 	require.True(t, errors.Is(err, core.ErrUnknownEnum), "%v", err)
 	_, err = kavun.NewScript([]byte(`out = encode_probe.b`), "out").Compile()
 	require.Error(t, err)
 
+	registry.Reset()
 	_, err = core.RegisterEnum("encode_probe", "a", "c")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("encode_probe")) })
 	_, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
+
+	// the same registration repeated is refused, and every registration after the seal (the decode above)
+	_, err = core.RegisterEnum("encode_probe", "a", "c")
+	require.Equal(t, "host: (RegisterEnum) "+registry.SealedMessage, err.Error())
+	registry.Reset()
+	_, err = core.RegisterEnum("encode_probe", "a", "b")
+	require.NoError(t, err)
+	_, err = core.RegisterEnum("encode_probe", "a", "b")
+	require.True(t, errs.AsError(err) != nil && errs.AsError(err).Kind == errs.KindHost, "%v", err)
+	require.Equal(t, `host: (RegisterEnum) enum "encode_probe": the name is a registered enum's already: an enum is registered once`, err.Error())
+	registry.Reset()
 
 	// a registration is refused whole: a taken or malformed name, no element, a malformed or repeated element
 	for _, bad := range []struct {
@@ -1209,7 +1224,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 		elems []string
 		want  string
 	}{
-		{"rounding", []string{"a"}, "the name is a type's already"},
+		{"rounding", []string{"a"}, "the name is a registered enum's already"},
 		{"int", []string{"a"}, "enum \"int\""},
 		{"int.level", []string{"a"}, "\"int\" is a type's name, not a module's"},
 		{"len.level", []string{"a"}, "\"len\" is a builtin function's name, not a module's"},
@@ -1237,25 +1252,26 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	} {
 		_, err := core.RegisterEnum(bad.name, bad.elems...)
 		require.True(t, err != nil && strings.Contains(err.Error(), bad.want), "%s %v: %v", bad.name, bad.elems, err)
+		require.True(t, errs.AsError(err) != nil && errs.AsError(err).Kind == errs.KindHost, "%s: %v", bad.name, err)
 		_, ok := core.LookupEnum("level_probe")
 		require.True(t, !ok)
 	}
 
 	// a builtin module's name names the module, whatever enums it has: the whole message
 	_, err = core.RegisterEnum("fin", "a")
-	require.True(t, err != nil && err.Error() == `enum "fin": the name is a module's`, "%v", err)
+	require.True(t, err != nil && err.Error() == `host: (RegisterEnum) enum "fin": the name is a module's`, "%v", err)
 
 	// a module part and an undotted name exclude each other, whichever registers first
 	_, err = core.RegisterEnum("probe_mod.level", "a")
 	require.NoError(t, err)
 	_, err = core.RegisterEnum("probe_mod", "a")
 	require.True(t, err != nil && strings.Contains(err.Error(), "the name is the module part of enum probe_mod.level"), "%v", err)
-	require.NoError(t, core.UnregisterEnum("probe_mod.level"))
+	registry.Reset()
 	_, err = core.RegisterEnum("probe_mod", "a")
 	require.NoError(t, err)
 	_, err = core.RegisterEnum("probe_mod.level", "a")
 	require.True(t, err != nil && strings.Contains(err.Error(), "\"probe_mod\" is a type's name, not a module's"), "%v", err)
-	require.NoError(t, core.UnregisterEnum("probe_mod"))
+	registry.Reset()
 
 	// an embedder module and its enum: the module exports no function of the enum's name, whichever registers first
 	_, err = core.RegisterEnum("probe_mod.level", "a")
@@ -1265,25 +1281,23 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	require.NoError(t, b.Register())
 	_, err = core.RegisterEnum("probe_mod.len", "a")
 	require.True(t, err != nil && strings.Contains(err.Error(), "module probe_mod exports \"len\" already"), "%v", err)
-	require.NoError(t, core.UnregisterModule(250))
-	require.NoError(t, core.UnregisterEnum("probe_mod.level"))
+	registry.Reset()
 	_, err = core.RegisterEnum("probe_mod.len", "a")
 	require.NoError(t, err)
 	b = core.NewModule(250, "probe_mod", true)
 	b.PureFn(member.Lookup("len"), 0, "()", func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })
 	err = b.Register()
 	require.True(t, err != nil && strings.Contains(err.Error(), "is the name of its enum probe_mod.len"), "%v", err)
-	require.NoError(t, core.UnregisterEnum("probe_mod.len"))
+	registry.Reset()
 
-	// two registrations of one name are two types: a refusal names each by its registration
+	// two registrations of one name (across a reset only) are two types: a refusal names each by its registration
 	_, err = core.RegisterEnum("serial_probe", "a")
 	require.NoError(t, err)
 	held, err := kavun.NewScript([]byte(`out = x`), "serial_probe ?x", "out").Compile()
 	require.NoError(t, err)
-	require.NoError(t, core.UnregisterEnum("serial_probe"))
+	registry.Reset()
 	_, err = core.RegisterEnum("serial_probe", "a")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("serial_probe")) })
 	maker, err := kavun.NewScript([]byte(`out = serial_probe.a`), "out").Compile()
 	require.NoError(t, err)
 	require.NoError(t, maker.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
@@ -1293,19 +1307,14 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	require.True(t, m != nil && m[1] != m[2], "%v", err)
 
 	// an embedder module's name, and the other way round: a module named like a registered enum
+	registry.Reset()
 	require.NoError(t, core.NewModule(251, "enum_probe_mod", true).Register())
-	t.Cleanup(func() { require.NoError(t, core.UnregisterModule(251)) })
 	_, err = core.RegisterEnum("enum_probe_mod", "a")
 	require.True(t, err != nil && strings.Contains(err.Error(), "the name is a module's"), "%v", err)
 	_, err = core.RegisterEnum("mod_probe_enum", "a")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("mod_probe_enum")) })
 	err = core.NewModule(252, "mod_probe_enum", true).Register()
 	require.True(t, err != nil && strings.Contains(err.Error(), "the name is a registered enum's"), "%v", err)
-
-	// Kavun's own enums are not the host's to remove
-	require.Error(t, core.UnregisterEnum("rounding"))
-	require.Error(t, core.UnregisterEnum("no_such_enum"))
 
 	// the element form: carried by name and identifiers; the names and values come from the registration of the
 	// process that decodes, so a re-registration with other names and values is what a decoded program sees
@@ -1324,15 +1333,71 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 	out, _ := d.MustGet("out").AsString()
 	require.Equal(t, `[tier_probe.high, "High", 9, true]`, out)
-	require.NoError(t, core.UnregisterEnum("tier_probe"))
+	registry.Reset()
 	_, err = core.RegisterEnumOf("tier_probe", elems("lo", "hi", core.IntValue(2), core.Undefined)...)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("tier_probe")) })
 	d, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
 	require.NoError(t, err)
 	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
 	out, _ = d.MustGet("out").AsString()
 	require.Equal(t, `[tier_probe.high, "hi", undefined, true]`, out)
+}
+
+// The registries are sealed at their first use: each entry point — a compile (Script.Compile, Eval,
+// compiler.NewCompiler), a decode (kavun.DecodeCompiled, vm.Bytecode.Decode, vm.Inspect), a run (VM.Reset, which
+// Run goes through) — seals them on its own, and a registration after it is a host error.
+func TestRegistrySealedAtFirstUse(t *testing.T) {
+	// not parallel: resets and seals the registries (resetRegistry)
+	resetRegistry(t)
+	c, err := kavun.NewScript([]byte(`out = 1`), "out").Compile()
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	require.NoError(t, c.Encode(&buf, nil))
+	data := buf.Bytes()
+	decoded := &vm.Bytecode{}
+	require.NoError(t, decoded.Decode(bytes.NewReader(data), nil))
+	for _, use := range []struct {
+		name string
+		f    func()
+	}{
+		{"Script.Compile", func() {
+			_, err := kavun.NewScript([]byte(`out = 1`), "out").Compile()
+			require.NoError(t, err)
+		}},
+		{"Eval", func() {
+			_, err := kavun.Eval(context.Background(), "1 + 1", nil)
+			require.NoError(t, err)
+		}},
+		{"compiler.NewCompiler", func() { compiler.NewCompiler(nil, nil, nil, nil, nil, nil) }},
+		{"kavun.DecodeCompiled", func() {
+			_, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+		}},
+		{"vm.Bytecode.Decode", func() { require.NoError(t, (&vm.Bytecode{}).Decode(bytes.NewReader(data), nil)) }},
+		{"vm.Inspect", func() {
+			_, err := vm.Inspect(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+		}},
+		{"VM.Reset", func() { vm.NewVM(0, 0).Reset(decoded, nil) }},
+		{"Compiled.Run", func() { require.NoError(t, c.Run(vm.NewVM(0, 0))) }},
+	} {
+		registry.Reset()
+		require.False(t, registry.Sealed(), use.name)
+		use.f()
+		require.True(t, registry.Sealed(), use.name)
+		err := core.SetValueType(250, "late_type", core.ValueTypeDescr{})
+		e := errs.AsError(err)
+		require.True(t, e != nil && e.Kind == errs.KindHost, "%s: %v", use.name, err)
+		require.Equal(t, "host: (SetValueType) "+registry.SealedMessage, err.Error())
+	}
+	// a reset lifts the seal: the same registration is accepted, and the next reset drops it again
+	registry.Reset()
+	require.NoError(t, core.SetValueType(250, "late_type", core.ValueTypeDescr{}))
+	_, ok := core.LookupTypeName("late_type")
+	require.True(t, ok)
+	registry.Reset()
+	_, ok = core.LookupTypeName("late_type")
+	require.False(t, ok)
 }
 
 // The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and
@@ -1962,6 +2027,8 @@ out = fn.size("abcd")
 }
 
 func TestScriptConcurrency(t *testing.T) {
+	// not parallel: registers a module (resetRegistry)
+	resetRegistry(t)
 	solve := func(a, b, c int) (d, e int) {
 		a += 2
 		b += c
@@ -2004,7 +2071,6 @@ e = mod1.double(s)
 			return
 		}).
 		Register())
-	defer func() { require.NoError(t, core.UnregisterModule(kavun.UserDefinedType)) }()
 
 	concurrency := 500
 
@@ -2129,6 +2195,15 @@ out = c1()
 }
 
 func TestScriptMountedModule(t *testing.T) {
+	// not parallel: registers a module (resetRegistry), before the first compile (an embedder module a source module
+	// imports, at the end)
+	resetRegistry(t)
+	require.NoError(t, core.NewModule(kavun.UserDefinedType, "text1", true).
+		PureFn(testMemberID("title"), 0, "(x)", func(v core.VM, args []core.Value) (core.Value, error) {
+			s, _ := args[0].AsString()
+			return core.NewStringValue(strings.Title(s)), nil
+		}).
+		Register())
 	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
 
 	// script1 imports "mod1"
@@ -2152,14 +2227,6 @@ func TestScriptMountedModule(t *testing.T) {
 	v, err = c.Get("out")
 	require.NoError(t, err)
 	require.Equal(t, int64(8), v.Interface())
-
-	require.NoError(t, core.NewModule(kavun.UserDefinedType, "text1", true).
-		PureFn(testMemberID("title"), 0, "(x)", func(v core.VM, args []core.Value) (core.Value, error) {
-			s, _ := args[0].AsString()
-			return core.NewStringValue(strings.Title(s)), nil
-		}).
-		Register())
-	defer func() { require.NoError(t, core.UnregisterModule(kavun.UserDefinedType)) }()
 
 	scr = kavun.NewScript([]byte(`out = import("mod1").title`), "out")
 	require.NoError(t, scr.MountModules("", fstest.MapFS{"mod1.kvn": {Data: []byte(`text := import("text1"); export title := text.title("foo")`)}}))

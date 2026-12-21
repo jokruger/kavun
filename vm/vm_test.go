@@ -25,6 +25,7 @@ import (
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 	"github.com/jokruger/kavun/internal/mock"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/vm"
 )
@@ -583,7 +584,9 @@ func TestBytecodeEnvelope(t *testing.T) {
 // Core and host versions: accepted iff the major is equal and the file's minor is not above the engine's; a host
 // version 0.0 (no extensions) is accepted by every application.
 func TestBytecodeVersions(t *testing.T) {
-	t.Cleanup(func() { core.SetHostVersion(0, 0) })
+	// not parallel: sets the host version, so it resets the registries (registry.Reset)
+	registry.Reset()
+	t.Cleanup(registry.Reset)
 	core0 := vm.CoreVersion()
 	withVersions := func(coreV, host core.Version) []byte {
 		data := encodeBytecode(t, nil)
@@ -621,6 +624,7 @@ func TestBytecodeVersions(t *testing.T) {
 	require.Equal(t, "5.1", info.Host.String())
 	require.True(t, !info.Signed && info.Verify == nil && info.PayloadErr == nil && info.Bytecode != nil)
 
+	registry.Reset() // the decodes sealed the registries: the host version is set as if first in the process
 	core.SetHostVersion(3, 2)
 	require.NoError(t, decodeBytecode(withVersions(core0, core.Version{}), nil)) // 0.0: readable everywhere
 	require.NoError(t, decodeBytecode(withVersions(core0, core.Version{Major: 3}), nil))
@@ -630,11 +634,13 @@ func TestBytecodeVersions(t *testing.T) {
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
 		require.Equal(t, "incompatible bytecode: host version "+host.String()+" (this application: 3.2); recompile from source", err.Error())
 	}
-	core.SetHostVersion(0, 0)
+	// back to no host version
+	registry.Reset()
 	err = decodeBytecode(withVersions(core0, core.Version{Major: 3}), nil) // produced with extensions, read without
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
 
 	// the host version written is this process's
+	registry.Reset()
 	core.SetHostVersion(7, 1)
 	data := encodeBytecode(t, nil)
 	_, host := envelopeVersions(data)
@@ -643,13 +649,13 @@ func TestBytecodeVersions(t *testing.T) {
 
 // With embedder types or modules registered, encoding and decoding need a host version.
 func TestBytecodeHostVersionRequired(t *testing.T) {
+	// not parallel: registers a module and sets the host version, so it resets the registries (registry.Reset)
+	registry.Reset()
+	t.Cleanup(registry.Reset)
 	data := encodeBytecode(t, nil)
 	require.True(t, !core.HasExtensions())
-	require.NoError(t, core.NewModule(250, "host_version_probe", true).Register())
-	t.Cleanup(func() {
-		require.NoError(t, core.UnregisterModule(250))
-		core.SetHostVersion(0, 0)
-	})
+	register := func() { require.NoError(t, core.NewModule(250, "host_version_probe", true).Register()) }
+	register()
 	require.True(t, core.HasExtensions())
 
 	err := bytecode(concatInsts(), core.Static{}).Encode(&bytes.Buffer{}, nil)
@@ -658,6 +664,8 @@ func TestBytecodeHostVersionRequired(t *testing.T) {
 	err = decodeBytecode(data, nil)
 	require.True(t, errors.Is(err, vm.ErrHostVersionUnset), "%v", err)
 
+	registry.Reset() // the decode sealed the registries: register again, now with a host version
+	register()
 	core.SetHostVersion(1, 0)
 	require.NoError(t, decodeBytecode(data, nil))
 	require.NoError(t, decodeBytecode(encodeBytecode(t, nil), nil))

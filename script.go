@@ -7,6 +7,7 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/vm"
 )
 
@@ -120,8 +121,10 @@ func (s *Script) SetModuleFileExt(ext string) error {
 	return nil
 }
 
-// Compile compiles the script and returns a Compiled instance containing bytecode and global variable indexes.
+// Compile compiles the script and returns a Compiled instance containing bytecode and global variable indexes. It
+// seals the registries before it reads the bindings' types (as every compile does: compiler.NewCompiler).
 func (s *Script) Compile() (*Compiled, error) {
+	registry.Seal()
 	symbolTable := compiler.NewSymbolTable()
 	for idx, name := range vm.BuiltinFunctionNames {
 		symbolTable.DefineBuiltin(idx, name)

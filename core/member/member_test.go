@@ -5,6 +5,7 @@ import (
 
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/member/members"
+	"github.com/jokruger/kavun/internal/registry"
 )
 
 func mustPanic(t *testing.T, name string, f func()) {
@@ -17,17 +18,20 @@ func mustPanic(t *testing.T, name string, f func()) {
 	f()
 }
 
-// defineOnce binds name to id unless an earlier run of the same test binary (-count=2) already did: the registry
-// is process-global and has no unbinding.
-func defineOnce(id member.ID, name string) {
-	if id.String() != name {
-		member.Define(id, name)
-	}
+// resetRegistry restores the registries as init left them, now and when the test ends, so the test binds names as
+// if first in the process (and again on a rerun, -count=2). A test that calls it is not parallel: registry.Reset is
+// not safe for concurrent use.
+func resetRegistry(t *testing.T) {
+	t.Helper()
+	registry.Reset()
+	t.Cleanup(registry.Reset)
 }
 
 func TestDefineLookupString(t *testing.T) {
+	// not parallel: binds a name (resetRegistry)
+	resetRegistry(t)
 	id := member.FirstUserDefined + 1
-	defineOnce(id, "member_test_round_trip")
+	member.Define(id, "member_test_round_trip")
 
 	if got := member.Lookup("member_test_round_trip"); got != id {
 		t.Errorf("Lookup: got %d, want %d", got, id)
@@ -53,8 +57,10 @@ func TestUnbound(t *testing.T) {
 }
 
 func TestDefineRefusals(t *testing.T) {
+	// not parallel: binds names and seals (resetRegistry)
+	resetRegistry(t)
 	id := member.FirstUserDefined + 2
-	defineOnce(id, "member_test_taken")
+	member.Define(id, "member_test_taken")
 
 	mustPanic(t, "Unknown", func() { member.Define(member.Unknown, "member_test_zero") })
 	mustPanic(t, "builtin range", func() { member.Define(member.FirstUserDefined-1, "member_test_builtin_range") })
@@ -63,11 +69,25 @@ func TestDefineRefusals(t *testing.T) {
 	mustPanic(t, "id bound twice", func() { member.Define(id, "member_test_other") })
 	mustPanic(t, "name bound twice", func() { member.Define(member.FirstUserDefined+4, "member_test_taken") })
 	mustPanic(t, "builtin name", func() { member.Define(member.FirstUserDefined+5, "len") })
+	mustPanic(t, "the same binding repeated", func() { member.Define(id, "member_test_taken") })
 
 	// a refused Define leaves the registry untouched
 	if got := (member.FirstUserDefined + 4).String(); got != "" {
 		t.Errorf("refused Define bound its id to %q", got)
 	}
+
+	// after the seal (the first compile, decode or run) every Define panics; a reset unbinds what was bound after
+	// init and lifts the seal
+	registry.Seal()
+	mustPanic(t, "after the seal", func() { member.Define(member.FirstUserDefined+6, "member_test_late") })
+	if got := member.Lookup("member_test_late"); got != member.Unknown {
+		t.Errorf("a Define after the seal bound id %d", got)
+	}
+	registry.Reset()
+	if got := member.Lookup("member_test_taken"); got != member.Unknown {
+		t.Errorf("a reset kept the binding to id %d", got)
+	}
+	member.Define(member.FirstUserDefined+6, "member_test_late")
 }
 
 // The builtin constants are bound at init: each constant's String is its name and Lookup gives the constant back.

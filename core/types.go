@@ -20,6 +20,7 @@ import (
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
 	"github.com/jokruger/kavun/internal/ast/pos"
+	"github.com/jokruger/kavun/internal/registry"
 )
 
 // ErrAborted is what a native function answers when the run is aborted (VM.Abort, a RunContext deadline or
@@ -482,16 +483,21 @@ func MemberNames(t uint8) []string {
 
 // SetValueType registers a user-defined value type descriptor for the given type ID under name, the type's one
 // static name (`acme.account`, `money`; a prefix is the convention): dot-separated lowercase snake_case identifiers,
-// none a keyword. The name must be new: a builtin type's name, a reserved one (`any`, `immutable-array`, an
-// iterator's, …) and one another type holds are refused — t registering again under its own name is not a
-// conflict, and under another name drops the old one. An id that is a module's type or a type a module owns is
-// refused: the module registers those. The descriptor's Name hook still renders each value.
+// none a keyword. A type is registered once, at init: an id registered already is refused (the same registration
+// repeated included), and so is the name of a builtin type, a reserved one (`any`, `immutable-array`, an
+// iterator's, …) and one another type holds. An id that is a module's type or a type a module owns is refused: the
+// module registers those. After the registries are sealed (the first compile, decode or run) every call is refused.
+// The descriptor's Name hook still renders each value.
 func SetValueType(t uint8, name string, f ValueTypeDescr) error {
 	switch {
+	case registry.Sealed():
+		return sealedError("SetValueType")
 	case moduleDefs[t] != nil:
 		return errs.NewHostError(fmt.Sprintf("(SetValueType) type %d is module '%s'", t, moduleDefs[t].Name))
 	case typeOwners[t] != nil:
 		return errs.NewHostError(fmt.Sprintf("(SetValueType) type %d is owned by module '%s'", t, typeOwners[t].Name))
+	case embedderTypes[t]:
+		return errs.NewHostError(fmt.Sprintf("(SetValueType) type %d is registered already, as %q: a type is registered once", t, staticTypeNames[t]))
 	}
 	return setUserValueType(t, name, f, false, "SetValueType")
 }

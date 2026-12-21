@@ -123,8 +123,9 @@ func TypeNames() []string {
 }
 
 // checkTypeName reports why type t cannot be registered under name: no name, a builtin's or a reserved name, or a
-// name another type holds — or a name a declaration cannot write (writableTypeName). t registering again under its
-// own name is no conflict.
+// name another type holds — or a name a declaration cannot write (writableTypeName). A name t itself holds is left to
+// the caller: SetValueType and ModuleBuilder.Register refuse an id registered already (a type is registered once),
+// and registerEnum refuses a name an enum holds.
 func checkTypeName(t uint8, name string) error {
 	if name == "" {
 		return fmt.Errorf("a type needs a name")
@@ -161,32 +162,14 @@ func writableTypeName(name string) bool {
 	return true
 }
 
-// bindTypeName registers type t under name (checkTypeName has accepted it), dropping the name t held before.
+// bindTypeName registers type t, registered for the first time, under name (checkTypeName has accepted it).
 func bindTypeName(t uint8, name string) {
-	unbindTypeName(t)
 	typeNames[name] = TypeIDsOf(t)
 	staticTypeNames[t] = name
 }
 
-// unbindTypeName drops the name type t is registered under: its own name, or t from `module`.
-func unbindTypeName(t uint8) {
-	name := staticTypeNames[t]
-	if name == "" {
-		return
-	}
-	staticTypeNames[t] = ""
-	if name == moduleTypeName {
-		ids := typeNames[moduleTypeName]
-		ids.Remove(t)
-		typeNames[moduleTypeName] = ids
-		return
-	}
-	delete(typeNames, name)
-}
-
-// bindModuleType registers the module type t under `module`.
+// bindModuleType registers the module type t, registered for the first time, under `module`.
 func bindModuleType(t uint8) {
-	unbindTypeName(t)
 	ids := typeNames[moduleTypeName]
 	ids.Add(t)
 	typeNames[moduleTypeName] = ids

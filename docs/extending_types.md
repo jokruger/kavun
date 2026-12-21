@@ -540,7 +540,10 @@ It is the name the type registry holds for the type: `core.LookupTypeName(name)`
 keyword (`money`, `acme.list`; a prefix is the convention). Registration refuses, with a `host` error, a name that
 breaks that rule, a builtin type's name (`int`, `function`, `module`, …), a reserved one (`any`, `immutable-array`,
 an iterator's), a name another type holds, and — through `SetValueType` — an id that is a module's type or a type
-a module owns. The descriptor's `Name` hook still renders each value.
+a module owns. A type is registered once, at init: an id registered already (the same registration repeated
+included) and any registration after the first compile, decode or run, which seal the configuration, are `host`
+errors too ([embedding.md § Registration: once, at init](embedding.md#registration-once-at-init)). The descriptor's
+`Name` hook still renders each value.
 
 A type whose values are a closed set of named elements needs no descriptor: register an **enum**
 (`core.RegisterEnum("level", "low", "high")`; `core.RegisterEnumOf` when each element also has a name of its own or a

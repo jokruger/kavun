@@ -16078,7 +16078,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped, delivered, canceled }",
-          "line": 342
+          "line": 344
         },
         {
           "kind": "text",
@@ -16087,7 +16087,7 @@
         {
           "kind": "example",
           "code": "type status = enum {\npending,\nshipped,\ndelivered,\ncanceled,\n}\ns := status.shipped\ntype_name(s)                   // => \"status\"\ns == status.shipped            // => true\nstring(s)                      // => \"shipped\"",
-          "line": 364
+          "line": 366
         },
         {
           "kind": "text",
@@ -16096,7 +16096,7 @@
         {
           "kind": "example",
           "code": "type level = enum { low as \"Low\" = 1, high as \"High\" = 2 }\ntype http = enum int { ok = 200, not_found = 404 }\nstring(level.high)             // => \"High\"\nlevel(\"High\")                  // => level.high\nlevel.high.value()             // => 2\nhttp.not_found.value()         // => 404\n[level.low, level.high]        // => [level.low, level.high]",
-          "line": 391
+          "line": 393
         },
         {
           "kind": "text",
@@ -16105,7 +16105,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped, delivered }\nstatus(\"shipped\")              // => status.shipped\nstatus(u\"pending\")             // => status.pending\nstatus(\"Shipped\")              // Error: conversion\nstatus(1)                      // Error: conversion\narray(status)                  // => [status.pending, status.shipped, status.delivered]\narray(status).len()            // => 3\narray(status).map(e => e.string())                    // => [\"pending\", \"shipped\", \"delivered\"]\narray(status).map(e => e.string()).contains(\"lost\")   // => false",
-          "line": 413
+          "line": 415
         },
         {
           "kind": "text",
@@ -16114,7 +16114,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\ne := status.pending\ne == color.pending                    // => false\ne == \"pending\"                        // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
-          "line": 445
+          "line": 447
         },
         {
           "kind": "text",
@@ -16123,7 +16123,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\nf\"{status.shipped}\"            // => \"shipped\"\nf\"{status.shipped:>9}\"         // => \"  shipped\"\nf\"{status.shipped:T}\"          // => \"status\"\n[status.pending, status.shipped].join(\"/\")   // => \"pending/shipped\"\nd := dict()\nd[status.pending] = 1          // Error: invalid_index_type\nd[status.pending.string()] = 1\nd                              // => dict({\"pending\": 1})\nstatus.pending in d            // Error: invalid_argument_type\nstatus.pending.string() in d   // => true\n\"x\" + status.pending           // Error: invalid_binary_operator",
-          "line": 477
+          "line": 479
         },
         {
           "kind": "text",
@@ -16132,7 +16132,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\ntype color = enum { red }\nstatus s = status.pending\nnext := func(status s) status { return if s == status.pending then status.shipped else s }\nnext(status.pending)           // => status.shipped\nnext(color.red)                // Error: invalid_argument_type\nnext(\"pending\")                // Error: invalid_argument_type",
-          "line": 505
+          "line": 507
         },
         {
           "kind": "text",
@@ -16141,7 +16141,7 @@
       ],
       "pos": {
         "file": "core/enum.go",
-        "line": 521
+        "line": 523
       },
       "members": [
         {

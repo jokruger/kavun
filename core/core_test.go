@@ -21,6 +21,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/binary"
+	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
 	"github.com/jokruger/kavun/vm"
 )
@@ -149,18 +150,25 @@ const (
 	tblUnbound = member.FirstUserDefined + 503 // never bound
 )
 
+// The types several tests use, registered once, at init, as an embedder registers: the member-table type
+// (TestMemberTables), the store samples' module and host type (storeSamples) and a host type with an AsBytes hook
+// (TestReaderStoreParity). A test that registers more resets the registries (resetRegistry).
+const (
+	tabledType  = uint8(200)
+	samplesType = uint8(220) // storeSamples' module
+	hostType    = uint8(221) // storeSamples' host type
+	octetsType  = uint8(232) // TestReaderStoreParity's host type with AsBytes
+)
+
 func init() {
 	member.Define(tblRead, "core_test_read")
 	member.Define(tblWrite, "core_test_write_in_place")
 	member.Define(tblBump, "core_test_bump")
-}
 
-func TestMemberTables(t *testing.T) {
-	const tt = uint8(200)
 	readFn := func(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 		return core.NewStringValue("table:" + id.String()), nil
 	}
-	err := core.SetValueType(tt, "tabled", core.ValueTypeDescr{
+	mustRegister(core.SetValueType(tabledType, "tabled", core.ValueTypeDescr{
 		Name: func(core.Value) string { return "tabled" },
 		Methods: []core.Method{
 			tblRead:  core.NewPureMethod("()", readFn),
@@ -180,8 +188,33 @@ func TestMemberTables(t *testing.T) {
 			return core.CallMemberByLookup(vm, v, name, args)
 		},
 		IsNamedMethodPure: func(name string) bool { return name == "core_test_named_pure" },
-	})
-	require.NoError(t, err)
+	}))
+	mustRegister(core.NewModule(samplesType, "core_test_samples", true).Register())
+	mustRegister(core.SetValueType(hostType, "core_test.host", core.ValueTypeDescr{Name: func(core.Value) string { return "core_test.host" }}))
+	mustRegister(core.SetValueType(octetsType, "core_test.octets", core.ValueTypeDescr{
+		Name:    func(core.Value) string { return "core_test.octets" },
+		AsBytes: func(core.Value) ([]byte, bool) { return []byte("ab"), true },
+	}))
+}
+
+func mustRegister(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+// resetRegistry restores the registries as init left them, now and when the test ends, so the test registers as if
+// first in the process (and again on a rerun, -count=2). A test that calls it is not parallel: registry.Reset is not
+// safe for concurrent use.
+func resetRegistry(t *testing.T) {
+	t.Helper()
+	registry.Reset()
+	t.Cleanup(registry.Reset)
+}
+
+func TestMemberTables(t *testing.T) {
+	t.Parallel()
+	const tt = tabledType
 	v := core.Value{Type: tt}
 
 	call := func(id member.ID, name string) string {
@@ -194,7 +227,7 @@ func TestMemberTables(t *testing.T) {
 	require.Equal(t, "table:core_test_read", call(member.Unknown, "core_test_read"), "id 0: name switch misses, lookup finds the slot")
 	require.Equal(t, "named:core_test_bump", call(tblBump, "core_test_bump"), "a bound but empty slot goes to the name switch")
 	require.Equal(t, "named:core_test_named", call(member.Unknown, "core_test_named"), "id 0, name-switch hit")
-	_, err = v.CallMember(nil, member.Unknown, "whatever", nil)
+	_, err := v.CallMember(nil, member.Unknown, "whatever", nil)
 	require.Error(t, err, "unknown everywhere: invalid_method after the lookup")
 
 	p, found, err := v.AccessProperty(nil, member.Unknown, "core_test_read")
@@ -219,6 +252,8 @@ func TestMemberTables(t *testing.T) {
 }
 
 func TestMemberTablesValidation(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	noop := func(core.VM, core.Value, member.ID, []core.Value) (core.Value, error) { return core.Undefined, nil }
 	get := func(core.VM, core.Value, member.ID) (core.Value, error) { return core.Undefined, nil }
 	cases := []struct {
@@ -250,12 +285,14 @@ func TestMemberTablesValidation(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, "host: (SetValueType) type 201: Methods[109] (time) is a conversion: it must be pure with the template ([time ?default])", err.Error())
 
-	// both spellings of the conversion template register (type 207: 201 must stay unregistered for the cases above);
-	// the earlier `([any default])` is refused
+	// both spellings of the conversion template register (type 207: 201 must stay unregistered for the cases above),
+	// each as the first registration of 207; the earlier `([any default])` is refused
 	for _, tpl := range []string{"([int ?default])", "([default])"} {
+		registry.Reset()
 		require.NoError(t, core.SetValueType(207, "core_test.conversion", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod(tpl, noop)}}), tpl)
 		require.Equal(t, tpl, core.ValueTypes[207].Methods[members.Int].Sig.Template(), tpl)
 	}
+	registry.Reset()
 	err = core.SetValueType(207, "core_test.conversion", core.ValueTypeDescr{Methods: []core.Method{members.Int: core.NewPureMethod("([any default])", noop)}})
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "(int) is a conversion: it must be pure with the template ([int ?default])"), err.Error())
@@ -264,6 +301,8 @@ func TestMemberTablesValidation(t *testing.T) {
 // SetValueType refuses a descriptor whose hooks are incoherent — checked as given, before the defaults are
 // installed — with one error per rule naming the missing hook; a coherent one registers.
 func TestDescriptorHookValidation(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	read := func(core.Value, core.Value) (core.Value, bool, error) { return core.Undefined, false, nil }
 	readMany := func(core.Value, []core.Value, []core.Value, []bool) (int, error) { return 0, nil }
 	gather := func(core.Value, []core.Value, []core.Value, []bool) (core.Value, error) { return core.Undefined, nil }
@@ -288,8 +327,7 @@ func TestDescriptorHookValidation(t *testing.T) {
 			d.AssignIndex != nil, d.AssignIndexMany != nil)
 	}
 	for _, c := range cases {
-		// a refused registration changes nothing: the descriptor stays what it was (none on a first run; the one
-		// this test registers last, on a repeated run such as -count=2)
+		// a refused registration changes nothing: the descriptor stays what it was (none)
 		before := shape()
 		err := core.SetValueType(202, "core_test.t202", c.d)
 		require.Error(t, err, c.msg)
@@ -303,6 +341,8 @@ func TestDescriptorHookValidation(t *testing.T) {
 // A multi-write on a type without AssignIndexMany is refused before anything is written, also with one key and with
 // none; the name form takes only a record, and refuses an embedder type whatever selector writes it takes.
 func TestWriteManyRefusals(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	cells := []string{"a", "b"}
 	require.NoError(t, core.SetValueType(203, "cells", core.ValueTypeDescr{
 		Name:        func(core.Value) string { return "cells" },
@@ -345,15 +385,16 @@ func TestWriteManyRefusals(t *testing.T) {
 // A non-record type below the embedder space that takes a selector write — a property Set, or an AssignNamedProperty
 // hook of its own — is refused the name form with not_assignable before anything is written: the multi-write never
 // runs a single write that could succeed. The descriptor is installed straight into the registry at a free builtin
-// id (no builtin type takes a selector write today, TestBuiltinSelectorWrites) and restored afterwards.
+// id (no builtin type takes a selector write today, TestBuiltinSelectorWrites) and restored afterwards by the registry reset.
 func TestWriteNamesSelectorWriter(t *testing.T) {
-	t.Parallel()
+	// not parallel: writes the type table directly (SetValueType takes embedder ids only, and an embedder type never
+	// reaches the check under test), so it resets the registries around the writes (resetRegistry): the snapshot is
+	// taken before them and the reset drops them
+	resetRegistry(t)
 	id := uint8(value.FirstUserDefinedType - 1)
 	for builtinTypeIDs[id] {
 		id--
 	}
-	saved := core.ValueTypes[id]
-	t.Cleanup(func() { core.ValueTypes[id] = saved })
 
 	written := []string{}
 	set := func(_ core.VM, _ core.Value, mid member.ID, _ core.Value) error { // IMPURE
@@ -885,6 +926,8 @@ func TestSliceHooks(t *testing.T) {
 // binaryCodecError, the codec hooks' translation point, keeps the hint of a hook's *errs.Error: one of the codec's
 // own kind (answered as-is or re-worded when wrapped) and one of another kind (re-kinded as binary_encoding).
 func TestBinaryCodecErrorKeepsHint(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	const tt = uint8(204)
 	var hookErr error
 	require.NoError(t, core.SetValueType(tt, "codec_hint", core.ValueTypeDescr{
@@ -918,16 +961,11 @@ type storeSample struct {
 }
 
 // storeSamples answers one value of every type a declaration names — a module's value through an embedder module
-// registered for the test — and of a host type and an iterator, which no builtin name accepts.
+// registered at init — and of a host type and an iterator, which no builtin name accepts.
 func storeSamples(t *testing.T) []storeSample {
 	t.Helper()
 	proto := &core.FunctionProto{NumParameters: 1, Info: core.FuncInfo{Name: "f", Sig: core.MustSignature("(x)")}}
 	native := func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil }
-	const modType, hostType = uint8(220), uint8(221)
-	if core.ModuleByType(modType) == nil {
-		require.NoError(t, core.NewModule(modType, "core_test_samples", true).Register())
-	}
-	require.NoError(t, core.SetValueType(hostType, "core_test.host", core.ValueTypeDescr{Name: func(core.Value) string { return "core_test.host" }}))
 	return []storeSample{
 		{"undefined", "undefined", core.Undefined},
 		{"bool", "bool", core.True},
@@ -952,7 +990,7 @@ func storeSamples(t *testing.T) []storeSample {
 		{"function", "builtin function", vm.BuiltinFunctions["len"]},
 		{"function", "builtin closure", core.NewBuiltinClosureValue("c", core.MustSignature("(x)"), native)},
 		{"function", "bound member", core.NewBoundMemberValue(core.NewArrayValue(nil, false), members.Len, "len")},
-		{"module", "module", core.ModuleByType(modType).Value()},
+		{"module", "module", core.ModuleByType(samplesType).Value()},
 		{"core_test.host", "host type", core.Value{Type: hostType}},
 		{"", "array iterator", core.Value{Type: value.ArrayIterator}},
 	}
@@ -995,17 +1033,25 @@ func TestTypeNameRegistryBuiltins(t *testing.T) {
 	require.Equal(t, "", core.StaticTypeName(value.Reserved7))
 }
 
-// A host type registers under one static name: a builtin's, a reserved one, an empty one and one another type holds
-// are refused (kind host) and leave nothing registered; registering again under its own name is no conflict, under
-// another name drops the old.
+// A host type registers once, under one static name: a builtin's, a reserved one, an empty one and one another type
+// holds are refused (kind host) and leave nothing registered; an id registered already is refused, under its own
+// name (the same registration repeated) as under another.
 func TestTypeNameRegistryHost(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	descr := core.ValueTypeDescr{Name: func(core.Value) string { return "money" }}
-	require.NoError(t, core.SetValueType(223, "core_test.t223", descr)) // a rerun: frees the name the end takes
 	require.NoError(t, core.SetValueType(222, "core_test.money", descr))
 	ids, ok := core.LookupTypeName("core_test.money")
 	require.True(t, ok && ids == core.TypeIDsOf(222))
 	require.Equal(t, "core_test.money", core.StaticTypeName(222))
-	require.NoError(t, core.SetValueType(222, "core_test.money", descr), "the same type under its own name")
+	for _, name := range []string{"core_test.money", "core_test.cash"} {
+		err := core.SetValueType(222, name, descr)
+		require.True(t, errs.AsError(err) != nil && errs.AsError(err).Kind == errs.KindHost, name)
+		require.Equal(t, `host: (SetValueType) type 222 is registered already, as "core_test.money": a type is registered once`, err.Error())
+	}
+	_, ok = core.LookupTypeName("core_test.cash")
+	require.False(t, ok, "a refused registration binds no name")
+	require.Equal(t, "core_test.money", core.StaticTypeName(222))
 
 	for _, c := range []struct{ name, msg string }{
 		{"core_test.money", `name "core_test.money" is already type 222`},
@@ -1038,20 +1084,17 @@ func TestTypeNameRegistryHost(t *testing.T) {
 		require.Equal(t, "", core.StaticTypeName(229), c.name)
 	}
 
-	require.NoError(t, core.SetValueType(222, "core_test.cash", descr), "a new name drops the old one")
-	_, ok = core.LookupTypeName("core_test.money")
-	require.False(t, ok)
-	require.Equal(t, "core_test.cash", core.StaticTypeName(222))
-	require.NoError(t, core.SetValueType(223, "core_test.money", descr), "the dropped name is free")
 	for _, name := range []string{"x", "_x", "x_1", "acme.account", "a.b.c_d"} {
+		registry.Reset() // each name is 223's first registration
 		require.NoError(t, core.SetValueType(223, name, descr), name)
 	}
-	require.NoError(t, core.SetValueType(223, "core_test.money", descr))
 }
 
 // A module registers its value's type under `module` and each type it owns under the name it declares it with,
-// refusing the same names a host type is refused; unregistering it frees them.
+// refusing the same names a host type is refused, and its ids and name once registered; a reset frees them.
 func TestTypeNameRegistryModules(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	descr := core.ValueTypeDescr{Name: func(core.Value) string { return "core_test_mod.thing" }}
 	require.NoError(t, core.NewModule(224, "core_test_mod", true).Type(225, "core_test_mod.thing", descr).Register())
 	ids, ok := core.LookupTypeName("core_test_mod.thing")
@@ -1102,7 +1145,21 @@ func TestTypeNameRegistryModules(t *testing.T) {
 	r, err := core.ModuleByType(226).Value().CallMember(nil, members.Len, "len", []core.Value{core.IntValue(4)})
 	require.NoError(t, err)
 	require.True(t, r == core.IntValue(8))
-	require.NoError(t, core.UnregisterModule(226))
+
+	// a module is registered once: the same module again, its name under another id, an owned id a host type holds
+	for _, c := range []struct {
+		b   *core.ModuleBuilder
+		msg string
+	}{
+		{core.NewModule(224, "core_test_mod", true).Type(225, "core_test_mod.thing", descr), "host: (module core_test_mod) type id 224 is already module 'core_test_mod'"},
+		{core.NewModule(233, "core_test_mod", true), "host: (module core_test_mod) name already registered"},
+		{core.NewModule(233, "core_test_mod3", true).Type(230, "core_test_mod3.x", descr), "host: (module core_test_mod3) type id 230 is already a registered type"},
+	} {
+		err := c.b.Register()
+		require.Error(t, err, c.msg)
+		require.Equal(t, c.msg, err.Error())
+	}
+	require.True(t, core.ModuleByType(233) == nil)
 
 	// a module's type and a module-owned type are the module's: SetValueType refuses both
 	err = core.SetValueType(224, "core_test.over", descr)
@@ -1111,12 +1168,99 @@ func TestTypeNameRegistryModules(t *testing.T) {
 	require.Equal(t, "host: (SetValueType) type 225 is owned by module 'core_test_mod'", err.Error())
 	require.Equal(t, "core_test_mod.thing", core.StaticTypeName(225))
 
-	require.NoError(t, core.UnregisterModule(224))
+	registry.Reset()
 	_, ok = core.LookupTypeName("core_test_mod.thing")
 	require.False(t, ok)
 	mods, _ = core.LookupTypeName("module")
 	require.False(t, mods.Has(224))
 	require.Equal(t, "", core.StaticTypeName(224))
+	require.True(t, core.ModuleByType(224) == nil && core.ModuleByType(226) == nil)
+}
+
+// The registries are registered once and sealed at their first use (the first compile, decode or run; here
+// registry.Seal): the same registration repeated is refused by every registry, every registration after the seal
+// is refused (a host error; SetHostVersion and member.Define panic), and a reset restores the registries as init
+// left them and lifts the seal.
+func TestRegistrySeal(t *testing.T) {
+	// not parallel: registers and seals (resetRegistry)
+	resetRegistry(t)
+	descr := core.ValueTypeDescr{Name: func(core.Value) string { return "core_test.sealed" }}
+	module := func(id uint8, name string) *core.ModuleBuilder { return core.NewModule(id, name, true) }
+	panics := func(want string, f func()) {
+		t.Helper()
+		defer func() {
+			p := recover()
+			require.True(t, p != nil && strings.Contains(fmt.Sprint(p), want), "panic %v, want %q", p, want)
+		}()
+		f()
+	}
+	require.NoError(t, core.SetValueType(235, "core_test.sealed", descr))
+	require.NoError(t, module(234, "core_test_seal_mod").Register())
+	_, err := core.RegisterEnum("core_test_seal_enum", "a", "b")
+	require.NoError(t, err)
+	core.SetHostVersion(2, 1)
+	member.Define(member.FirstUserDefined+600, "core_test_sealed_member")
+
+	// the same registration repeated is refused
+	err = core.SetValueType(235, "core_test.sealed", descr)
+	require.Equal(t, `host: (SetValueType) type 235 is registered already, as "core_test.sealed": a type is registered once`, err.Error())
+	err = module(234, "core_test_seal_mod").Register()
+	require.Equal(t, "host: (module core_test_seal_mod) type id 234 is already module 'core_test_seal_mod'", err.Error())
+	for origin, err := range map[string]error{
+		"RegisterEnum": func() error { _, err := core.RegisterEnum("core_test_seal_enum", "a", "b"); return err }(),
+		"RegisterEnumOf": func() error {
+			_, err := core.RegisterEnumOf("core_test_seal_enum", core.EnumElementDecl{Identifier: "a"}, core.EnumElementDecl{Identifier: "b"})
+			return err
+		}(),
+	} {
+		e := errs.AsError(err)
+		require.True(t, e != nil && e.Kind == errs.KindHost, "%s: %v", origin, err)
+		require.Equal(t, "host: ("+origin+`) enum "core_test_seal_enum": the name is a registered enum's already: an enum is registered once`, err.Error())
+	}
+	panics(`(MustRegisterEnum) enum "core_test_seal_enum": the name is a registered enum's already`, func() { core.MustRegisterEnum("core_test_seal_enum", "a", "b") })
+	panics("(SetHostVersion) the host version is 2.1 already: it is set once, at init", func() { core.SetHostVersion(2, 2) })
+	panics("(SetHostVersion) the host version is 2.1 already: it is set once, at init", func() { core.SetHostVersion(2, 1) })
+	panics("id already bound", func() { member.Define(member.FirstUserDefined+600, "core_test_sealed_member") })
+
+	// after the seal every registration is refused
+	registry.Seal()
+	require.True(t, registry.Sealed())
+	for origin, err := range map[string]error{
+		"SetValueType":          core.SetValueType(236, "core_test.late", descr),
+		"module core_test_late": module(237, "core_test_late").Register(),
+		"RegisterEnum":          func() error { _, err := core.RegisterEnum("core_test_late_enum", "a"); return err }(),
+		"RegisterEnumOf": func() error {
+			_, err := core.RegisterEnumOf("core_test_late_enum", core.EnumElementDecl{Identifier: "a"})
+			return err
+		}(),
+	} {
+		e := errs.AsError(err)
+		require.True(t, e != nil && e.Kind == errs.KindHost, "%s: %v", origin, err)
+		require.Equal(t, "host: ("+origin+") "+registry.SealedMessage, err.Error())
+	}
+	require.True(t, core.StaticTypeName(236) == "" && core.ModuleByType(237) == nil)
+	_, ok := core.LookupEnum("core_test_late_enum")
+	require.False(t, ok, "a refused enum is not registered")
+	panics("(SetHostVersion) "+registry.SealedMessage, func() { core.SetHostVersion(2, 1) })
+	panics(registry.SealedMessage, func() { member.Define(member.FirstUserDefined+601, "core_test_late_member") })
+	require.True(t, member.Lookup("core_test_late_member") == member.Unknown)
+
+	// a reset restores the registries as init left them, and registration works again
+	registry.Reset()
+	require.False(t, registry.Sealed())
+	_, ok = core.LookupTypeName("core_test.sealed")
+	require.False(t, ok)
+	require.True(t, core.StaticTypeName(235) == "" && core.ModuleByType(234) == nil)
+	_, ok = core.LookupEnum("core_test_seal_enum")
+	require.False(t, ok)
+	require.True(t, core.HostVersion() == core.Version{})
+	require.True(t, member.Lookup("core_test_sealed_member") == member.Unknown)
+	require.Equal(t, "core_test.host", core.StaticTypeName(hostType), "init's registrations stay")
+	require.True(t, member.Lookup("core_test_read") == tblRead, "init's member names stay")
+	require.NoError(t, core.SetValueType(235, "core_test.sealed", descr))
+	require.NoError(t, module(234, "core_test_seal_mod").Register())
+	core.SetHostVersion(3, 0)
+	member.Define(member.FirstUserDefined+600, "core_test_sealed_member")
 }
 
 // storeAccepts is design § 2, written out: what each declared builtin type accepts besides itself.
@@ -1419,10 +1563,11 @@ func TestTypeSetZero(t *testing.T) {
 // `module` is every module type at the time of the store, a module registered after the set was built included;
 // another member's ids are fixed.
 func TestTypeSetModuleIsLive(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
 	set := mustTypeSet(t, false, "module")
 	require.False(t, set.AcceptsType(231))
 	require.NoError(t, core.NewModule(231, "core_test_late", true).Register())
-	defer func() { require.NoError(t, core.UnregisterModule(231)) }()
 	m := core.ModuleByType(231).Value()
 	got, err := set.Store(m, storeAtX)
 	require.NoError(t, err)

@@ -22,6 +22,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/registry"
 )
 
 // errAborted is what a callback answers when the VM is aborted (Abort, a RunContext deadline) before or while it
@@ -151,8 +152,10 @@ func NewVM(maxFrames int, maxStack int) *VM {
 	return v
 }
 
-// Reset resets the VM state to run new main function.
+// Reset resets the VM state to run new main function. Every run starts here, so it seals the registries
+// (internal/registry): no type, module, enum, member name or host version can be registered after the first run.
 func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
+	registry.Seal()
 	if globals == nil {
 		globals = make([]core.Value, GlobalsSize)
 	}

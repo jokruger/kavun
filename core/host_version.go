@@ -3,6 +3,9 @@ package core
 import (
 	"fmt"
 	"slices"
+
+	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/registry"
 )
 
 // Version is a bytecode compatibility version: major.minor. A minor bump is an addition to a frozen, append-only
@@ -24,8 +27,9 @@ func (v Version) Reads(file Version) bool {
 }
 
 var (
-	hostVersion   Version
-	embedderTypes [256]bool // type ids 192–255 registered through SetValueType (embedder types and modules)
+	hostVersion    Version
+	hostVersionSet bool      // SetHostVersion has been called
+	embedderTypes  [256]bool // type ids 192–255 registered through SetValueType (embedder types and modules)
 )
 
 // SetHostVersion sets the embedder's own compatibility version, which travels in every bytecode this process
@@ -33,8 +37,18 @@ var (
 // registration of the embedder's types and modules, and bump it by Version's rules whenever they change. 0.0 means
 // unset: legal only while no embedder type, module or enum is registered (HasExtensions), and then the bytecode is
 // readable by every application, since it can reference only what the engine itself provides.
+//
+// The version is set once: a second call panics (the same version repeated included), and so does any call after
+// the registries are sealed (the first compile, decode or run) — a host setup mistake found at init, as
+// member.Define's are.
 func SetHostVersion(major, minor uint16) {
-	hostVersion = Version{Major: major, Minor: minor}
+	switch {
+	case registry.Sealed():
+		panic(sealedError("SetHostVersion").Error())
+	case hostVersionSet:
+		panic(errs.NewHostError(fmt.Sprintf("(SetHostVersion) the host version is %s already: it is set once, at init", hostVersion)).Error())
+	}
+	hostVersion, hostVersionSet = Version{Major: major, Minor: minor}, true
 }
 
 // HostVersion answers the version set with SetHostVersion, 0.0 when unset.
