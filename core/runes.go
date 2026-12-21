@@ -1825,6 +1825,9 @@ func runesTypeContains(v Value, e Value) (bool, error) {
 	if e.Type == value.Int {
 		return false, intInTextError()
 	}
+	if e.Type == value.Enum {
+		return false, enumInTextError(textArgKind, e)
+	}
 	run, _, err := runesEncodeMatchArg("in", e)
 	if err != nil {
 		return false, err

@@ -34,22 +34,35 @@ the market name [`fin.day_count_name(c)`](../modules/fin.md#day_count_name) answ
 Its name stands in every type position as written, with no import (`fin.day_count c`, `x is fin.day_count`); its
 elements and namespace forms are reached through the module.
 
+## The value
+
+Each element's [`value()`](enum.md#value) is a frozen record with one field, `market` (`string`): the
+market name `fin.day_count_name` answers.
+
+```go
+fin := import("fin")
+fin.day_count.act_365.value()                        // => {"market": "ACT/365"}
+fin.day_count.thirty_360_isda.value().market         // => "30E-ISDA/360"
+```
+
 ## A convention from configuration
 
 Products store a convention by its market name — `"ACT/365F"`, `"30/360 US"`, `"Actual/360"` — and two readers
 convert text:
 
-- [`fin.parse_day_count(s)`](../modules/fin.md#parse_day_count) reads the market name and its aliases, ignoring case,
-spaces, hyphens and underscores (the list is on its entry); any other text raises `conversion`.
+- [`fin.parse_day_count(s)`](../modules/fin.md#parse_day_count) reads an element's name, its market name and its
+aliases, ignoring case, spaces, `_`, `-`, `/` and `.` (the list is on its entry); any other text answers the
+default when one is passed, else raises `conversion`.
 - `fin.day_count(s)` is the enum's conversion: the element whose name is exactly `s` (`"act_365"`), as for every
 enum; a market name raises `conversion`, and the hint writes `parse_day_count`.
 
 ```go
 fin := import("fin")
 fin.parse_day_count("30/360 US")                     // => fin.day_count.thirty_360_us
+fin.parse_day_count("30/360", undefined)             // => undefined
 fin.day_count("thirty_360_us")                       // => fin.day_count.thirty_360_us
 fin.day_count("30U/360")                             // Error: conversion
-values(fin.day_count).map(fin.day_count_name)        // => ["ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"]
+array(fin.day_count).map(fin.day_count_name)         // => ["ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"]
 fin.days_between(d"2026-01-01", d"2026-03-01", "ACT/360")   // Error: invalid_argument_type
 ```
 
@@ -70,5 +83,5 @@ functions that take `f`.
 - <a id="thirty_360_german"></a>`fin.day_count.thirty_360_german`
 - <a id="thirty_360_isda"></a>`fin.day_count.thirty_360_isda`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

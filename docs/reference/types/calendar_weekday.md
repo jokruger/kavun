@@ -27,6 +27,33 @@ The number of a weekday is [`calendar.weekday_number(w)`](../modules/calendar.md
 Sunday = 7) and the weekday of a number [`calendar.weekday_of(n)`](../modules/calendar.md#weekday_of); the English
 name, capitalised, is a date's [`weekday_name()`](date.md#weekday_name).
 
+## The value
+
+Each element's [`value()`](enum.md#value) is a frozen record:
+
+| field | type | holds |
+| --- | --- | --- |
+| `number` | `int` | the ISO 8601 number, 1 (Monday) … 7 (Sunday), as `calendar.weekday_number` answers |
+| `short` | `string` | the English abbreviation, as the layout directive `%a` writes it: `"Mon"` |
+| `long` | `string` | the English name, as `%A` writes it: `"Monday"` |
+
+```go
+calendar := import("calendar")
+calendar.weekday.monday.value()                    // => {"long": "Monday", "number": 1, "short": "Mon"}
+d"2026-12-20".weekday().value().short              // => "Sun"
+```
+
+## A weekday from text
+
+[`calendar.parse_weekday(s)`](../modules/calendar.md#parse_weekday) reads a weekday written as text: its element's
+name, its `short` or its `long` form, ignoring case, spaces, `_`, `-`, `/` and `.`.
+
+```go
+calendar := import("calendar")
+calendar.parse_weekday("Thu")                      // => calendar.weekday.thursday
+calendar.parse_weekday("someday", undefined)       // => undefined
+```
+
 ## Elements
 
 - <a id="monday"></a>`calendar.weekday.monday`
@@ -37,5 +64,5 @@ name, capitalised, is a date's [`weekday_name()`](date.md#weekday_name).
 - <a id="saturday"></a>`calendar.weekday.saturday`
 - <a id="sunday"></a>`calendar.weekday.sunday`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

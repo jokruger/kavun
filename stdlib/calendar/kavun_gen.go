@@ -21,6 +21,26 @@ func init() {
 	m.Returns(members.WeekdayOf, "calendar.weekday")
 	m.PureFn(members.PerYear, 4, "(calendar.frequency f)", calendarPerYear)
 	m.Returns(members.PerYear, "int")
+	m.PureFn(members.ParseMonth, 5, "(string s[, calendar.month ?default])", calendarParseMonth)
+	m.Returns(members.ParseMonth, "calendar.month ?value")
+	m.PureFn(
+		members.ParseWeekday, 6,
+		"(string s[, calendar.weekday ?default])",
+		calendarParseWeekday,
+	)
+	m.Returns(members.ParseWeekday, "calendar.weekday ?value")
+	m.PureFn(
+		members.ParseFrequency, 7,
+		"(string s[, calendar.frequency ?default])",
+		calendarParseFrequency,
+	)
+	m.Returns(members.ParseFrequency, "calendar.frequency ?value")
+	m.PureFn(
+		members.ParseMonthStep, 8,
+		"(string s[, calendar.month_step ?default])",
+		calendarParseMonthStep,
+	)
+	m.Returns(members.ParseMonthStep, "calendar.month_step ?value")
 	if err := m.Register(); err != nil {
 		panic(err)
 	}

@@ -12,8 +12,8 @@ import (
 //
 // The module exports four builtin enums. Their names stand in every type position as written, with no import
 // (`calendar.month m`, `x is calendar.weekday`); their elements and the other forms that name an enum — the
-// conversion `calendar.month(s)`, `for name, m in calendar.month`, `len`, `keys`, `values`, `s in calendar.month` —
-// are reached through the module:
+// conversion `calendar.month(s)`, `for m in calendar.month` and `array(calendar.month)`, the elements in
+// declaration order — are reached through the module:
 //
 // | enum | elements | answered or taken by |
 // | --- | --- | --- |
@@ -46,9 +46,22 @@ import (
 // import("calendar").weekday.friday              // => calendar.weekday.friday
 // ```
 //
+// **Text.** `calendar.month(s)` and its siblings are the enums' exact conversions: the element whose name is `s`.
+// The parse functions — [`parse_month`](#parse_month), [`parse_weekday`](#parse_weekday),
+// [`parse_frequency`](#parse_frequency), [`parse_month_step`](#parse_month_step) — read text leniently, ignoring case,
+// spaces, `_`, `-`, `/` and `.`, and also read the `short` and `long` fields of a month's or a weekday's value; with
+// a default they answer it for text that names no element.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_month("Dec")                              // => calendar.month.december
+// calendar.parse_weekday("sat", undefined) != undefined    // => true
+// ```
+//
 // **Failures.** A parameter declared an enum takes an element of it only: text raises `invalid_argument_type`, with a
 // hint writing the element when the text names one (`calendar.frequency(s)` converts text read at run time). A number
-// outside a helper's range raises `invalid_value`.
+// outside a helper's range raises `invalid_value`; text a parse function cannot read without a default raises
+// `conversion`.
 //
 //kavun:module calendar id=value.ModuleCalendar pure
 
@@ -145,6 +158,95 @@ func calendarPerYear(_ core.VM, args []core.Value) (core.Value, error) {
 	}
 	return core.IntValue(int64(civil.Frequency(i + 1).PerYear())), nil // the enum's order is civil's, from Annual
 }
+
+// Answer the month the text `s` names, read leniently: the reader of a month stored as text.
+//
+// The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each month's name (`"september"`) and the
+// `short` and `long` fields of its value (`"Sep"`, `"September"`). Text that names no month answers `default` when one
+// is passed — a `calendar.month`, or `undefined` —, else raises `conversion`. `calendar.month(s)` is the enum's exact
+// conversion.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_month("Mar")                                  // => calendar.month.march
+// calendar.parse_month("march")                                // => calendar.month.march
+// calendar.parse_month("MARCH")                                // => calendar.month.march
+// calendar.parse_month("sep.")                                 // => calendar.month.september
+// calendar.parse_month("Marz", undefined)                      // => undefined
+// calendar.parse_month("Marz", calendar.month.january)         // => calendar.month.january
+// calendar.parse_month("Marz")                                 // Error: conversion
+// calendar.parse_month(3)                                      // Error: invalid_argument_type
+// ```
+//
+//kavun:fn parse_month slot=5 pure func(string s[, calendar.month ?default]) calendar.month ?value
+func calendarParseMonth(_ core.VM, args []core.Value) (core.Value, error) {
+	return monthParser.Call(args)
+}
+
+// Answer the weekday the text `s` names, read leniently: the reader of a weekday stored as text.
+//
+// The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each weekday's name (`"thursday"`) and the
+// `short` and `long` fields of its value (`"Thu"`, `"Thursday"`). Text that names no weekday answers `default` when
+// one is passed — a `calendar.weekday`, or `undefined` —, else raises `conversion`.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_weekday("Thu")                    // => calendar.weekday.thursday
+// calendar.parse_weekday("THURSDAY")               // => calendar.weekday.thursday
+// calendar.parse_weekday("thu.")                   // => calendar.weekday.thursday
+// calendar.parse_weekday("Thurs", undefined)       // => undefined
+// calendar.parse_weekday("Thurs")                  // Error: conversion
+// ```
+//
+//kavun:fn parse_weekday slot=6 pure func(string s[, calendar.weekday ?default]) calendar.weekday ?value
+func calendarParseWeekday(_ core.VM, args []core.Value) (core.Value, error) {
+	return weekdayParser.Call(args)
+}
+
+// Answer the frequency the text `s` names, read leniently: the reader of a frequency stored as text.
+//
+// The text is compared with each frequency's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no
+// frequency answers `default` when one is passed — a `calendar.frequency`, or `undefined` —, else raises
+// `conversion`.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_frequency("Semi-Annual")                    // => calendar.frequency.semiannual
+// calendar.parse_frequency("QUARTERLY")                      // => calendar.frequency.quarterly
+// calendar.parse_frequency("fortnightly", undefined)         // => undefined
+// calendar.parse_frequency("fortnightly")                    // Error: conversion
+// ```
+//
+//kavun:fn parse_frequency slot=7 pure func(string s[, calendar.frequency ?default]) calendar.frequency ?value
+func calendarParseFrequency(_ core.VM, args []core.Value) (core.Value, error) {
+	return frequencyParser.Call(args)
+}
+
+// Answer the end-of-month rule the text `s` names, read leniently: the reader of a rule stored as text.
+//
+// The text is compared with each rule's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no rule
+// answers `default` when one is passed — a `calendar.month_step`, or `undefined` —, else raises `conversion`.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_month_step("Keep Month-End")                 // => calendar.month_step.keep_month_end
+// calendar.parse_month_step("CLAMP")                          // => calendar.month_step.clamp
+// calendar.parse_month_step("last_day", undefined)            // => undefined
+// calendar.parse_month_step("last_day")                       // Error: conversion
+// ```
+//
+//kavun:fn parse_month_step slot=8 pure func(string s[, calendar.month_step ?default]) calendar.month_step ?value
+func calendarParseMonthStep(_ core.VM, args []core.Value) (core.Value, error) {
+	return monthStepParser.Call(args)
+}
+
+// The parse functions' tables: each enum's candidates normalised once (core.EnumParser).
+var (
+	monthParser     = core.MustEnumParser("calendar.parse_month", core.CalendarMonth, nil)
+	weekdayParser   = core.MustEnumParser("calendar.parse_weekday", core.CalendarWeekday, nil)
+	frequencyParser = core.MustEnumParser("calendar.parse_frequency", core.CalendarFrequency, nil)
+	monthStepParser = core.MustEnumParser("calendar.parse_month_step", core.CalendarMonthStep, nil)
+)
 
 // numberArg reads the int parameter n of name, which counts 1 … max.
 func numberArg(name string, a core.Value, max int64) (int, error) {

@@ -22,7 +22,7 @@ carry the full contracts; [reference/function_matrix.md](reference/function_matr
 | [date](reference/types/date.md) | one civil calendar day, `0001-01-01`…`9999-12-31`; no clock, no zone |
 | [uuid](reference/types/uuid.md) | a 128-bit identifier (RFC 9562): 16 octets, one canonical rendering, ordered by its octets |
 | [regex](reference/types/regex.md) | a compiled regular expression (RE2: linear time), written `re"…"`; equal by its source; results follow the subject's text type |
-| [enum](reference/types/enum.md) | the elements of the enum types — a script's own (`type status = enum { … }`) and the builtin ones (`rounding`, `calendar.month`, …): named, immutable, equal only to themselves, ordered by declaration; `type_name` is the enum's name |
+| [enum](reference/types/enum.md) | the elements of the enum types — a script's own (`type status = enum { … }`) and the builtin ones (`rounding`, `calendar.month`, …): immutable, equal only to themselves, ordered by declaration, each with a name (its text) and an optional constant value; `type_name` is the enum's name |
 | [error](reference/types/error.md) | a wrapped payload plus classification (`kind`, and the category predicates `is_runtime`/`is_user`/`is_requirement`); always truthy |
 | [string](reference/types/string.md) | immutable Unicode text in compact UTF-8; element = the symbol (rune) |
 | [runes](reference/types/runes.md) | mutable Unicode text as a materialized symbol array; element = the rune |
@@ -51,7 +51,7 @@ value, and so does a strict slice of it; a soft read or a soft slice bound answe
 `abs`/`sign` on `int`/`float`/`decimal`; on `decimal` also the money surface — `round(n, mode)` with a
 `rounding` mode (`rounding.half_even`, a builtin enum), the `*_round(…, scale, mode)` arithmetic, and `allocate`/`allocate_equal` shares that sum
 exactly; calendar accessors on `time`; `version` on `uuid`; the matching members on `regex`;
-`kind`/`value`/`is_runtime`/`is_user`/`is_requirement` on `error`; nothing but the universal set on an `enum`
+`kind`/`value`/`is_runtime`/`is_user`/`is_requirement` on `error`; the universal set and `value` on an `enum`
 element, [§ Enums](#enums)). `byte` and `rune` are *ordinal* — comparable and orderable, with arithmetic of their own (a byte with a byte wraps
 mod 256 under `+` / `-` and widens next to any other number; a rune moves by an int offset) — and they are the
 two scalars with text content: they promote into `bytes`/`runes` and carry `.string()`/`.runes()` as content
@@ -685,7 +685,9 @@ whatever it is ([P-25](design_principles.md#p-25-a-member-raises-from-the-calls-
 
 ## Enums
 
-`type status = enum { pending, shipped }` declares a type of its own whose values are its elements
+`type status = enum { pending, shipped }` declares a type of its own whose values are its elements, each with three
+faces: its literal (`status.pending`, its identity), its name (`as "…"`, else the identifier: its one text) and its
+value (`= constant`, else `undefined`; `enum T { … }` declares the value type)
 ([language.md § Enums](language.md#enums), [reference/types/enum.md](reference/types/enum.md)). All enums are one
 builtin kind, `enum`, but every declaration is its own type: `type_name(status.pending)` is `"status"`, and a slot
 declared `status` holds that enum's elements only — the check is the enum itself, not its name. An element converts
@@ -695,18 +697,22 @@ widening on purpose: the table feeds `==` as well as the operators, so `s == "pe
 the identity equality below, and narrowing it to `+` alone would take a per-operator exception the table does not
 have. The explicit conversions are `string(e)` (its name) and `status(text)` (the element of that exact name). `==` is identity (never equal to its name or another enum's
 element), order is declaration order within one enum, every other operator raises (`status.pending == color.pending` and
-`s == "pending"` for a `status s` are compile errors: the types can never be equal). An element is a dict or record
-key wherever a key is read — `d[e]`, `d[e] = x`, `e in d`, every key parameter (`contains`, `remove`, `get`, …,
-declared `string | enum`), a `group_by` / `count_by` key, `dict(pairs)` — and the key it is is its name. Its text
-is its name only when asked: `string(e)`, f-strings, `format`, `join`, `json.encode`, `io.print`. The members are
-the universal ones only — `string`, `format`, `array`, `copy`, `freeze`, `is_true`. The type name `enum` (every
+`s == "pending"` for a `status s` are compile errors: the types can never be equal); the name and the value take no
+part. Its text is its name only by rendering: `string(e)`, f-strings, `format`, `join`, `json.encode`, `io.print`.
+Every position that uses text refuses an element, hinted to add `.string()` to the element: a dict or record key in every form — `d[e]`,
+`d[e] = x`, `e in d`, every key parameter (`contains`, `remove`, `get`, …), a `group_by` / `count_by` key,
+`dict(pairs)` — `+` / `concat` with text, and every text slot or parameter. The members are the universal ones —
+`string`, `format`, `array`, `copy`, `freeze`, `is_true` — and `value`. The type name `enum` (every
 enum's elements) appears only in the builtin declarations; a script names the enum it declares. Whether a value is
 an element of an enum is the type test, by identity: `x is status`.
 
 A **builtin enum** — Kavun's [`rounding`](reference/types/rounding.md), one a host registers — is the same kind,
 declared once per process and named globally ([language.md § Builtin enums](language.md#builtin-enums)). A native
 parameter declared with it takes its elements only: `x.round(2, rounding.half_even)`; the name as a string is
-refused (`invalid_argument_type`), `rounding(s)` converts text read at run time. A **module enum** —
+refused (`invalid_argument_type`), `rounding(s)` converts text read at run time, and `parse_rounding(s[, default])`
+reads it leniently (case and the separators space `_` `-` `/` `.` ignored; every builtin enum has such a parse
+function). A builtin enum's element is named by its identifier; its value, where it has one, is a frozen record of
+named fields (`calendar.month.march.value().short` is `"Mar"`). A **module enum** —
 `calendar.month`, `calendar.weekday`, `calendar.frequency`, `calendar.month_step`, `fin.timing`, `fin.banding`,
 `fin.day_count`, or a host module's — is a builtin enum named by its module: the name is written as it is in a type
 position, and its elements are read through the module ([language.md § Module enums](language.md#module-enums)). A

@@ -22,13 +22,13 @@ func init() {
 		).WithResult("array | dict | record"),
 		3: core.NewBuiltinFunction(
 			"remove",
-			"(dict | record obj, string | enum key)",
+			"(dict | record obj, string key)",
 			builtinRemove,
 			true,
 		).WithResult("dict | record"),
 		4: core.NewBuiltinFunction(
 			"remove_in_place",
-			"(dict | record obj, string | enum key)",
+			"(dict | record obj, string key)",
 			builtinRemoveInPlace,
 			false,
 		).WithResult("dict | record"),
@@ -188,6 +188,12 @@ func init() {
 			builtinValues,
 			true,
 		).WithResult("array"),
+		60: core.NewBuiltinFunction(
+			"parse_rounding",
+			"(string s[, rounding ?default])",
+			builtinParseRounding,
+			true,
+		).WithResult("rounding ?value"),
 	}
 
 	for i, fn := range fns {

@@ -1,11 +1,7 @@
 package fin
 
 import (
-	"strconv"
-
 	"github.com/jokruger/kavun/core"
-	"github.com/jokruger/kavun/internal/builtinenum"
-	"github.com/jokruger/kavun/internal/hint"
 )
 
 // The fin enums: builtin enums of the module, declared here and registered as Kavun's own (internal/builtinenum: no
@@ -35,8 +31,9 @@ import (
 // | `fin.timing.advance` | at the start of each period (an annuity due: a lease, rent) | `1` |
 //
 // Its name stands in every type position as written, with no import (`fin.timing t`, `x is fin.timing`); its
-// elements and namespace forms are reached through the module. A timing read from configuration converts with
-// `fin.timing(s)`, which raises for a name that is no element:
+// elements and namespace forms are reached through the module; they hold no value. A timing read from configuration
+// converts with `fin.timing(s)`, which raises for a name that is no element, or with
+// [`fin.parse_timing(s)`](kavun:module/fin/parse_timing), which ignores case and separators and takes a default:
 //
 // ```go
 // fin := import("fin")
@@ -73,13 +70,14 @@ var Timing *core.Enum
 // | `fin.banding.marginal` | each slice of the amount at its own band's rate (a tax bracket) |
 //
 // Its name stands in every type position as written, with no import (`fin.banding b`, `x is fin.banding`); its
-// elements and namespace forms are reached through the module:
+// elements and namespace forms are reached through the module; they hold no value.
+// [`fin.parse_banding(s)`](kavun:module/fin/parse_banding) reads an element's name leniently:
 //
 // ```go
 // fin := import("fin")
 // fin.banding b = fin.banding("marginal")
 // b                                                                          // => fin.banding.marginal
-// keys(fin.banding)                                                          // => ["whole", "marginal"]
+// array(fin.banding)                                                         // => [fin.banding.whole, fin.banding.marginal]
 // fin.tiered_rates("0:0.01").charge(100, "whole", 2, rounding.half_even)     // Error: invalid_argument_type
 // ```
 //
@@ -119,22 +117,35 @@ var Banding *core.Enum
 // Its name stands in every type position as written, with no import (`fin.day_count c`, `x is fin.day_count`); its
 // elements and namespace forms are reached through the module.
 //
+// ## The value
+//
+// Each element's [`value()`](kavun:type/enum/value) is a frozen record with one field, `market` (`string`): the
+// market name `fin.day_count_name` answers.
+//
+// ```go
+// fin := import("fin")
+// fin.day_count.act_365.value()                        // => {"market": "ACT/365"}
+// fin.day_count.thirty_360_isda.value().market         // => "30E-ISDA/360"
+// ```
+//
 // ## A convention from configuration
 //
 // Products store a convention by its market name — `"ACT/365F"`, `"30/360 US"`, `"Actual/360"` — and two readers
 // convert text:
 //
-// - [`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) reads the market name and its aliases, ignoring case,
-// spaces, hyphens and underscores (the list is on its entry); any other text raises `conversion`.
+// - [`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) reads an element's name, its market name and its
+// aliases, ignoring case, spaces, `_`, `-`, `/` and `.` (the list is on its entry); any other text answers the
+// default when one is passed, else raises `conversion`.
 // - `fin.day_count(s)` is the enum's conversion: the element whose name is exactly `s` (`"act_365"`), as for every
 // enum; a market name raises `conversion`, and the hint writes `parse_day_count`.
 //
 // ```go
 // fin := import("fin")
 // fin.parse_day_count("30/360 US")                     // => fin.day_count.thirty_360_us
+// fin.parse_day_count("30/360", undefined)             // => undefined
 // fin.day_count("thirty_360_us")                       // => fin.day_count.thirty_360_us
 // fin.day_count("30U/360")                             // Error: conversion
-// values(fin.day_count).map(fin.day_count_name)        // => ["ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"]
+// array(fin.day_count).map(fin.day_count_name)         // => ["ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"]
 // fin.days_between(d"2026-01-01", d"2026-03-01", "ACT/360")   // Error: invalid_argument_type
 // ```
 //
@@ -142,22 +153,5 @@ var Banding *core.Enum
 // are not available; a stated fraction, [`fin.year_fraction(n, d)`](kavun:module/fin/year_fraction), covers the
 // functions that take `f`.
 //
-//kavun:enum fin.day_count act_360 act_365 act_366 act_act nl_365 thirty_360_us thirty_360_bond thirty_360_eurobond thirty_360_german thirty_360_isda
+//kavun:enum fin.day_count values=dayCountValues act_360 act_365 act_366 act_act nl_365 thirty_360_us thirty_360_bond thirty_360_eurobond thirty_360_german thirty_360_isda
 var DayCount *core.Enum
-
-// dayCountConvertHint is the hint of a conversion of the text s to fin.day_count that names no element, where s is a
-// market name parse_day_count reads (`fin.day_count("ACT/360")`): the reader, written with the import in place so the
-// hint compiles wherever it is followed; "" otherwise.
-func dayCountConvertHint(s string) string {
-	if !hint.Quotable(s) {
-		return ""
-	}
-	if _, ok := parseDayCount(s); !ok {
-		return ""
-	}
-	return hint.Fit("read the market name: import(\"fin\").parse_day_count(" + strconv.Quote(s) + ")")
-}
-
-func init() {
-	builtinenum.SetConvertHint("fin.day_count", dayCountConvertHint)
-}

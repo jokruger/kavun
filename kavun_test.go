@@ -680,8 +680,8 @@ func TestUndefinedOperand(t *testing.T) {
 		expectRun(t, `out = dict({a: 1}).get("k", 0) + 1`, opts, 1)
 		// a range is a list of int keys, which a dict never holds: get / pick declare string | array and refuse a
 		// range as a type, with the index's kind and no advice
-		expectErrorHint(t, `dict({a: 1}).get(0..2)`, opts, "invalid_index_type: (get) argument key expects type string | enum | array, got range", "")
-		expectErrorHint(t, `dict({a: 1}).pick(0..2, 0)`, opts, "invalid_index_type: (pick) argument keys expects type string | enum | array, got range", "")
+		expectErrorHint(t, `dict({a: 1}).get(0..2)`, opts, "invalid_index_type: (get) argument key expects type string | array, got range", "")
+		expectErrorHint(t, `dict({a: 1}).pick(0..2, 0)`, opts, "invalid_index_type: (pick) argument keys expects type string | array, got range", "")
 		expectRun(t, `out = {a: 1}.?k.int(0) + 1`, opts, 1)
 		expectRun(t, `x := undefined; x ?= 0; x += 1; out = x`, opts, 1)
 		expectRun(t, `xs := [3, undefined, 4]; out = xs.remove(undefined).sum()`, opts, 7)
@@ -2305,7 +2305,7 @@ func TestDecimal(t *testing.T) {
 
 	// the whole mode table on one tie, positive and negative, so a mislabelled mode cannot hide; the order is
 	// ceiling, floor, down, up, half_down, half_up, half_even — the same readings Python's decimal gives
-	decimalModes := `values(rounding)`
+	decimalModes := `array(rounding)`
 	expectRun(t, `out = []; for m in `+decimalModes+` { out = out + [(2.345d).round(2, m).format("v")] }`, nil,
 		ARR{"2.35d", "2.34d", "2.34d", "2.35d", "2.34d", "2.35d", "2.34d"})
 	expectRun(t, `out = []; for m in `+decimalModes+` { out = out + [(-2.345d).round(2, m).format("v")] }`, nil,
@@ -3800,7 +3800,7 @@ func TestDict(t *testing.T) {
 	expectError(t, `d := dict({"1": 1}); out = d[1]`, nil, "invalid_index_type: (key access) expected string, got int")
 	expectError(t, `d := dict({"1": 1}); out = d[1.0]`, nil, "invalid_index_type: (key access) expected string, got float")
 	expectError(t, `d := dict({"1": 1}); out = d[1d]`, nil, "invalid_index_type: (key access) expected string, got decimal")
-	expectError(t, `d := dict({"1": 1}); out = 1 in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got int")
+	expectError(t, `d := dict({"1": 1}); out = 1 in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got int")
 	expectRun(t, `d := dict({"1": 1}); out = [d[string(1)], string(1) in d, 'x' in d, b"1" in d]`, nil, ARR{1, true, false, true})
 	// a high octet keys under the one-octet text that holds it — the key round-trips to the byte
 	expectRun(t, `d := dict(); d[b'\xFF'] = 1; out = d.keys()[0].bytes()`, nil, []byte{0xFF})
@@ -5280,19 +5280,20 @@ func TestFin(t *testing.T) {
 		const pre = `fin := import("fin"); h := rounding.half_even; `
 		levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
 		for _, opts := range levels {
-			expectRun(t, pre+`out = [keys(fin.timing), keys(fin.banding), keys(fin.day_count)]`, opts, ARR{
+			expectRun(t, pre+`n := e => e.string(); out = [array(fin.timing).map(n), array(fin.banding).map(n), array(fin.day_count).map(n)]`, opts, ARR{
 				ARR{"arrears", "advance"},
 				ARR{"whole", "marginal"},
 				ARR{"act_360", "act_365", "act_366", "act_act", "nl_365", "thirty_360_us", "thirty_360_bond", "thirty_360_eurobond", "thirty_360_german", "thirty_360_isda"}})
 			expectRun(t, pre+`out = format([fin.timing.advance, fin.banding.whole, fin.day_count.act_act])`, opts, "[fin.timing.advance, fin.banding.whole, fin.day_count.act_act]")
-			expectRun(t, pre+`out = [type_name(fin.timing.arrears), string(fin.banding.marginal), f"{fin.day_count.nl_365:v}", len(fin.day_count), "act_365" in fin.day_count, "ACT/365" in fin.day_count]`, opts,
+			expectRun(t, pre+`out = [type_name(fin.timing.arrears), string(fin.banding.marginal), f"{fin.day_count.nl_365:v}", array(fin.day_count).len(),
+				array(fin.day_count).map(e => e.string()).contains("act_365"), array(fin.day_count).map(e => e.string()).contains("ACT/365")]`, opts,
 				ARR{"fin.timing", "marginal", "fin.day_count.nl_365", 10, true, false})
-			// order is declaration order; a dict key is the element's name; equal only to itself
+			// order is declaration order; a dict key is the element's name, written; equal only to itself
 			expectRun(t, pre+`out = [fin.timing.arrears < fin.timing.advance, fin.day_count.act_360 < fin.day_count.thirty_360_isda]`, opts, ARR{true, true})
-			expectRun(t, pre+`d := dict(); d[fin.day_count.act_360] = 1; c := fin.day_count.act_360; out = [d["act_360"], fin.day_count.act_360 in d, c == "act_360", c == "ACT/360", c == fin.day_count("act_360")]`, opts, ARR{1, true, false, false, true})
+			expectRun(t, pre+`d := dict(); d[fin.day_count.act_360.string()] = 1; c := fin.day_count.act_360; out = [d["act_360"], c.string() in d, c == "act_360", c == "ACT/360", c == fin.day_count("act_360")]`, opts, ARR{1, true, false, false, true})
 			// the namespace forms through a module variable of any name, and through the import in place
-			expectRun(t, `f := import("fin"); out = [string(f.timing("advance")), len(f.banding), values(f.day_count)[1] == f.day_count.act_365, string(import("fin").banding.whole)]`, opts, ARR{"advance", 2, true, "whole"})
-			expectRun(t, pre+`out = []; for name, c in fin.day_count { out.push_in_place(fin.day_count_name(c)) }`, opts,
+			expectRun(t, `f := import("fin"); out = [string(f.timing("advance")), array(f.banding).len(), array(f.day_count)[1] == f.day_count.act_365, string(import("fin").banding.whole)]`, opts, ARR{"advance", 2, true, "whole"})
+			expectRun(t, pre+`out = []; for c in fin.day_count { out.push_in_place(fin.day_count_name(c)) }`, opts,
 				ARR{"ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"})
 			// type positions need no import
 			expectRun(t, `fin.timing ?t; fin.banding ?b; out = [t == undefined, b == undefined, 1 is fin.day_count | int]`, opts, ARR{true, true, true})
@@ -5343,9 +5344,15 @@ func TestFin(t *testing.T) {
 			expectRun(t, pre+`out = string(fin.parse_day_count(`+strconv.Quote(alias)+`))`, nil, elem)
 		}
 		expectRun(t, pre+`out = [string(fin.parse_day_count(u"ACT/360")), string(fin.parse_day_count(b"nasd"))]`, nil, ARR{"act_360", "thirty_360_us"})
-		for _, bad := range []string{`"ACT/364"`, `"30/360"`, `""`, `"act-360"`} { // an element's name has a hint (below)
-			expectErrorHint(t, pre+`x := fin.parse_day_count(`+bad+`)`, nil, "conversion: cannot convert string to fin.day_count: (fin.parse_day_count) no day-count convention named", "")
+		for _, bad := range []string{`"30/360"`, `""`, `"Actual/Actual ICMA"`} { // text close to no element's identifier: no hint
+			expectErrorHint(t, pre+`x := fin.parse_day_count(`+bad+`)`, nil, "conversion: cannot convert string to fin.day_count: (fin.parse_day_count) "+bad+" reads as no element", "")
 		}
+		// a miss answers the default when one is passed (undefined included); the default is checked whether the text
+		// reads or not
+		expectRun(t, pre+`out = [fin.parse_day_count("ACT/364", undefined), string(fin.parse_day_count("ACT/364", fin.day_count.act_365)), string(fin.parse_day_count("ACT/360", fin.day_count.act_365))]`, nil, ARR{core.Undefined, "act_365", "act_360"})
+		expectError(t, pre+`fin.parse_day_count("ACT/360", "act_365")`, nil, "invalid_argument_type: (fin.parse_day_count) argument default expects type fin.day_count, got string")
+		expectError(t, pre+`fin.parse_day_count("ACT/360", fin.timing.advance)`, nil, "invalid_argument_type: (fin.parse_day_count) argument default expects type fin.day_count, got fin.timing")
+		expectError(t, pre+`fin.parse_day_count("ACT/360", undefined, 1)`, nil, "wrong_num_arguments")
 		expectError(t, pre+`fin.parse_day_count(360)`, nil, "invalid_argument_type: (fin.parse_day_count) argument s expects type string, got int")
 		expectError(t, pre+`fin.parse_day_count(fin.day_count.act_360)`, nil, "invalid_argument_type: (fin.parse_day_count) argument s expects type string, got fin.day_count")
 		// a wrong count lists an element's type by its enum's name, as every other refusal names it
@@ -5354,9 +5361,9 @@ func TestFin(t *testing.T) {
 		expectError(t, pre+`fin.day_count_name("ACT/360")`, nil, "invalid_argument_type: (fin.day_count_name) argument c expects type fin.day_count, got string")
 		// the conversion is exact: a market name raises, and the hint reads it with parse_day_count — which works
 		expectErrorHint(t, pre+`x := fin.day_count("ACT/365F")`, nil, `conversion: cannot convert string to fin.day_count: no element named "ACT/365F"`,
-			`read the market name: import("fin").parse_day_count("ACT/365F")`)
+			`read it leniently: import("fin").parse_day_count("ACT/365F")`)
 		expectRun(t, pre+`out = string(import("fin").parse_day_count("ACT/365F"))`, nil, "act_365")
-		expectErrorHint(t, pre+`x := fin.timing("arrear")`, nil, `conversion: cannot convert string to fin.timing: no element named "arrear"`, "did you mean arrears?")
+		expectErrorHint(t, pre+`x := fin.timing("arrear")`, nil, `conversion: cannot convert string to fin.timing: no element named "arrear"`, `did you mean "arrears"?`)
 		expectErrorHint(t, pre+`x := fin.day_count("ACT/999")`, nil, `conversion: cannot convert string to fin.day_count: no element named "ACT/999"`, "")
 
 		// every parameter that takes one: the element answers; its name as text (or a day count's market name) is
@@ -5415,18 +5422,15 @@ func TestFin(t *testing.T) {
 		// fin.conventions is retired: the hint writes its answer from the enum — which works, answering what
 		// conventions() did (fin128's canonical names, sorted)
 		expectErrorHint(t, pre+`x := fin.conventions()`, Opts().Optimize(compiler.O0()), "Compile Error: module 'fin' has no member 'conventions'",
-			`use values(import("fin").day_count).map(import("fin").day_count_name).sort()`)
+			`use array(import("fin").day_count).map(import("fin").day_count_name).sort()`)
 		want := ARR{}
 		for _, n := range daycount.Names() {
 			want = append(want, n)
 		}
-		expectRun(t, `out = values(import("fin").day_count).map(import("fin").day_count_name).sort()`, nil, want)
+		expectRun(t, `out = array(import("fin").day_count).map(import("fin").day_count_name).sort()`, nil, want)
 
-		// parse_day_count given an element's name: the hint converts it exactly — which works
-		expectErrorHint(t, pre+`x := fin.parse_day_count("act_360")`, nil,
-			`conversion: cannot convert string to fin.day_count: (fin.parse_day_count) no day-count convention named "act_360"`,
-			`convert the element name: import("fin").day_count("act_360")`)
-		expectRun(t, `out = import("fin").day_count("act_360") == import("fin").day_count.act_360`, nil, true)
+		// parse_day_count reads an element's name too, normalised as every other candidate
+		expectRun(t, pre+`out = [fin.parse_day_count("act_360"), fin.parse_day_count("ACT-360"), fin.parse_day_count("Thirty 360 ISDA")] == [fin.day_count.act_360, fin.day_count.act_360, fin.day_count.thirty_360_isda]`, nil, true)
 		// day_count_name given a market name as text: the element it reads as — which works; runes text stays hintless
 		expectErrorHint(t, pre+`x := fin.day_count_name("ACT/360")`, nil, "invalid_argument_type:",
 			`pass the element import("fin").day_count.act_360`)
@@ -5600,21 +5604,21 @@ func TestParameterRoles(t *testing.T) {
 			ARR{true, true, true, 1, MAP{"1": 2}, MAP{"1": 2}})
 		for _, f := range []string{`contains(1)`, `contains_only(1)`, `count(1)`, `keep(1)`, `remove(1)`} {
 			name := f[:strings.Index(f, "(")]
-			expectErrorHint(t, `d := dict({"1": 2}); d.`+f, nil, "invalid_argument_type: ("+name+") argument x expects type string | enum, got int", "convert the key: string(k)")
+			expectErrorHint(t, `d := dict({"1": 2}); d.`+f, nil, "invalid_argument_type: ("+name+") argument x expects type string, got int", "convert the key: string(k)")
 		}
 		expectErrorHint(t, `d := dict({"1": 2}); d.contains(1.5)`, nil, "got float", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"true": 2}); d.contains(true)`, nil, "got bool", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.contains(d"2026-01-01")`, nil, "got date", "")
 		// get / pick read their keys as the index does — the index's kind, the message naming the member's parameter
 		// for one key — and advise in their own form, the default kept
-		expectErrorHint(t, `d := dict({"1": 2}); d.get(1)`, nil, "invalid_index_type: (get) argument key expects type string | enum | array, got int", "convert the key: d.get(string(k))")
-		expectErrorHint(t, `d := dict({"1": 2}); d.get(1, 0)`, nil, "invalid_index_type: (get) argument key expects type string | enum | array, got int", "convert the key: d.get(string(k), default)")
+		expectErrorHint(t, `d := dict({"1": 2}); d.get(1)`, nil, "invalid_index_type: (get) argument key expects type string | array, got int", "convert the key: d.get(string(k))")
+		expectErrorHint(t, `d := dict({"1": 2}); d.get(1, 0)`, nil, "invalid_index_type: (get) argument key expects type string | array, got int", "convert the key: d.get(string(k), default)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(true, 0)`, nil, "got bool", "convert the key: d.get(string(k), default)")
-		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1)`, nil, "invalid_index_type: (pick) argument keys expects type string | enum | array, got int", "convert the key: d.pick(string(k))")
+		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1)`, nil, "invalid_index_type: (pick) argument keys expects type string | array, got int", "convert the key: d.pick(string(k))")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick(1.5, 0)`, nil, "got float", "convert the key: d.pick(string(k), default)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick([1])`, nil, "invalid_index_type: (key access) expected string, got int", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.pick(["1", 2], 0)`, nil, "got int", "convert the key: string(k)")
-		expectErrorHint(t, `d := dict({"1": 2}); d.pick(0..2)`, nil, "invalid_index_type: (pick) argument keys expects type string | enum | array, got range", "")
+		expectErrorHint(t, `d := dict({"1": 2}); d.pick(0..2)`, nil, "invalid_index_type: (pick) argument keys expects type string | array, got range", "")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(["a", 1], 0)`, nil, "got int", "convert the key: string(k)")
 		expectErrorHint(t, `d := dict({"1": 2}); d.get(d"2026-01-01")`, nil, "got date", "")
 		expectErrorHint(t, `x := [1, 2].get("1")`, nil, "invalid_index_type: (get) argument key expects type int | array | range, got string", "convert the position: x.get(int(s))")
@@ -5622,8 +5626,8 @@ func TestParameterRoles(t *testing.T) {
 		expectErrorHint(t, `x := "ab".pick(1d)`, nil, "got decimal", "convert the position: x.pick(int(n))")
 		expectErrorHint(t, `x := [1, 2].pick(["0", "1"])`, nil, "got string", "convert the position: int(s)")
 		expectErrorHint(t, `x := [1, 2].get("a")`, nil, "got string", "")
-		expectErrorHint(t, `d := dict({"1": 2}); remove(d, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string | enum, got int", "convert the key: string(k)")
-		expectErrorHint(t, `r := {"1": 2}; remove(r, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string | enum, got int", "convert the key: string(k)")
+		expectErrorHint(t, `d := dict({"1": 2}); remove(d, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string, got int", "convert the key: string(k)")
+		expectErrorHint(t, `r := {"1": 2}; remove(r, 1)`, nil, "invalid_argument_type: (remove) argument key expects type string, got int", "convert the key: string(k)")
 		expectRun(t, `d := dict({"1": 2, a: 3}); r := {"1": 2}; out = [remove(d, string(1)), remove(d, 'a'), remove(r, string(1))]`, nil,
 			ARR{MAP{"a": 3}, MAP{"1": 2}, MAP{}})
 	})
@@ -5894,8 +5898,8 @@ func TestFinDayCount(t *testing.T) {
 		run(`out = fin.year_fraction_between_final(d"2026-01-31", d"2026-02-28", fin.day_count.thirty_360_isda).string()`, "28/360")
 		run(`out = fin.days_between(d"2026-02-01", d"2026-03-01", fin.day_count.thirty_360_eurobond)`, 30) // the calendar says 28
 		run(`out = [fin.days_in_year(d"2028-03-01", fin.day_count.act_360), fin.days_in_year(d"2028-03-01", fin.day_count.act_act)]`, ARR{360, 366})
-		run(`out = values(fin.day_count).map(fin.day_count_name)`, ARR{"ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"})
-		fails(`fin.year_fraction_between(d"2026-01-01", d"2026-02-01", fin.parse_day_count("ACT/999"))`, `conversion: cannot convert string to fin.day_count: (fin.parse_day_count) no day-count convention named "ACT/999"`)
+		run(`out = array(fin.day_count).map(fin.day_count_name)`, ARR{"ACT/360", "ACT/365", "ACT/366", "ACT/ACT", "NL/365", "30U/360", "30B/360", "30E/360", "30E3/360", "30E-ISDA/360"})
+		fails(`fin.year_fraction_between(d"2026-01-01", d"2026-02-01", fin.parse_day_count("ACT/999"))`, `conversion: cannot convert string to fin.day_count: (fin.parse_day_count) "ACT/999" reads as no element`)
 		failsHint(`fin.year_fraction_between(t"2026-01-01T00:00:00Z", d"2026-02-01", fin.day_count.act_360)`, "invalid_argument_type: (fin.year_fraction_between) argument start expects type date, got time", "convert a time with t.date() or t.date_in(zone)")
 		// a date parameter reads its argument through the lossless date conversion: date text (string or runes) and
 		// a date parameter takes a date only: text and epoch days are converted explicitly (date(s), date(n)); a time
@@ -8919,10 +8923,10 @@ func TestBuiltinFunctionFormat(t *testing.T) {
 // effect on the caller's own variable, same as every other member/builtin in this language. See
 // TestBuiltinFunctionDeleteInPlace for the mutating twin.
 func TestBuiltinFunctionDelete(t *testing.T) {
-	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got ()")
-	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (int)")
-	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (int, int, int)")
-	expectError(t, `remove({}, "", 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string | enum key), got (record, string, int)")
+	expectError(t, `remove()`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got ()")
+	expectError(t, `remove(1)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (int)")
+	expectError(t, `remove(1, 2, 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (int, int, int)")
+	expectError(t, `remove({}, "", 3)`, nil, "wrong_num_arguments: (remove) expected (dict | record obj, string key), got (record, string, int)")
 	expectError(t, `remove(1, 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got int`)
 	expectError(t, `remove(1.0, 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got float`)
 	expectError(t, `remove("str", 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got string`)
@@ -8934,7 +8938,7 @@ func TestBuiltinFunctionDelete(t *testing.T) {
 	expectError(t, `remove(time(1257894000), 1)`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got time`)
 	expectError(t, `remove(freeze_shallow([]), "")`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got array`)
 	expectError(t, `remove([], "")`, nil, `invalid_argument_type: (remove) argument obj expects type dict | record, got array`)
-	expectError(t, `remove({}, undefined)`, nil, `invalid_argument_type: (remove) argument key expects type string | enum, got undefined`)
+	expectError(t, `remove({}, undefined)`, nil, `invalid_argument_type: (remove) argument key expects type string, got undefined`)
 
 	// pure: works on an immutable record/dict too, since nothing is mutated
 	expectRun(t, `out = remove(freeze_shallow({a: 1}), "a")`, nil, MAP{})
@@ -8955,10 +8959,10 @@ func TestBuiltinFunctionDelete(t *testing.T) {
 // remove(). Same arity/type-error surface as remove(), but mutates the
 // receiver directly and rejects an immutable receiver (unlike the pure form).
 func TestBuiltinFunctionDeleteInPlace(t *testing.T) {
-	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string | enum key), got ()")
+	expectError(t, `remove_in_place()`, nil, "wrong_num_arguments: (remove_in_place) expected (dict | record obj, string key), got ()")
 	expectError(t, `remove_in_place(1, 1)`, nil, `invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got int`)
 	expectError(t, `remove_in_place([], "")`, nil, `invalid_argument_type: (remove_in_place) argument obj expects type dict | record, got array`)
-	expectError(t, `remove_in_place({}, undefined)`, nil, `invalid_argument_type: (remove_in_place) argument key expects type string | enum, got undefined`)
+	expectError(t, `remove_in_place({}, undefined)`, nil, `invalid_argument_type: (remove_in_place) argument key expects type string, got undefined`)
 	expectError(t, `remove_in_place(freeze_shallow({}), "key")`, nil, `not_mutable: (remove_in_place) type immutable-record is immutable`)
 	expectError(t, `remove_in_place(freeze_shallow(dict({})), "key")`, nil, `not_mutable: (remove_in_place) type immutable-dict is immutable`)
 
@@ -13795,9 +13799,10 @@ func TestTypeAliases(t *testing.T) {
 }
 
 // TestEnums pins script enums: `type name = enum { … }` declares a type whose values are its named elements. The
-// name is a namespace, never a value — status.x, status(text), for-in, len / keys / values and `in` are written
-// with it, everything else is a compile error — and each element is a value of the builtin kind enum, its
-// type_name the enum's name, equal only to itself, ordered by declaration within its enum, text only when asked.
+// name is a namespace, never a value — status.x, status(text), for e in status and array(status) are written with
+// it, everything else (`in`, len / keys / values, the two-name for-in, an index) is a compile error whose hint
+// writes the replacement — and each element is a value of the builtin kind enum, its type_name the enum's name,
+// equal only to itself, ordered by declaration within its enum, text only by rendering.
 func TestEnums(t *testing.T) {
 	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
 	const st = "type status = enum { pending, shipped, delivered }\n"
@@ -13811,8 +13816,8 @@ func TestEnums(t *testing.T) {
 		for _, opts := range levels {
 			expectRun(t, st+`out = format([status.shipped])`, opts, "[status.shipped]")
 			// line breaks and a trailing comma
-			expectRun(t, "type status = enum {\n\tpending,\n\tshipped,\n}\nout = keys(status)", opts, ARR{"pending", "shipped"})
-			expectRun(t, "type status = enum {\n\tpending, shipped\n}\nout = len(status)", opts, 2)
+			expectRun(t, "type status = enum {\n\tpending,\n\tshipped,\n}\nout = array(status).map(e => e.string())", opts, ARR{"pending", "shipped"})
+			expectRun(t, "type status = enum {\n\tpending, shipped\n}\nout = array(status).len()", opts, 2)
 			expectRun(t, "type one = enum { only }\nout = string(one.only)", opts, "only")
 			// `enum` is a word only after `type name =`: a name elsewhere, an element name too
 			expectRun(t, `enum := 1; enum += 1; type e = enum { enum }; out = [enum, string(e.enum)]`, opts, ARR{2, "enum"})
@@ -13830,7 +13835,113 @@ func TestEnums(t *testing.T) {
 		s := kavun.NewScript([]byte(b.String()))
 		_, err := s.Compile()
 		require.True(t, err != nil && strings.Contains(err.Error(), "65537 elements"), "%v", err)
-		expectRun(t, strings.Replace(b.String(), "e65536, ", "", 1)+"\nout = len(big)", nil, core.MaxEnumElements)
+		expectRun(t, strings.Replace(b.String(), "e65536, ", "", 1)+"\nout = array(big).len()", nil, core.MaxEnumElements)
+	})
+
+	t.Run("names_and_values", func(t *testing.T) {
+		const decls = `type color = enum { red, green, blue }
+type http = enum int { ok = 200, not_found = 404 }
+type level = enum { low as "Low" = 1, high as "High" = 2 }
+type planet = enum { earth = {mass: 5.97e24, moons: ["moon"]}, mars = {mass: 6.42e23, moons: []} }
+`
+		for _, opts := range levels {
+			expectRun(t, decls+`out = [color.red.value(), http.not_found.value(), level.low.value(), planet.earth.value().moons, planet.mars.value().mass]`, opts,
+				ARR{core.Undefined, 404, 1, ARR{"moon"}, 6.42e23})
+			// the name is the text: string, format, f-string, join, JSON; a container renders the literal
+			expectRun(t, decls+`json := import("json"); e := level.high; out = [string(e), e.string(), format(e), f"{e}", f"{e:>6}", [e, level.low].join("/"),
+				string(json.encode({l: e})), format([e]), e.format("v"), type_name(e)]`, opts,
+				ARR{"High", "High", "High", "High", "  High", "High/Low", `{"l":"High"}`, "[level.high]", "level.high", "level"})
+			// the conversion reads names, the exact inverse of string(e)
+			expectRun(t, decls+`out = [level("Low") == level.low, level(string(level.high)) == level.high, color("red") == color.red]`, opts, ARR{true, true, true})
+			// a typed enum's values are converted as a typed slot converts them
+			expectRun(t, `type money = enum decimal { low = 5, high = -2.5d }; out = [money.low.value(), type_name(money.low.value()), money.high.value()]`, opts,
+				ARR{dec128.FromInt64(5), "decimal", dec128.FromString("-2.5")})
+			expectRun(t, `type t = enum float { a = 3 }; out = type_name(t.a.value())`, opts, "float")
+			expectRun(t, `type t = enum int | string { a = 1, b = "x" }; out = [t.a.value(), t.b.value()]`, opts, ARR{1, "x"})
+			// every constant form; undefined is no value; values need not be unique; name and value take no part in ==
+			expectRun(t, `type e = enum { a = undefined, b = u"x", c = b"y", d = d"2026-01-02", f = 'r', g = f"plain", h = [1, [2, {k: -3}]], i = (7), j = -1.5, k = true }
+out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().year(), e.f.value(), e.g.value(), e.h.value(), e.i.value(), e.j.value(), e.k.value()]`, opts,
+				ARR{core.Undefined, "immutable-runes", "immutable-bytes", 2026, 'r', "plain", ARR{1, ARR{2, MAP{"k": -3}}}, 7, -1.5, true})
+			expectRun(t, `type t = enum { a = 1, b = 1 }; out = [t.a == t.b, t.a.value() == t.b.value(), t.a < t.b]`, opts, ARR{false, true, true})
+			// an `as` name need not be an identifier; `as` is a name outside an enum's braces
+			expectRun(t, `type t = enum { act_360 as "ACT/360", as }; as := 1; out = [string(t.act_360), t("ACT/360") == t.act_360, string(t.as), as]`, opts,
+				ARR{"ACT/360", true, "as", 1})
+			// the value is the one shared, deeply frozen value: no copy; a copy is mutable
+			expectRun(t, decls+`p := planet.earth.value(); out = [is_immutable(p), is_immutable(p.moons), p == planet.earth.value()]`, opts, ARR{true, true, true})
+			expectRun(t, decls+`m := copy(planet.earth.value()); m.moons.push_in_place("x"); out = [m.moons, planet.earth.value().moons]`, opts,
+				ARR{ARR{"moon", "x"}, ARR{"moon"}})
+			expectRun(t, `type t = enum { a = [1] }; xs := t.a.value().copy(); xs.push_in_place(2); out = [xs, t.a.value()]`, opts, ARR{ARR{1, 2}, ARR{1}})
+			// builtin enums: the name is the identifier, no value
+			expectRun(t, `out = [string(rounding.half_up), rounding.half_up.value()]`, opts, ARR{"half_up", core.Undefined})
+		}
+		expectError(t, decls+`planet.earth.value().moons.push_in_place("x")`, nil, "not_mutable")
+		expectError(t, decls+`p := planet.earth.value(); p.mass = 1`, nil, "not_assignable")
+		expectError(t, `type t = enum { a = [1] }; xs := t.a.value(); xs[0] = 2`, nil, "not_assignable")
+		expectErrorHint(t, decls+`level("low")`, nil, `conversion: cannot convert string to level: no element named "low"`, `did you mean "Low"?`)
+		expectRun(t, decls+`out = string(level("Low"))`, nil, "Low") // the hint, followed
+		expectErrorHint(t, decls+`level("high")`, nil, `conversion: cannot convert string to level: no element named "high"`, `did you mean "High"?`)
+		// value() of a typed enum's element has the value type: equality that can never hold is a compile error
+		refused(t, `type http = enum int { ok = 200 }; b := http.ok.value() == "ok"`, "'==' compares int with string: a value of one is never equal to a value of the other", "", "")
+		refused(t, `type http = enum int { ok = 200 }; http h = http.ok; b := h.value() != "ok"`, "'!=' compares int with string: a value of one is never equal to a value of the other", "", "")
+		for _, opts := range levels { // an untyped enum's value() is any: decided at run time
+			expectRun(t, `type t = enum { a = 200 }; out = [t.a.value() == "ok", t.a.value() == 200]`, opts, ARR{false, true})
+		}
+		// a text constant naming an element by its name: the hint writes the element's identifier
+		refused(t, decls+`level s = "Low"`, "(s) expects type level, got string", "write the element level.low", "")
+		expectRun(t, decls+`level s = level.low; out = string(s)`, nil, "Low") // the hint, followed
+	})
+
+	t.Run("declaration_refusals", func(t *testing.T) {
+		const notConst = "the value of element 'a' is no constant: a value is a literal, an array or record of constants, or a negated number literal"
+		refused(t, `type t = enum { a, b as "a" }`, `the name "a" is declared twice in enum 't': elements 'a' and 'b'`, "", "1:25")
+		refused(t, `type t = enum { a as "X", b as "X" }`, `the name "X" is declared twice in enum 't': elements 'a' and 'b'`, "", "1:32")
+		refused(t, `type t = enum { a as "", b }`, "the name of element 'a' is empty: an element's name has at least one character", "", "1:22")
+		for _, opts := range levels { // names swap freely: the identifier is source, the name text
+			expectRun(t, `type t = enum { a as "b", b as "a" }; out = [string(t.a), t("a") == t.b]`, opts, ARR{"b", true})
+		}
+		for _, src := range []string{`x := 1; type t = enum { a = x }`, `f := func(x) { return x }; type t = enum { a = f(1) }`,
+			`type t = enum { a = re"x" }`, `type t = enum { a = 1..3 }`, `type c = enum { r }; type t = enum { a = c.r }`,
+			`type t = enum { a = func() {} }`, `x := 1; type t = enum { a = f"{x}" }`, `type t = enum { a = -"x" }`,
+			`x := 1; type t = enum { a = [1, x] }`, `x := 1; type t = enum { a = {k: x} }`,
+			`type t = enum { a = int("1") }`} {
+			refused(t, src, notConst, "", "")
+		}
+		// an expression the compiler folds: the hint writes the constant, and following it compiles
+		refused(t, `type t = enum { a = 1 + 2 }`, notConst, "write the constant: 3", "1:21")
+		refused(t, `type t = enum { a = 1.5 * 2 }`, notConst, "write the constant: 3.0", "")
+		refused(t, `type t = enum { a = "a" + "b" }`, notConst, `write the constant: "ab"`, "")
+		refused(t, `type t = enum { a = -(2 - 5) }`, notConst, "write the constant: 3", "")
+		refused(t, `type t = enum { a = !true }`, notConst, "write the constant: false", "")
+		refused(t, `type t = enum { a = [1, 1 + 2] }`, notConst, "write the constant: 3", "1:25") // a part, in an untyped enum
+		// no hint where following it would not compile: the literal does not parse, the value type refuses it
+		refused(t, `type t = enum { a = -9223372036854775807 - 1 }`, notConst, "", "")
+		refused(t, `type t = enum string { a = 1 + 2 }`, notConst, "", "")
+		refused(t, `type t = enum byte { a = 200 + 100 }`, notConst, "", "")
+		refused(t, `type t = enum int { a = [1 + 2] }`, notConst, "", "") // a part: the value type holds the whole value
+		refused(t, `type t = enum float { a = 1 + 2 }`, notConst, "write the constant: 3", "")
+		expectRun(t, `type t = enum float { a = 3 }; out = t.a.value()`, nil, 3.0) // the hint, followed
+		for _, opts := range levels {
+			expectRun(t, `type t = enum { a = 3, b = 3.0, c = "ab", d = false }; out = [t.a.value(), type_name(t.b.value()), t.c.value(), t.d.value()]`, opts, ARR{3, "float", "ab", false})
+		}
+		// a typed enum: a value per element, each held to the value type
+		refused(t, `type t = enum int { a = 1, b }`, "enum 't' declares the value type int: element 'b' needs a value", "", "1:28")
+		refused(t, `type t = enum int { a = "x" }`, "(t.a) expects type int, got string", "", "1:25")
+		refused(t, `type t = enum byte { a = 300 }`, "(t.a) byte value out of range [0, 255]: 300", "", "")
+		refused(t, `type t = enum int { a = undefined }`, "enum 't' declares the value type int: element 'a' takes a value of it, not undefined", "", "1:25")
+		refused(t, `type t = enum any { a = 1, b = (undefined) }`, "enum 't' declares the value type any: element 'b' takes a value of it, not undefined", "", "")
+		for _, opts := range levels { // untyped: undefined is the value an element without one has
+			expectRun(t, `type t = enum { a = undefined, b }; out = [t.a.value(), t.b.value()]`, opts, ARR{core.Undefined, core.Undefined})
+		}
+		refused(t, `type t = enum int | undefined { a = 1 }`, "'undefined' is no value type of an enum: an element of an untyped enum declared without a value has the value undefined", "", "")
+		refused(t, `type t = enum any | int { a = 1 }`, "'any' takes no other type: it accepts every value", "", "")
+		refused(t, `type t = enum t { a = 1 }`, "unknown type 't'", "", "")
+		refused(t, `type t = enum intt { a = 1 }`, "unknown type 'intt'", "did you mean int?", "")
+		expectRun(t, `type t = enum int { a = 1 }; out = t.a.value()`, nil, 1) // the hint, followed
+		refused(t, `type t = enum ?int { a = 1 }`, "an enum's value type takes no '?': every element of a typed enum has a value", "", "")
+		refused(t, `type t = enum { a as b }`, `an element's name is a string literal: a as "name"`, "", "")
+		for _, opts := range levels { // a value type through an alias
+			expectRun(t, `type n = int | float; type t = enum n { a = 1, b = 2.5 }; out = [t.a.value(), t.b.value()]`, opts, ARR{1, 2.5})
+		}
 	})
 
 	t.Run("only_in_a_type_statement", func(t *testing.T) {
@@ -13866,7 +13977,7 @@ func TestEnums(t *testing.T) {
 		// an inner enum shadows an outer variable of its name: the optimizer propagates neither into the other's scope
 		for _, opts := range []*testOpts{nil, Opts().Optimize(compiler.O1()), Opts().Optimize(compiler.O2()), Opts().Optimize(compiler.O3())} {
 			expectRun(t, `a := 1; if true { type a = enum { x }; out = string(a.x) }`, opts, "x")
-			expectRun(t, `a := "x"; if true { type a = enum { x }; out = [string(a("x")), len(a)] }; out.push_in_place(a)`, opts, ARR{"x", 1, "x"})
+			expectRun(t, `a := "x"; if true { type a = enum { x }; out = [string(a("x")), array(a).len()] }; out.push_in_place(a)`, opts, ARR{"x", 1, "x"})
 			expectRun(t, `a := 2; if true { type a = int; a v = 3; out = v }; out += a`, opts, 5)
 		}
 		refused(t, `x := status.pending; type status = enum { pending }`, "unresolved reference 'status'", "", "")
@@ -13876,10 +13987,29 @@ func TestEnums(t *testing.T) {
 	})
 
 	t.Run("namespace_is_no_value", func(t *testing.T) {
-		for _, src := range []string{`x := status`, `f := func(a) {}; f(status)`, `f := func() { return status }`,
-			`r := {k: status}`, `status = 1`, `a := status[0]`, `b := status.format()`, `xs := [status]`} {
+		// a value stored, returned, passed or listed: the hint writes the elements, and following it does what was meant
+		const elems = "for its elements, write array(status)"
+		for _, src := range []string{`x := status`, `x := 0; x = status`, `f := func(a) {}; f(status)`, `f := func() { return status }`,
+			`r := {k: status}`, `b := status.format()`, `b := status.len()`, `xs := [status]`, `b := (status)`,
+			`b := if true then status else 1`} {
+			refused(t, st+src, noValue, elems, "")
+			expectRun(t, st+strings.Replace(src, "status", "array(status)", 1)+"\nout = 1", nil, 1) // the hint, followed
+		}
+		expectRun(t, st+`out = [array(status).len(), array(status).format()]`, nil, ARR{3, "[status.pending, status.shipped, status.delivered]"})
+		expectRun(t, `cal := import("calendar"); out = array(cal.month).len()`, nil, 12) // a module's enum, hinted alike
+		refused(t, `cal := import("calendar"); b := cal.month.len()`, "'calendar.month' is an enum type: it names a type and its elements (cal.month.january) and is no value", "for its elements, write array(cal.month)", "")
+		refused(t, `b := rounding`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "for its elements, write array(rounding)", "")
+		// where array(status) would not do what was meant — an operand, a selector or subset read, `is`, a builtin's
+		// argument (a conversion, type_name), a spread, any other member — there is no hint
+		for _, src := range []string{`b := status is status`, `b := status == status`, `b := status + 1`, `b := string(status)`,
+			`b := type_name(status)`, `b := array(status, 2)`, `b := array(status...)`, `f := func(...a) {}; f(status...)`,
+			`b := status.string()`, `b := status.value()`, `b := status.copy()`, `b := status@("pending")`,
+			`b := status.(pending, shipped)`} {
 			refused(t, st+src, noValue, "", "")
 		}
+		// no value to assign to, no deferred conversion: no hint
+		refused(t, st+`status = 1`, noValue, "", "2:1")
+		refused(t, st+`defer status("pending")`, noValue, "", "")
 		refused(t, st+`b := status.pendng`, "enum 'status' has no element 'pendng'", "did you mean pending?", "2:13")
 		refused(t, st+`b := status.Pending`, "enum 'status' has no element 'Pending'", "did you mean pending?", "")
 		expectRun(t, st+`out = string(status.pending)`, nil, "pending") // the hint, followed
@@ -13899,19 +14029,49 @@ func TestEnums(t *testing.T) {
 
 	t.Run("namespace_forms", func(t *testing.T) {
 		for _, opts := range levels {
-			expectRun(t, st+`out = []; for name, e in status { out.push_in_place([name, string(e), type_name(e)]) }`, opts,
-				ARR{ARR{"pending", "pending", "status"}, ARR{"shipped", "shipped", "status"}, ARR{"delivered", "delivered", "status"}})
-			expectRun(t, st+`out = []; for name in status { out.push_in_place(name) }`, opts, ARR{"pending", "shipped", "delivered"})
-			expectRun(t, st+`out = [len(status), keys(status), format(values(status))]`, opts,
-				ARR{3, ARR{"pending", "shipped", "delivered"}, "[status.pending, status.shipped, status.delivered]"})
-			expectRun(t, st+`out = ["pending" in status, "Pending" in status, u"shipped" in status, b"delivered" in status]`, opts, ARR{true, false, true, true})
-			expectRun(t, st+`out = values(status)[1] == status.shipped`, opts, true)
+			// for e in status: one name, the elements in declaration order
+			expectRun(t, st+`out = []; for e in status { out.push_in_place([string(e), type_name(e), e is status]) }`, opts,
+				ARR{ARR{"pending", "status", true}, ARR{"shipped", "status", true}, ARR{"delivered", "status", true}})
+			expectRun(t, st+`out = []; for status e in status { out.push_in_place(e) }; out = format(out)`, opts, "[status.pending, status.shipped, status.delivered]")
+			// array(status): the elements in declaration order, a new mutable array per evaluation
+			expectRun(t, st+`out = format(array(status))`, opts, "[status.pending, status.shipped, status.delivered]")
+			expectRun(t, st+`a := array(status); a.push_in_place(1); a[0] = 2; out = [a.len(), array(status).len(), is_immutable(array(status)), array(status)[1] == status.shipped]`, opts,
+				ARR{4, 3, false, true})
+			expectRun(t, st+`f := func() { return array(status) }; a := f(); a.remove_in_place(status.pending); out = [a.len(), f().len()]`, opts, ARR{2, 3})
+			expectRun(t, `type level = enum { low as "Low", high as "High" }; out = [array(level).map(e => e.string()), array(level).map(e => e.value())]`, opts,
+				ARR{ARR{"Low", "High"}, ARR{core.Undefined, core.Undefined}})
 		}
-		expectErrorHint(t, st+`x := 1; out = x in status`, nil, "invalid_argument_type: (in) argument operand expects type text (an element name), got int", "")
-		refused(t, st+`b := status.pending in status`, "'in' tests a name against enum 'status': an element is no name", "test its name: string(status.pending) in status", "")
-		refused(t, st+`status s = status.pending; b := s in status`, "'in' tests a name against enum 'status': an element is no name", "test its name: string(s) in status", "")
-		expectErrorHint(t, st+`xs := [status.pending]; out = xs[0] in status`, nil, "invalid_argument_type", "test its name: string(e) in status")
-		expectRun(t, st+`status s = status.pending; out = string(s) in status`, nil, true) // the hint, followed
+		// an alias of an enum stays a type: array(st) is no form of it
+		refused(t, st+`type st = status; a := array(st)`, "'st' is a type alias: it names a type where a declaration writes one (st x = …) and is no value", "", "")
+		// the forms of a dictionary are compile errors; each hint writes the replacement and is followed
+		const inMsg = "enum 'status' is a type, not a container: 'in' takes a value on its right"
+		refused(t, st+`b := "pending" in status`, inMsg, `write array(status).map(e => e.string()).contains("pending")`, "2:19")
+		refused(t, st+`x := "lost"; b := x in status`, inMsg, `write array(status).map(e => e.string()).contains(x)`, "")
+		refused(t, st+`b := status.pending in status`, inMsg, "write array(status).contains(status.pending)", "")
+		refused(t, st+`status s = status.pending; b := s in status`, inMsg, "write array(status).contains(s)", "")
+		for _, opts := range levels {
+			expectRun(t, st+`x := "lost"; out = [array(status).map(e => e.string()).contains("pending"), array(status).map(e => e.string()).contains(x),
+				array(status).contains(status.pending)]`, opts, ARR{true, false, true})
+			expectRun(t, st+`status s = status.pending; out = array(status).contains(s)`, opts, true)
+		}
+		refused(t, st+`n := len(status)`, "enum 'status' is a type, not a value: len(…) takes a value", "write array(status).len()", "2:10")
+		refused(t, st+`n := keys(status)`, "enum 'status' is a type, not a value: keys(…) takes a value", "write array(status).map(e => e.string())", "")
+		refused(t, st+`n := values(status)`, "enum 'status' is a type, not a value: values(…) takes a value", "write array(status)", "")
+		const forMsg = "a for-in over enum 'status' binds one name, the element"
+		refused(t, st+`for name, e in status {}`, forMsg, "write for e in status; its name is e.string()", "2:5")
+		refused(t, st+`for name, _ in status {}`, forMsg, "write for e in status; its name is e.string()", "")
+		refused(t, st+`for i, s in status {}`, forMsg, "write for s in status; its name is s.string()", "")
+		const indexMsg = "enum 'status' is a type, not a container: it has no index"
+		refused(t, st+`a := status["shipped"]`, indexMsg, `write status("shipped")`, "2:6")
+		refused(t, st+`a := status[1]`, indexMsg, "write array(status)[1]", "")
+		refused(t, st+`k := 1; a := status[k]`, indexMsg, "", "")
+		refused(t, st+`a := status[?"x"]`, indexMsg, "", "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, st+`out = [array(status).len(), array(status).map(e => e.string()), format(array(status))]`, opts,
+				ARR{3, ARR{"pending", "shipped", "delivered"}, "[status.pending, status.shipped, status.delivered]"})
+			expectRun(t, st+`out = []; for e in status { out.push_in_place(e.string()) }`, opts, ARR{"pending", "shipped", "delivered"})
+			expectRun(t, st+`out = [string(status("shipped")), string(array(status)[1])]`, opts, ARR{"shipped", "shipped"})
+		}
 	})
 
 	t.Run("conversion", func(t *testing.T) {
@@ -13921,7 +14081,7 @@ func TestEnums(t *testing.T) {
 			expectRun(t, `type letter = enum { a, b }; out = [letter('a'), letter(b'b')].map(string)`, opts, ARR{"a", "b"})
 			expectRun(t, st+`out = status("shipped") == status.shipped`, opts, true)
 		}
-		expectErrorHint(t, st+`status("Shipped")`, nil, `conversion: cannot convert string to status: no element named "Shipped"`, "did you mean shipped?")
+		expectErrorHint(t, st+`status("Shipped")`, nil, `conversion: cannot convert string to status: no element named "Shipped"`, `did you mean "shipped"?`)
 		expectError(t, st+`status("canceled")`, nil, `conversion: cannot convert string to status: no element named "canceled"`)
 		expectError(t, two+`status(color.red)`, nil, "conversion: cannot convert color to status")
 		expectError(t, st+`status(1)`, nil, "conversion: cannot convert int to status")
@@ -13962,18 +14122,39 @@ func TestEnums(t *testing.T) {
 		expectErrorHint(t, st+`out = status.pending.is_true()`, nil, truth, truthHint)
 		expectErrorHint(t, st+`out = if status.pending then 1 else 2`, nil, truth, truthHint)
 		expectRun(t, st+`e := status.pending; out = [e == status.pending, e != undefined]`, nil, ARR{true, true}) // the hint, followed
-		// no implicit text: the explicit conversion is the hint, and following it joins
-		const conv = "convert explicitly: string(…)"
+		// no implicit text: the element's name is the hint, and following it (.string() on the element) joins
+		const conv = "use the element's name: add .string() to the element"
 		expectErrorHint(t, st+`string s = [status.pending][0]`, nil, "invalid_type: (s) expects type string, got status", conv)
 		expectErrorHint(t, st+`f := func(string s) { return s }; f(status.pending)`, nil, "invalid_argument_type: (f) argument s expects type string, got status", conv)
 		expectErrorHint(t, st+`out = "a" + status.pending`, nil, "invalid_binary_operator: string + status", conv)
 		expectErrorHint(t, st+`out = status.pending + "a"`, nil, "invalid_binary_operator: status + string", conv)
 		expectErrorHint(t, st+`out = bytes("a") + status.pending`, nil, "invalid_binary_operator: bytes + status", conv)
 		expectErrorHint(t, st+`out = status.pending + 1`, nil, "invalid_binary_operator: status + int", "")
+		expectErrorHint(t, st+`out = "abc".contains(status.pending)`, nil, "invalid_argument_type: (contains) argument x expects type string, got status", conv)
+		expectErrorHint(t, st+`out = "a".concat(status.pending)`, nil, "invalid_argument_type: (concat) argument xs expects type string, got status", conv)
+		expectErrorHint(t, st+`out = bytes("a").concat(status.pending)`, nil, "invalid_argument_type: (concat) argument xs expects type bytes, got status", conv)
+		expectErrorHint(t, st+`out = status.pending in "pending"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got status", conv)
+		expectErrorHint(t, st+`out = status.pending in bytes("pending")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got status", conv)
 		for _, opts := range levels { // the hints, followed
-			expectRun(t, st+`string s = string([status.pending][0]); f := func(string s) { return s }; out = [s, f(string(status.pending))]`, opts, ARR{"pending", "pending"})
-			expectRun(t, st+`out = ["a" + string(status.pending), string(status.pending) + "a", string(bytes("a") + string(status.pending))]`, opts,
+			expectRun(t, st+`string s = [status.pending][0].string(); f := func(string s) { return s }; out = [s, f(status.pending.string())]`, opts, ARR{"pending", "pending"})
+			expectRun(t, st+`out = ["a" + status.pending.string(), status.pending.string() + "a", string(bytes("a") + status.pending.string())]`, opts,
 				ARR{"apending", "pendinga", "apending"})
+			expectRun(t, st+`out = ["abc".contains(status.pending.string()), "a".concat(status.pending.string()), string(bytes("a").concat(status.pending.string())),
+				status.pending.string() in "pending", status.pending.string() in bytes("pending")]`, opts, ARR{false, "apending", "apending", true, true})
+		}
+		// a text separator, a bytes parameter of data to encode: the element's name, and following it works; a JSON text
+		// parameter has no hint — an element's name is rarely JSON text, so following it would not decode
+		expectErrorHint(t, st+`out = ["a", "b"].join(status.pending)`, nil, "invalid_argument_type: (join) argument sep expects type string | runes | bytes, got status", conv)
+		expectErrorHint(t, st+`out = (1..3).join(status.pending)`, nil, "invalid_argument_type: (join) argument sep expects type string | runes | bytes, got status", conv)
+		expectErrorHint(t, st+`b64 := import("base64"); out = b64.encode(status.pending)`, nil, "invalid_argument_type: (base64.encode) argument data expects type bytes, got status", conv)
+		expectErrorHint(t, st+`hex := import("hex"); out = hex.encode(status.pending)`, nil, "invalid_argument_type: (hex.encode) argument data expects type bytes, got status", conv)
+		expectErrorHint(t, `type lit = enum { null }; json := import("json"); out = json.decode(lit.null)`, nil, "invalid_argument_type: (json.decode) argument data expects type bytes, got lit", "")
+		expectErrorHint(t, st+`json := import("json"); out = json.indent(status.pending, "", " ")`, nil, "invalid_argument_type: (json.indent) argument data expects type bytes, got status", "")
+		expectErrorHint(t, st+`json := import("json"); out = json.html_escape(status.pending)`, nil, "invalid_argument_type: (json.html_escape) argument data expects type bytes, got status", "")
+		expectErrorHint(t, `json := import("json"); out = json.decode([1, 2])`, nil, "invalid_argument_type: (json.decode) argument data expects type bytes, got array", "convert explicitly: bytes(xs)")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, st+`b64 := import("base64"); hex := import("hex"); out = [["a", "b"].join(status.pending.string()), (1..3).join(status.shipped.string()),
+				b64.encode(status.pending.string()), hex.encode(status.pending.string())]`, opts, ARR{"apendingb", "1shipped2", "cGVuZGluZw==", "70656e64696e67"})
 		}
 		// join renders an element as its name, as f-strings, format and io.print do
 		for _, opts := range levels {
@@ -14000,7 +14181,7 @@ func TestEnums(t *testing.T) {
 			expectRun(t, st+`status s = status.pending; s = status.delivered; out = string(s)`, opts, "delivered")
 			expectRun(t, st+`f := func(status s) status { return s }; out = string(f(status.shipped))`, opts, "shipped")
 			expectRun(t, st+`status | string v = "x"; v = status.pending; out = string(v)`, opts, "pending")
-			expectRun(t, st+`out = []; for status e in values(status) { out.push_in_place(string(e)) }`, opts, ARR{"pending", "shipped", "delivered"})
+			expectRun(t, st+`out = []; for status e in array(status) { out.push_in_place(string(e)) }`, opts, ARR{"pending", "shipped", "delivered"})
 			expectRun(t, st+`f := func(status ...xs) { return len(xs) }; out = f(status.pending, status.shipped)`, opts, 2)
 		}
 		expectError(t, two+`f := func(status s) { return s }; f(color.pending)`, nil, "invalid_argument_type: (f) argument s expects type status, got color")
@@ -14028,6 +14209,30 @@ func TestEnums(t *testing.T) {
 		expectStoreRefused(t, st+`string s = status.pending`, "(s) expects type string, got status", "")
 		expectStoreRefused(t, st+`status s = status.pending; string t = s`, "(t) expects type string, got status", "")
 		expectStoreRefused(t, two+`f := func() status { return color.red }`, "(f) result expects type status, got color", "")
+		// a slot that takes text: the hint writes the element's name, as the run-time store's does, and following it
+		// compiles and stores; a slot of no text, or a source that may have no value, has none
+		for _, c := range []struct{ src, hint string }{
+			{`string s = status.pending`, "use the element's name: status.pending.string()"},
+			{`string ?s = status.pending`, "use the element's name: status.pending.string()"},
+			{`string | int s = status.pending`, "use the element's name: status.pending.string()"},
+			{`bytes s = status.pending`, "use the element's name: status.pending.string()"},
+			{`runes s = status.pending`, "use the element's name: status.pending.string()"},
+			{`f := func() string { return status.pending }`, "use the element's name: status.pending.string()"},
+			{`status e = status.pending; string s = e`, "use the element's name: e.string()"}, // the source as written
+			{`c := true; string s = if c then status.pending else status.shipped`, "use the element's name: (if c then status.pending else status.shipped).string()"},
+			{`int s = status.pending`, ""},
+			{`status ?e = status.pending; string s = e`, ""},
+		} {
+			_, err := kavun.NewScript([]byte(st + c.src)).Compile()
+			require.Equal(t, c.hint, testErrorHint(err), c.src)
+		}
+		for _, opts := range levels {
+			expectRun(t, st+`string s = status.pending.string(); string ?q = status.pending.string(); string | int u = status.pending.string()
+bytes b = status.pending.string(); runes r = status.pending.string(); f := func() string { return status.pending.string() }
+out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pending", "pending", "pending", "pending"})
+			expectRun(t, st+`status e = status.pending; string s = e.string(); c := true; string t = (if c then status.pending else status.shipped).string(); out = [s, t]`, opts,
+				ARR{"pending", "pending"})
+		}
 		expectStoreRefused(t, st+"status x = status.pending\nf := func() { type status = enum { pending }; status y = x }",
 			"(y) expects type status (declared at (main):3:20), got status (declared at (main):1:6)", "")
 		// what the slot can hold stays a run-time question: a union with it, two soft sides, an untyped source
@@ -14039,31 +14244,73 @@ func TestEnums(t *testing.T) {
 	})
 
 	t.Run("dict_keys", func(t *testing.T) {
-		for _, opts := range levels {
-			expectRun(t, st+`d := dict(); d[status.pending] = 1; out = [d, d[status.pending], d["pending"], d[?status.shipped], string(status.pending) in d]`, opts,
-				ARR{MAP{"pending": 1}, 1, 1, core.Undefined, true})
-			expectRun(t, st+`d := dict({pending: 1}); out = [d.get(status.pending), d.get(status.shipped, 0)]`, opts, ARR{1, 0})
-			expectRun(t, st+`r := {pending: 2}; out = r[status.pending]`, opts, 2)
-			expectRun(t, st+`xs := [status.pending, status.shipped, status.pending]; out = [xs.count_by(e => e), dict([[status.shipped, 1]])]`, opts,
-				ARR{MAP{"pending": 2, "shipped": 1}, MAP{"shipped": 1}})
-			expectRun(t, st+`out = format([status.pending].group_by(e => e))`, opts, `dict({"pending": [status.pending]})`)
+		// an element is no key: every key reader and producer refuses it, as it refuses a number, and the one hint
+		// asks for its name, .string() added to the element (neither the receiver nor the element is written: the
+		// raise site cannot see their spelling); a group_by / count_by key is the callback's answer, so the callback
+		// is written
+		const pre = st + `d := dict({pending: 1, shipped: 2}); r := {pending: 1}; xs := [status.pending, status.shipped, status.pending]` + "\n"
+		const name = "key by the element's name: "
+		const key = name + "add .string() to the element"
+		const idx = "invalid_index_type: (key access) expected string, got status"
+		const asg = "invalid_index_type: (key assign) expected string, got status"
+		for _, c := range []struct{ src, want, hint, followed string }{
+			{`out = d[status.pending]`, idx, key, `out = d[status.pending.string()]`},
+			{`out = d[?status.pending]`, idx, key, `out = d[?status.pending.string()]`},
+			{`d[status.pending] = 1`, asg, key, `d[status.pending.string()] = 1`},
+			{`out = d[status.pending, status.shipped]`, idx, key, `out = d[status.pending.string(), status.shipped.string()]`},
+			{`d[status.pending, status.shipped] = [1, 2]`, asg, key, `d[status.pending.string(), status.shipped.string()] = [1, 2]`},
+			{`out = d@(status.pending)`, idx, key, `out = d@(status.pending.string())`},
+			{`out = d@("shipped", [status.pending])`, idx, key, `out = d@("shipped", [status.pending.string()])`},
+			{`out = r@(status.pending)`, idx, key, `out = r@(status.pending.string())`},
+			{`out = r[status.pending]`, idx, key, `out = r[status.pending.string()]`},
+			{`r[status.pending] = 2`, asg, key, `r[status.pending.string()] = 2`},
+			{`out = status.pending in d`, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got status", key, `out = status.pending.string() in d`},
+			{`out = status.pending in r`, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got status", key, `out = status.pending.string() in r`},
+			{`out = d.contains(status.pending)`, "invalid_argument_type: (contains) argument x expects type string, got status", key, `out = d.contains(status.pending.string())`},
+			{`out = d.contains("pending", status.shipped)`, "invalid_argument_type: (contains) argument more expects type string, got status", key, `out = d.contains("pending", status.shipped.string())`},
+			{`out = d.contains_only(status.pending)`, "invalid_argument_type: (contains_only) argument x expects type string, got status", key, `out = d.contains_only(status.pending.string())`},
+			{`out = d.count(status.pending)`, "invalid_argument_type: (count) argument x expects type string, got status", key, `out = d.count(status.pending.string())`},
+			{`out = d.keep(status.pending)`, "invalid_argument_type: (keep) argument x expects type string, got status", key, `out = d.keep(status.pending.string())`},
+			{`d.keep_in_place(status.pending)`, "invalid_argument_type: (keep_in_place) argument x expects type string, got status", key, `d.keep_in_place(status.pending.string())`},
+			{`out = d.remove(status.pending)`, "invalid_argument_type: (remove) argument x expects type string, got status", key, `out = d.remove(status.pending.string())`},
+			{`d.remove_in_place(status.pending)`, "invalid_argument_type: (remove_in_place) argument x expects type string, got status", key, `d.remove_in_place(status.pending.string())`},
+			{`out = d.get(status.pending)`, "invalid_index_type: (get) argument key expects type string | array, got status", key, `out = d.get(status.pending.string())`},
+			{`out = d.get(status.delivered, 0)`, "invalid_index_type: (get) argument key expects type string | array, got status", key, `out = d.get(status.delivered.string(), 0)`},
+			{`out = d.pick(status.pending)`, "invalid_index_type: (pick) argument keys expects type string | array, got status", key, `out = d.pick(status.pending.string())`},
+			{`out = d.pick([status.pending])`, idx, key, `out = d.pick([status.pending.string()])`},
+			{`out = remove(d, status.pending)`, "invalid_argument_type: (remove) argument key expects type string, got status", key, `out = remove(d, status.pending.string())`},
+			{`remove_in_place(r, status.pending)`, "invalid_argument_type: (remove_in_place) argument key expects type string, got status", key, `remove_in_place(r, status.pending.string())`},
+			{`out = xs.count_by(e => e)`, "conversion: cannot convert array to dict: (count_by) the function answered status, which is no key (keys are text)",
+				name + "count_by(x => fn(x).string())", `out = xs.count_by(x => (e => e)(x).string())`},
+			{`out = xs.group_by((i, e) => e)`, "conversion: cannot convert array to dict: (group_by) the function answered status, which is no key (keys are text)",
+				name + "group_by((i, x) => fn(i, x).string())", `out = xs.group_by((i, x) => ((i, e) => e)(i, x).string())`},
+			{`out = dict([[status.shipped, 1]])`, "conversion: cannot convert array to dict: the key of entry 0 is status, not text", key, `out = dict([[status.shipped.string(), 1]])`},
+			{`out = record([[status.shipped, 1]])`, "conversion: cannot convert array to record: the key of entry 0 is status, not text", key, `out = record([[status.shipped.string(), 1]])`},
+		} {
+			expectErrorHint(t, pre+c.src, nil, c.want, c.hint)
+			for _, opts := range levels {
+				expectRun(t, pre+c.followed+"\nout = 1", opts, 1) // the hint, followed
+			}
 		}
-		// one rule: an element is a key wherever a key is read — its name — in syntax and in every key parameter
-		// (declared `string | enum`)
-		for _, opts := range levels {
-			expectRun(t, st+`d := dict({pending: 1}); r := {pending: 1}; out = [status.pending in d, status.shipped in d, status.pending in r,
-				d.contains(status.pending), d.contains(status.shipped, "pending"), d.contains_only(status.pending), d.count(status.pending, status.shipped)]`, opts,
-				ARR{true, false, true, true, true, true, 1})
-			expectRun(t, st+`d := dict({pending: 1, shipped: 2}); out = [d.keep(status.pending), d.remove(status.pending), remove(d, status.shipped), remove({pending: 1}, status.pending)]`, opts,
-				ARR{MAP{"pending": 1}, MAP{"shipped": 2}, MAP{"pending": 1}, MAP{}})
-			expectRun(t, st+`d := dict({pending: 1, shipped: 2}); d.remove_in_place(status.pending); e := dict({pending: 1, shipped: 2}); e.keep_in_place(status.pending); out = [d, e]`, opts,
-				ARR{MAP{"shipped": 2}, MAP{"pending": 1}})
-			expectRun(t, st+`d := dict({pending: 1, shipped: 2}); out = [d.pick([status.pending]), d.pick([status.delivered], 0), d[status.pending, status.shipped], d@(status.shipped)]`, opts,
-				ARR{MAP{"pending": 1}, MAP{"delivered": 0}, ARR{1, 2}, MAP{"shipped": 2}})
-			expectRun(t, st+`r := {pending: 1}; remove_in_place(r, status.pending); d := dict(); d[status.pending, status.shipped] = [1, 2]; out = [r, d]`, opts,
-				ARR{MAP{}, MAP{"pending": 1, "shipped": 2}})
+		for _, opts := range levels { // what the followed forms answer: the map holds the name
+			expectRun(t, pre+`d[status.delivered.string()] = 3; out = [d[status.pending.string()], status.shipped.string() in d, d.get(status.delivered.string()), keys(d)]`, opts,
+				ARR{1, true, 3, ARR{"delivered", "pending", "shipped"}})
+			expectRun(t, pre+`out = [xs.count_by(e => e.string()), format(xs.group_by(e => e.string())), dict([[status.shipped.string(), 1]])]`, opts,
+				ARR{MAP{"pending": 2, "shipped": 1}, `dict({"pending": [status.pending, status.pending], "shipped": [status.shipped]})`, MAP{"shipped": 1}})
 		}
-		expectError(t, st+`d := dict({pending: 1}); out = d.contains(1)`, nil, "invalid_argument_type: (contains) argument x expects type string | enum, got int")
+		// a module's element and a global registered enum's get the same advice: the element is never written, so the
+		// hint is right however the source spells it — a variable, a loop's element
+		expectErrorHint(t, `cal := import("calendar"); d := dict(); d[cal.month.may] = 1`, nil, "invalid_index_type: (key assign) expected string, got calendar.month", key)
+		expectErrorHint(t, `x := "up" + rounding.up`, nil, "invalid_binary_operator: string + rounding", "use the element's name: add .string() to the element")
+		expectErrorHint(t, st+`d := dict(); for e in status { d[e] = 1 }`, nil, "invalid_index_type: (key assign) expected string, got status", key)
+		expectErrorHint(t, st+`d := dict({pending: 1}); x := status.pending; out = d[x]`, nil, idx, key)
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, `cal := import("calendar"); d := dict(); d[cal.month.may.string()] = 1; out = ["up" + rounding.up.string(), d["may"]]`, opts,
+				ARR{"upup", 1})
+			expectRun(t, st+`d := dict(); for e in status { d[e.string()] = 1 }; x := status.pending; out = [d[x.string()], keys(d)]`, opts,
+				ARR{1, ARR{"delivered", "pending", "shipped"}})
+		}
+		expectError(t, st+`d := dict({pending: 1}); out = d.contains(1)`, nil, "invalid_argument_type: (contains) argument x expects type string, got int")
 	})
 
 	t.Run("keys_and_values", func(t *testing.T) {
@@ -14124,6 +14371,40 @@ func TestEnums(t *testing.T) {
 	})
 }
 
+// TestEnumNameRoundTrip pins R-01: an element's name converts back to the element, T(string(e)) == e, for every
+// element of every registered enum (Kavun's own, the builtin modules', an embedder's) and of a script enum whose
+// elements have `as` names — the conversion reads the name the element renders as, never its identifier.
+func TestEnumNameRoundTrip(t *testing.T) {
+	levels := []*testOpts{Opts(), Opts().Optimize(compiler.O3())}
+	enums := core.RegisteredEnums()
+	require.True(t, len(enums) > 0)
+	for _, e := range enums {
+		name := e.Name()
+		// a module's enum is reached through its module; a global one by its name
+		src, typ := "", name
+		if module, own, ok := strings.Cut(name, "."); ok {
+			src, typ = `m := import("`+module+`")`+"\n", "m."+own
+		}
+		// every element, by script: the names and the failures, so a failure names the element
+		src += `out = array(` + typ + `).keep_if(e => ` + typ + `(string(e)) != e).map(e => e.string())`
+		for _, opts := range levels {
+			expectRun(t, src, opts, ARR{})
+		}
+		// and by Go, against core: the element answers its own name
+		for i := range e.Len() {
+			got, err := e.Convert(core.NewStringValue(e.ElementName(i)))
+			require.NoError(t, err, name+"."+e.Identifier(i))
+			require.True(t, got.Equal(e.Element(i)), name+"."+e.Identifier(i))
+		}
+	}
+	const level = `type level = enum { low as "Low" = 1, mid, high as "High level" = 3 }` + "\n"
+	for _, opts := range levels {
+		expectRun(t, level+`out = [array(level).all(e => level(string(e)) == e), array(level).map(e => string(e))]`, opts,
+			ARR{true, ARR{"Low", "mid", "High level"}})
+	}
+	expectError(t, level+`x := level("low")`, nil, "conversion") // the identifier is no name
+}
+
 // TestRegisteredEnums pins the enums declared in Go — Kavun's own `rounding`, an embedder's host_level
 // (core.RegisterEnum, kavun_custom_types_test.go) — as a script sees them: a name global like a builtin type's, in
 // every type position and every namespace form; a variable hides the namespace, never the type position; the
@@ -14137,28 +14418,44 @@ func TestRegisteredEnums(t *testing.T) {
 		for _, opts := range levels {
 			expectRun(t, `out = format([rounding.half_even, rounding("half_up"), rounding(u"down"), type_name(rounding.up)])`, opts,
 				`[rounding.half_even, rounding.half_up, rounding.down, "rounding"]`)
-			expectRun(t, `out = [len(rounding), "up" in rounding, "bank" in rounding, keys(rounding)]`, opts,
+			expectRun(t, `n := array(rounding).map(e => e.string()); out = [array(rounding).len(), n.contains("up"), n.contains("bank"), n]`, opts,
 				ARR{7, true, false, ARR{"ceiling", "floor", "down", "up", "half_down", "half_up", "half_even"}})
-			expectRun(t, `out = format(values(rounding))`, opts,
+			expectRun(t, `out = format(array(rounding))`, opts,
 				"[rounding.ceiling, rounding.floor, rounding.down, rounding.up, rounding.half_down, rounding.half_up, rounding.half_even]")
-			expectRun(t, `out = []; for name, e in rounding { out.push_in_place(name + "=" + string(e)) }; out = out[:2]`, opts, ARR{"ceiling=ceiling", "floor=floor"})
+			expectRun(t, `out = []; for e in rounding { out.push_in_place(type_name(e) + "=" + string(e)) }; out = out[:2]`, opts, ARR{"rounding=ceiling", "rounding=floor"})
 			expectRun(t, `out = [rounding.down < rounding.up, rounding.half_even > rounding.ceiling, rounding.up == rounding.up]`, opts, ARR{true, true, true})
 			expectRun(t, `out = [f"{rounding.half_up}", f"{rounding.half_up:v}", rounding.up.string(), [rounding.up, rounding.down].join("/")]`, opts,
 				ARR{"half_up", "rounding.half_up", "up", "up/down"})
-			// a dict key is the element's name
-			expectRun(t, `d := dict(); d[rounding.up] = 1; out = [d["up"], keys(d), rounding.up in d]`, opts, ARR{1, ARR{"up"}, true})
+			// a dict key is the element's name, written
+			expectRun(t, `d := dict(); d[rounding.up.string()] = 1; out = [d["up"], keys(d), rounding.up.string() in d]`, opts, ARR{1, ARR{"up"}, true})
 			// untyped: compared at run time, never equal to its name
 			expectRun(t, `m := rounding.up; out = [m == "up", m != "up", m == rounding.up]`, opts, ARR{false, true, true})
 			// the embedder's enum, the same mechanism
-			expectRun(t, `out = format([host_level.mid, len(host_level), host_level("high") > host_level.low, type_name(host_level.low)])`, opts,
-				`[host_level.mid, 3, true, "host_level"]`)
+			expectRun(t, `out = format([host_level.mid, array(host_level).len(), host_level("high") > host_level.low, type_name(host_level.low), array(host_level)])`, opts,
+				`[host_level.mid, 3, true, "host_level", [host_level.low, host_level.mid, host_level.high]]`)
 		}
 		expectError(t, `out = rounding("bank")`, nil, `conversion: cannot convert string to rounding: no element named "bank"`)
 		expectError(t, `out = rounding(1)`, nil, "conversion: cannot convert int to rounding")
-		refused(t, `x := rounding`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "", "1:6")
-		refused(t, `f := func(x) { return x }; f(rounding)`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "", "")
+		refused(t, `x := rounding`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "for its elements, write array(rounding)", "1:6")
+		refused(t, `f := func(x) { return x }; f(rounding)`, "'rounding' is an enum type: it names a type and its elements (rounding.ceiling) and is no value", "for its elements, write array(rounding)", "")
+		expectRun(t, `f := func(x) { return x }; out = f(array(rounding)).len()`, nil, 7) // the hint, followed
 		refused(t, `x := rounding.half_evn`, "enum 'rounding' has no element 'half_evn'", "did you mean half_even?", "1:15")
-		refused(t, `x := rounding.up in rounding`, "'in' tests a name against enum 'rounding': an element is no name", "test its name: string(rounding.up) in rounding", "")
+		refused(t, `x := rounding.up in rounding`, "enum 'rounding' is a type, not a container: 'in' takes a value on its right", "write array(rounding).contains(rounding.up)", "")
+		// text on the left of a builtin enum: its parse function reads it (with a default, so a miss answers it);
+		// anything else of no known type: the names, through the elements
+		refused(t, `x := "up" in rounding`, "enum 'rounding' is a type, not a container: 'in' takes a value on its right", `write parse_rounding("up", undefined) != undefined`, "")
+		refused(t, `string s = "Up"; x := s in rounding`, "enum 'rounding' is a type, not a container: 'in' takes a value on its right", `write parse_rounding(s, undefined) != undefined`, "")
+		refused(t, `s := 1; x := s in rounding`, "enum 'rounding' is a type, not a container: 'in' takes a value on its right", `write array(rounding).map(e => e.string()).contains(s)`, "")
+		refused(t, `x := "low" in host_level`, "enum 'host_level' is a type, not a container: 'in' takes a value on its right", `write array(host_level).map(e => e.string()).contains("low")`, "")
+		refused(t, `parse_rounding := 1; x := "up" in rounding`, "enum 'rounding' is a type, not a container: 'in' takes a value on its right", `write array(rounding).map(e => e.string()).contains("up")`, "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, `string s = "Up"; out = [parse_rounding("up", undefined) != undefined, parse_rounding(s, undefined) != undefined, parse_rounding("bank", undefined) != undefined,
+				array(host_level).map(e => e.string()).contains("low")]`, opts, ARR{true, true, false, true})
+		}
+		refused(t, `x := len(host_level)`, "enum 'host_level' is a type, not a value: len(…) takes a value", "write array(host_level).len()", "")
+		refused(t, `for n, e in rounding {}`, "a for-in over enum 'rounding' binds one name, the element", "write for e in rounding; its name is e.string()", "")
+		expectRun(t, `out = [array(rounding).contains(rounding.up), array(rounding).map(e => e.string()).contains("up"), array(host_level).len()]`, nil, ARR{true, true, 3})
+		expectError(t, `d := dict(); d[rounding.up] = 1`, nil, "invalid_index_type: (key assign) expected string, got rounding")
 		// the name is a type's: no alias or enum takes it
 		refused(t, `type rounding = int`, "'rounding' is a type name: a type alias takes a name of its own", "", "1:6")
 		refused(t, `type rounding = enum { a }`, "'rounding' is a type name: an enum takes a name of its own", "", "1:6")
@@ -14185,7 +14482,7 @@ func TestRegisteredEnums(t *testing.T) {
 			expectRun(t, `f := func(rounding m) rounding { return m }; out = string(f(rounding.down))`, opts, "down")
 			expectRun(t, `f := func(rounding ...ms) { return len(ms) }; out = f(rounding.up, rounding.down)`, opts, 2)
 			expectRun(t, `type mode = rounding | string; mode m = "x"; m = rounding.up; out = string(m)`, opts, "up")
-			expectRun(t, `n := 0; for _, rounding r in rounding { n++ }; out = n`, opts, 7)
+			expectRun(t, `n := 0; for rounding r in rounding { n++ }; out = n`, opts, 7)
 			// the type test: exact, by identity
 			expectRun(t, `x := rounding.up; y := "up"; type st = enum { up }; z := st.up
 out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is rounding | string, x is st]`, opts,
@@ -14295,6 +14592,130 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 			}
 		}
 	})
+
+	// the element form: an embedder declares each element's identifier, name and value (core.RegisterEnumOf); the
+	// enum keeps a frozen deep copy of each value, leaving the host's own value as it is
+	t.Run("host_elements", func(t *testing.T) {
+		limits := core.NewArrayValue([]core.Value{core.IntValue(0), core.IntValue(100)}, false)
+		_, err := core.RegisterEnumOf("host_tier",
+			core.EnumElementDecl{Identifier: "basic", Name: "Basic", Value: core.NewRecordValue(map[string]core.Value{"limits": limits, "code": core.NewStringValue("B")}, false)},
+			core.EnumElementDecl{Identifier: "gold", Name: "Gold plan", Value: core.IntValue(7)},
+			core.EnumElementDecl{Identifier: "trial"}, // the name is the identifier, no value
+		)
+		require.NoError(t, err)
+		testEnums["host_tier"] = true
+		t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("host_tier")); delete(testEnums, "host_tier") })
+		// the host's value stays its own: mutable, and a change to it changes nothing the enum answers
+		require.True(t, !limits.Immutable)
+		la, _ := limits.AsArray()
+		la[1] = core.IntValue(999)
+		for _, opts := range levels {
+			expectRun(t, `out = format([host_tier.basic, host_tier.basic.string(), host_tier("Gold plan"), host_tier.trial.string(), host_tier("trial"), array(host_tier).map(e => e.string())])`, opts,
+				`[host_tier.basic, "Basic", host_tier.gold, "trial", host_tier.trial, ["Basic", "Gold plan", "trial"]]`)
+			expectRun(t, `v := host_tier.basic.value(); out = [v.limits, v.code, host_tier.gold.value(), host_tier.trial.value(), is_immutable(v), is_immutable(v.limits)]`, opts,
+				ARR{ARR{0, 100}, "B", 7, core.Undefined, true, true})
+			expectRun(t, `out = [f"{host_tier.gold}", host_tier.basic < host_tier.trial, type_name(host_tier.gold)]`, opts, ARR{"Gold plan", true, "host_tier"})
+		}
+		expectError(t, `x := host_tier("basic")`, nil, `conversion: cannot convert string to host_tier: no element named "basic"`) // names, not identifiers
+		expectError(t, `v := host_tier.basic.value(); v.limits[0] = 5`, nil, "not_assignable")
+		expectError(t, `x := host_tier.basic.value().limits.push_in_place(1)`, nil, "not_mutable")
+		en, _ := core.LookupEnum("host_tier")
+		require.True(t, slices.Equal(en.Identifiers(), []string{"basic", "gold", "trial"}) && slices.Equal(en.Names(), []string{"Basic", "Gold plan", "trial"}))
+		// a Go host reads the name, as a script renders it
+		name, _ := core.EnumElementName(en.Element(1))
+		require.Equal(t, "Gold plan", name)
+
+		// a refusal is whole: names collide (declared and defaulted together), a value that is no constant data
+		fn := core.BuiltinFunctionValue(0) // a builtin function
+		for _, bad := range []struct {
+			elems []core.EnumElementDecl
+			want  string
+		}{
+			{[]core.EnumElementDecl{{Identifier: "a", Name: "X"}, {Identifier: "b", Name: "X"}}, `elements a and b are both named "X"`},
+			{[]core.EnumElementDecl{{Identifier: "a", Name: "b"}, {Identifier: "b"}}, `elements a and b are both named "b"`},
+			{[]core.EnumElementDecl{{Identifier: "a", Value: fn}}, "element a: a value is constant data"},
+			{[]core.EnumElementDecl{{Identifier: "a", Value: core.NewArrayValue([]core.Value{fn}, false)}}, "not a function"},
+			{[]core.EnumElementDecl{{Identifier: "a", Value: core.NewDictValue(nil, false)}}, "not a dict"},
+			{[]core.EnumElementDecl{{Identifier: "a", Value: en.Element(0)}}, "not a host_tier"},
+			{[]core.EnumElementDecl{{Identifier: "A", Name: "a"}}, `element "A" is no element name`},
+		} {
+			_, err := core.RegisterEnumOf("tier_refused", bad.elems...)
+			require.True(t, err != nil && strings.Contains(err.Error(), bad.want), "%v: %v", bad.elems, err)
+			_, ok := core.LookupEnum("tier_refused")
+			require.True(t, !ok)
+		}
+		_, err = core.RegisterEnumOf("tier_refused", core.EnumElementDecl{Identifier: "a"}, core.EnumElementDecl{Identifier: "b"})
+		require.NoError(t, err)
+		require.NoError(t, core.UnregisterEnum("tier_refused"))
+		func() { // one value per element
+			defer func() {
+				r := recover()
+				require.True(t, r != nil && strings.Contains(fmt.Sprint(r), "1 values for 2 elements"), "%v", r)
+			}()
+			core.MustRegisterEnumValues("tier_refused", []core.Value{core.IntValue(1)}, "a", "b")
+		}()
+	})
+}
+
+// TestBuiltinEnumParse pins the parse functions of Kavun's own enums: every builtin enum has one (`parse_<own>` in its
+// module, rounding's the builtin parse_rounding); no two elements of one enum share a normalised candidate (its
+// identifier, every text field of its value); and every candidate reads as its own element — as written, upper-cased,
+// and with separators put in or taken out —, at O0 and O3.
+func TestBuiltinEnumParse(t *testing.T) {
+	norm := func(s string) string {
+		s = strings.ToLower(s)
+		for _, sep := range []string{" ", "\t", "_", "-", "/", "."} {
+			s = strings.ReplaceAll(s, sep, "")
+		}
+		return s
+	}
+	builtin := 0
+	for _, e := range core.RegisteredEnums() {
+		if !e.IsBuiltin() {
+			continue
+		}
+		builtin++
+		module, own, dotted := strings.Cut(e.Name(), ".")
+		fn, head := "parse_"+module, ""
+		if dotted {
+			fn, head = "m.parse_"+own, `m := import("`+module+`"); `
+		}
+		seen := map[string]string{} // normalised candidate → identifier
+		var reads []string          // script lines: a candidate read, compared with its element
+		for i, id := range e.Identifiers() {
+			cands := []string{id}
+			if v := e.Value(i); v.Type == value.Record {
+				fields, _ := v.AsDict()
+				for _, k := range slices.Sorted(maps.Keys(fields)) {
+					if f := fields[k]; f.Type == value.String {
+						s, _ := f.AsString()
+						cands = append(cands, s)
+					}
+				}
+			}
+			elem := e.Name() + "." + id
+			if dotted {
+				elem = "m." + own + "." + id
+			}
+			for _, c := range cands {
+				k := norm(c)
+				if other, dup := seen[k]; dup && other != id {
+					t.Errorf("%s: %q reads as both %s and %s", e.Name(), c, other, id)
+				}
+				seen[k] = id
+				for _, form := range []string{c, strings.ToUpper(c), " " + strings.ReplaceAll(c, "_", "-") + ".", k} {
+					reads = append(reads, fmt.Sprintf("require(%s(%s) == %s, %s)", fn, strconv.Quote(form), elem, strconv.Quote(form)))
+				}
+			}
+		}
+		src := head + strings.Join(reads, "\n") + "\n" +
+			fmt.Sprintf("out = [%s(\"no such element\", undefined), %s(u\"%s\")]", fn, fn, e.Identifier(0))
+		for _, opts := range []*testOpts{Opts(), Opts().Optimize(compiler.O3())} {
+			expectRun(t, src+"; out = [out[0], out[1].string()]", opts, ARR{core.Undefined, e.ElementName(0)})
+		}
+		expectError(t, head+fmt.Sprintf("x := %s(\"no such element\")", fn), nil, "conversion: cannot convert string to "+e.Name()+": (")
+	}
+	require.Equal(t, 8, builtin) // rounding, calendar's four, fin's three
 }
 
 // TestCalendar: the module calendar and its four enums, declared by core (the date and time members answer and take
@@ -14308,19 +14729,19 @@ func TestCalendar(t *testing.T) {
 
 	t.Run("enums", func(t *testing.T) {
 		for _, opts := range levels {
-			expectRun(t, cal+`out = [keys(calendar.month), keys(calendar.weekday), keys(calendar.frequency), keys(calendar.month_step)]`, opts, ARR{
+			expectRun(t, cal+`n := e => e.string(); out = [array(calendar.month).map(n), array(calendar.weekday).map(n), array(calendar.frequency).map(n), array(calendar.month_step).map(n)]`, opts, ARR{
 				ARR{"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"},
 				ARR{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"},
 				ARR{"annual", "semiannual", "quarterly", "monthly", "weekly", "daily"},
 				ARR{"clamp", "keep_month_end"}})
 			expectRun(t, cal+`out = format([calendar.month.may, calendar.weekday.sunday, calendar.frequency.daily, calendar.month_step.clamp])`, opts,
 				"[calendar.month.may, calendar.weekday.sunday, calendar.frequency.daily, calendar.month_step.clamp]")
-			expectRun(t, cal+`out = [type_name(calendar.month.may), string(calendar.weekday.sunday), f"{calendar.frequency.daily:v}", len(calendar.month_step)]`, opts,
+			expectRun(t, cal+`out = [type_name(calendar.month.may), string(calendar.weekday.sunday), f"{calendar.frequency.daily:v}", array(calendar.month_step).len()]`, opts,
 				ARR{"calendar.month", "sunday", "calendar.frequency.daily", 2})
 			// order is declaration order: calendar order, ISO weekdays (the weekend last)
 			expectRun(t, cal+`out = [calendar.month.january < calendar.month.december, calendar.weekday.saturday > calendar.weekday.friday, calendar.weekday.sunday > calendar.weekday.saturday]`, opts, ARR{true, true, true})
-			// a dict key is the element's name; join renders the names
-			expectRun(t, cal+`d := dict(); d[calendar.month.may] = 5; out = [d["may"], calendar.month.may in d, [calendar.weekday.monday, calendar.weekday.friday].join("-")]`, opts, ARR{5, true, "monday-friday"})
+			// a dict key is the element's name, written; join renders the names
+			expectRun(t, cal+`d := dict(); d[calendar.month.may.string()] = 5; out = [d["may"], calendar.month.may.string() in d, [calendar.weekday.monday, calendar.weekday.friday].join("-")]`, opts, ARR{5, true, "monday-friday"})
 			// untyped: equal only to itself, never to its name or its number
 			expectRun(t, cal+`m := calendar.month.may; out = [m == "may", m == 5, m == calendar.month.may, m == calendar.month_of(5)]`, opts, ARR{false, false, true, true})
 		}
@@ -14335,12 +14756,12 @@ func TestCalendar(t *testing.T) {
 
 	t.Run("helpers", func(t *testing.T) {
 		for _, opts := range levels {
-			expectRun(t, cal+`out = []; for name, m in calendar.month { out.push_in_place(calendar.month_number(m)) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+			expectRun(t, cal+`out = []; for m in calendar.month { out.push_in_place(calendar.month_number(m)) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
 			expectRun(t, cal+`out = []; for n in 1..13 { out.push_in_place(string(calendar.month_of(n))) }; out = [out[0], out[11], len(out)]`, opts, ARR{"january", "december", 12})
-			expectRun(t, cal+`out = true; for name, m in calendar.month { out = out && calendar.month_of(calendar.month_number(m)) == m }`, opts, true)
-			expectRun(t, cal+`out = []; for name, w in calendar.weekday { out.push_in_place(calendar.weekday_number(w)) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7})
+			expectRun(t, cal+`out = true; for m in calendar.month { out = out && calendar.month_of(calendar.month_number(m)) == m }`, opts, true)
+			expectRun(t, cal+`out = []; for w in calendar.weekday { out.push_in_place(calendar.weekday_number(w)) }`, opts, ARR{1, 2, 3, 4, 5, 6, 7})
 			expectRun(t, cal+`out = true; for n in 1..8 { out = out && calendar.weekday_number(calendar.weekday_of(n)) == n }`, opts, true)
-			expectRun(t, cal+`out = []; for name, f in calendar.frequency { out.push_in_place(calendar.per_year(f)) }`, opts, ARR{1, 2, 4, 12, 52, 365})
+			expectRun(t, cal+`out = []; for f in calendar.frequency { out.push_in_place(calendar.per_year(f)) }`, opts, ARR{1, 2, 4, 12, 52, 365})
 			expectRun(t, cal+`out = [calendar.per_year(calendar.frequency("quarterly")), calendar.month_of(byte(2)) == calendar.month.february, calendar.weekday_of(true) == calendar.weekday.monday]`, opts, ARR{4, true, true})
 		}
 		for _, c := range []struct{ src, want string }{
@@ -14366,7 +14787,7 @@ func TestCalendar(t *testing.T) {
 		expectErrorHint(t, `c := import("calendar"); calendar := 5; x := c.month_number("may")`, nil, "invalid_argument_type",
 			`pass the element import("calendar").month.may`)
 		expectRun(t, `c := import("calendar"); calendar := 5; out = c.month_number(import("calendar").month.may)`, nil, 5)
-		expectErrorHint(t, cal+`x := calendar.month("Mayy")`, nil, "conversion", "did you mean may?")
+		expectErrorHint(t, cal+`x := calendar.month("Mayy")`, nil, "conversion", `did you mean "may"?`)
 	})
 
 	t.Run("type_positions", func(t *testing.T) {
@@ -14434,11 +14855,12 @@ func TestCalendar(t *testing.T) {
 	t.Run("namespace_through_the_module", func(t *testing.T) {
 		for _, opts := range levels {
 			for _, name := range []string{"calendar", "cal"} {
-				src := strings.ReplaceAll(`out = [string(N.month.may), string(N.month("june")), len(N.weekday), "x" in N.month_step, "clamp" in N.month_step, values(N.month_step)[1] == N.month_step.keep_month_end]`, "N", name)
+				src := strings.ReplaceAll(`out = [string(N.month.may), string(N.month("june")), array(N.weekday).len(), array(N.month_step).map(e => e.string()).contains("x"),
+					array(N.month_step).map(e => e.string()).contains("clamp"), array(N.month_step)[1] == N.month_step.keep_month_end]`, "N", name)
 				expectRun(t, name+` := import("calendar"); `+src, opts, ARR{"may", "june", 7, false, true, true})
 			}
-			expectRun(t, `out = [string(import("calendar").weekday.friday), string(import("calendar").month("may")), len(import("calendar").frequency)]`, opts, ARR{"friday", "may", 6})
-			expectRun(t, `cal := import("calendar"); out = []; for name, w in cal.weekday { if w >= cal.weekday.saturday { out.push_in_place(name) } }`, opts, ARR{"saturday", "sunday"})
+			expectRun(t, `out = [string(import("calendar").weekday.friday), string(import("calendar").month("may")), array(import("calendar").frequency).len()]`, opts, ARR{"friday", "may", 6})
+			expectRun(t, `cal := import("calendar"); out = []; for w in cal.weekday { if w >= cal.weekday.saturday { out.push_in_place(w.string()) } }`, opts, ARR{"saturday", "sunday"})
 			// a closure reads the module name it captures
 			expectRun(t, `cal := import("calendar"); f := func() { return cal.month.may }; g := func() { return func() { return cal.month("june") } }; out = [string(f()), string(g()())]`, opts, ARR{"may", "june"})
 			// a module name of a function body
@@ -14461,12 +14883,36 @@ out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`,
 		refused(t, `x := 1; cal := if x > 0 then import("calendar") else import("calendar"); y := cal.month.may`, "module 'calendar' used outside a read", "", "")
 		expectRun(t, `m := import("calendar"); x := m.month.may; out = string(x)`, nil, "may") // the hint, followed
 		// an enum is no value: alone, through any module form
-		refused(t, cal+`x := calendar.month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "", "")
-		refused(t, `x := [import("calendar").weekday]`, `'calendar.weekday' is an enum type: it names a type and its elements (import("calendar").weekday.monday) and is no value`, "", "")
-		refused(t, cal+`f := func(x) { return x }; f(calendar.frequency)`, "'calendar.frequency' is an enum type: it names a type and its elements (calendar.frequency.annual) and is no value", "", "")
+		refused(t, cal+`x := calendar.month`, "'calendar.month' is an enum type: it names a type and its elements (calendar.month.january) and is no value", "for its elements, write array(calendar.month)", "")
+		refused(t, `x := [import("calendar").weekday]`, `'calendar.weekday' is an enum type: it names a type and its elements (import("calendar").weekday.monday) and is no value`,
+			`for its elements, write array(import("calendar").weekday)`, "")
+		refused(t, cal+`f := func(x) { return x }; f(calendar.frequency)`, "'calendar.frequency' is an enum type: it names a type and its elements (calendar.frequency.annual) and is no value",
+			"for its elements, write array(calendar.frequency)", "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, cal+`x := array(calendar.month); y := [array(import("calendar").weekday)]; f := func(x) { return x }; out = [x.len(), y[0].len(), f(array(calendar.frequency)).len()]`, opts, ARR{12, 7, 6})
+		}
 		refused(t, cal+`x := calendar.month.mayy`, "enum 'calendar.month' has no element 'mayy'", "did you mean may?", "")
-		refused(t, cal+`x := calendar.month.may in calendar.month`, "'in' tests a name against enum 'calendar.month': an element is no name", "test its name: string(calendar.month.may) in calendar.month", "")
-		expectRun(t, cal+`out = string(calendar.month.may) in calendar.month`, nil, true)
+		refused(t, cal+`x := calendar.month.may in calendar.month`, "enum 'calendar.month' is a type, not a container: 'in' takes a value on its right", "write array(calendar.month).contains(calendar.month.may)", "")
+		refused(t, cal+`x := "may" in calendar.month`, "enum 'calendar.month' is a type, not a container: 'in' takes a value on its right", `write calendar.parse_month("may", undefined) != undefined`, "")
+		refused(t, `x := "Fri" in import("calendar").weekday`, "enum 'calendar.weekday' is a type, not a container: 'in' takes a value on its right", `write import("calendar").parse_weekday("Fri", undefined) != undefined`, "")
+		refused(t, `fin := import("fin"); x := "ACT/360" in fin.day_count`, "enum 'fin.day_count' is a type, not a container: 'in' takes a value on its right", `write fin.parse_day_count("ACT/360", undefined) != undefined`, "")
+		refused(t, cal+`m := 5; x := m in calendar.month`, "enum 'calendar.month' is a type, not a container: 'in' takes a value on its right", `write array(calendar.month).map(e => e.string()).contains(m)`, "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, cal+`fin := import("fin"); m := 5; out = [calendar.parse_month("may", undefined) != undefined, import("calendar").parse_weekday("Fri", undefined) != undefined,
+				fin.parse_day_count("ACT/360", undefined) != undefined, calendar.parse_month("mai", undefined) != undefined, array(calendar.month).map(e => e.string()).contains(m)]`, opts,
+				ARR{true, true, true, false, false})
+		}
+		refused(t, `x := keys(import("calendar").month)`, "enum 'calendar.month' is a type, not a value: keys(…) takes a value", `write array(import("calendar").month).map(e => e.string())`, "")
+		refused(t, cal+`x := values(calendar.weekday)`, "enum 'calendar.weekday' is a type, not a value: values(…) takes a value", "write array(calendar.weekday)", "")
+		refused(t, cal+`for n, m in calendar.month {}`, "a for-in over enum 'calendar.month' binds one name, the element", "write for m in calendar.month; its name is m.string()", "")
+		refused(t, cal+`x := calendar.month[0]`, "enum 'calendar.month' is a type, not a container: it has no index", "write array(calendar.month)[0]", "")
+		refused(t, cal+`x := calendar.month["may"]`, "enum 'calendar.month' is a type, not a container: it has no index", `write calendar.month("may")`, "")
+		for _, opts := range levels { // the hints, followed
+			expectRun(t, cal+`out = [array(calendar.month).contains(calendar.month.may), array(calendar.month).map(e => e.string()).contains("may"),
+				array(import("calendar").month).map(e => e.string())[4], array(calendar.weekday).len(), string(array(calendar.month)[0]), string(calendar.month("may"))]`, opts,
+				ARR{true, true, "may", 7, "january", "may"})
+			expectRun(t, cal+`out = []; for m in calendar.month { out.push_in_place(m.string()) }; out = out[11]`, opts, "december")
+		}
 		// a module has no soft read, of an enum or anything else
 		refused(t, cal+`x := calendar.?month`, "module 'calendar' has no soft reads: what a module exports is known when it compiles", "", "")
 		refused(t, cal+`x := calendar.?month.?may`, "module 'calendar' has no soft reads: what a module exports is known when it compiles", "", "")
@@ -14573,6 +15019,50 @@ out = [string(cal.month.may), f(), g(2), h(), string(calendar.weekday.monday)]`,
 		// a frequency read from configuration feeds fin's int count
 		expectRun(t, `fin := import("fin"); calendar := import("calendar"); m := calendar.per_year(calendar.frequency("monthly"))
 out = fin.nominal_to_effective(0.12d, m, 10, rounding.half_even).format("v")`, nil, "0.1268250301d")
+	})
+
+	// the values: a frozen record per element where the enum has one, the helpers answering the same; the parse
+	// functions read the identifier and the text fields, with a trailing default
+	t.Run("values", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, cal+`out = format([calendar.month.march.value(), calendar.weekday.sunday.value(), calendar.frequency.daily.value(),
+				calendar.month_step.clamp.value(), import("fin").day_count.nl_365.value(), import("fin").timing.advance.value(), import("fin").banding.whole.value(), rounding.up.value()])`, opts,
+				`[{"long": "March", "number": 3, "quarter": 1, "short": "Mar"}, {"long": "Sunday", "number": 7, "short": "Sun"}, {"per_year": 365}, undefined, {"market": "NL/365"}, undefined, undefined, undefined]`)
+			// each value agrees with its helper and the layout directives, for every element
+			expectRun(t, cal+`out = array(calendar.month).all(m => m.value().number == calendar.month_number(m) && m.value().long == date({year: 2026, month: m.value().number, day: 1}).format("#%B") &&
+				m.value().short == date({year: 2026, month: m.value().number, day: 1}).format("#%b") && m.value().quarter == (m.value().number + 2) / 3)`, opts, true)
+			expectRun(t, cal+`out = array(calendar.weekday).all(w => w.value().number == calendar.weekday_number(w) && w.value().long == d"2026-12-13".add_days(w.value().number).format("#%A") &&
+				w.value().short == d"2026-12-13".add_days(w.value().number).format("#%a"))`, opts, true)
+			expectRun(t, cal+`out = array(calendar.frequency).all(f => f.value().per_year == calendar.per_year(f))`, opts, true)
+			expectRun(t, `fin := import("fin"); out = array(fin.day_count).all(c => c.value().market == fin.day_count_name(c))`, opts, true)
+			expectRun(t, cal+`v := calendar.month.may.value(); out = [is_immutable(v), v == calendar.month.may.value(), is_immutable(copy(v))]`, opts, ARR{true, true, false})
+		}
+		expectError(t, cal+`v := calendar.month.may.value(); v.long = "Mai"`, nil, "not_assignable")
+	})
+
+	t.Run("parse", func(t *testing.T) {
+		for _, opts := range levels {
+			expectRun(t, cal+`out = format([calendar.parse_month("Mar"), calendar.parse_month("march"), calendar.parse_month("MARCH"), calendar.parse_month("Sep."),
+				calendar.parse_month(u"dec"), calendar.parse_month(b"May"), calendar.parse_weekday("Thu"), calendar.parse_weekday("SUNDAY"), calendar.parse_frequency("Semi-Annual"),
+				calendar.parse_frequency("daily"), calendar.parse_month_step("Keep Month-End"), calendar.parse_month_step("clamp")])`, opts,
+				`[calendar.month.march, calendar.month.march, calendar.month.march, calendar.month.september, calendar.month.december, calendar.month.may, `+
+					`calendar.weekday.thursday, calendar.weekday.sunday, calendar.frequency.semiannual, calendar.frequency.daily, calendar.month_step.keep_month_end, calendar.month_step.clamp]`)
+			expectRun(t, cal+`out = format([calendar.parse_month("Marz", undefined), calendar.parse_month("Marz", calendar.month.january), calendar.parse_month("June", calendar.month.january),
+				calendar.parse_weekday("x", undefined), calendar.parse_frequency("x", calendar.frequency.annual), calendar.parse_month_step("x", undefined)])`, opts,
+				`[undefined, calendar.month.january, calendar.month.june, undefined, calendar.frequency.annual, undefined]`)
+		}
+		expectErrorHint(t, cal+`x := calendar.parse_month("Mach")`, nil, `conversion: cannot convert string to calendar.month: (calendar.parse_month) "Mach" reads as no element`, `did you mean "march"?`)
+		expectErrorHint(t, cal+`x := calendar.parse_weekday("Thurs")`, nil, `conversion: cannot convert string to calendar.weekday: (calendar.parse_weekday) "Thurs" reads as no element`, "")
+		expectError(t, cal+`x := calendar.parse_month(3)`, nil, "invalid_argument_type: (calendar.parse_month) argument s expects type string, got int")
+		expectError(t, cal+`x := calendar.parse_month("Mar", calendar.weekday.monday)`, nil, "invalid_argument_type: (calendar.parse_month) argument default expects type calendar.month, got calendar.weekday")
+		expectError(t, cal+`x := calendar.parse_month("Mar", "march")`, nil, "invalid_argument_type: (calendar.parse_month) argument default expects type calendar.month, got string")
+		expectError(t, cal+`x := calendar.parse_month()`, nil, "wrong_num_arguments")
+		expectError(t, cal+`x := calendar.parse_month("a", undefined, undefined)`, nil, "wrong_num_arguments")
+		// the conversion stays exact: the name only
+		expectError(t, cal+`x := calendar.month("March")`, nil, `conversion: cannot convert string to calendar.month: no element named "March"`)
+		expectRun(t, cal+`out = calendar.parse_month("march", undefined) == calendar.month("march")`, nil, true)
+		// the miss's hint, followed
+		expectRun(t, cal+`out = calendar.parse_month("march") == calendar.month.march`, nil, true)
 	})
 }
 
@@ -16089,16 +16579,35 @@ export w
 	t.Run("exported_types", func(t *testing.T) {
 		works(t, `g := import("geometry"); g.shape x = 3; out = [x, x is g.shape]`, geo, `[3, true]`)
 		works(t, `g := import("geometry"); f := func(g.shape a) g.status { return if a > 1 then g.status.done else g.status.pending }; out = [f(1), f(2)]`, geo, `[geometry.status.pending, geometry.status.done]`)
-		works(t, `g := import("geometry"); s := g.status("done"); out = [s, s is g.status, s == g.status.done, len(g.status)]`, geo, `[geometry.status.done, true, true, 2]`)
-		works(t, `g := import("geometry"); out = []; for name, e in g.status { out = out.push(name) }`, geo, `["pending", "done"]`)
+		works(t, `g := import("geometry"); s := g.status("done"); out = [s, s is g.status, s == g.status.done, array(g.status).len()]`, geo, `[geometry.status.done, true, true, 2]`)
+		works(t, `g := import("geometry"); out = []; for e in g.status { out = out.push(e.string()) }`, geo, `["pending", "done"]`)
+		works(t, `out = array(import("geometry").status)`, geo, `[geometry.status.pending, geometry.status.done]`)
+		refused(t, `g := import("geometry"); x := len(g.status)`, geo, "enum 'geometry.status' is a type, not a value: len(…) takes a value", "write array(g.status).len()")
+		refused(t, `g := import("geometry"); for n, e in g.status {}`, geo, "a for-in over enum 'geometry.status' binds one name, the element", "write for e in g.status; its name is e.string()")
+		// a source module's element where text is used: the hint asks for its name, .string() added to the element,
+		// however the module is bound — and following it works
+		vat := map[string]string{"geometry": geometry, "rules/vat": `export type rate = enum { low, high }`}
+		for _, c := range []struct{ src, hint string }{
+			{`g := import("geometry"); d := dict(); d[g.status.done] = 1`, `key by the element's name: add .string() to the element`},
+			{`v := import("rules/vat"); x := "a" + v.rate.low`, `use the element's name: add .string() to the element`},
+		} {
+			for _, oc := range levels {
+				_, err := compile(c.src, vat, oc)
+				require.Equal(t, c.hint, testErrorHint(err), c.src)
+			}
+		}
+		works(t, `g := import("geometry"); d := dict(); d[g.status.done.string()] = 1; out = d`, vat, `dict({"done": 1})`)
+		works(t, `v := import("rules/vat"); out = "a" + v.rate.low.string()`, vat, `"alow"`)
 		// the module's own code uses its names plainly
 		works(t, `out = import("m").mk(1)`, map[string]string{"m": `export type st = enum { a, b }; export mk := func(int n) st { return if n > 0 then st.b else st.a }`}, `m.st.b`)
 		// an alias is a type, never a value; a misspelt type; the module variable must not be assigned
 		refused(t, `g := import("geometry"); x := g.shape`, geo, "'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (g.shape x = …) and is no value", "")
 		refused(t, `x := import("geometry").shape`, geo, `'shape' is a type alias of module 'geometry': it names a type where a declaration writes one (through a module name: m := import("geometry"); m.shape x = …) and is no value`, "")
 		works(t, `m := import("geometry"); m.shape x = 1; out = x`, geo, `1`)
-		refused(t, `g := import("geometry"); x := g.status`, geo, "'geometry.status' is an enum type: it names a type and its elements (g.status.pending) and is no value", "")
-		refused(t, `x := import("geometry").status`, geo, `'geometry.status' is an enum type: it names a type and its elements (import("geometry").status.pending) and is no value`, "")
+		refused(t, `g := import("geometry"); x := g.status`, geo, "'geometry.status' is an enum type: it names a type and its elements (g.status.pending) and is no value", "for its elements, write array(g.status)")
+		refused(t, `x := import("geometry").status`, geo, `'geometry.status' is an enum type: it names a type and its elements (import("geometry").status.pending) and is no value`,
+			`for its elements, write array(import("geometry").status)`)
+		works(t, `g := import("geometry"); x := array(g.status); out = x.len()`, geo, `2`) // the hint, followed
 		works(t, `out = import("geometry").status.pending`, geo, `geometry.status.pending`)
 		refused(t, `g := import("geometry"); g.shap x = 1`, geo, "module 'geometry' exports no type 'shap'", "did you mean shape?")
 		works(t, `g := import("geometry"); g.shape x = 1; out = x`, geo, `1`)
@@ -16172,11 +16681,9 @@ b = 3
 			"a":        `g := import("geometry"); export v := g.status.done`,
 			"b":        `g := import("geometry"); export v := g.status.done`,
 		}
-		// one type across importers and imports: ==, is, and a dict key agree
+		// one type across importers and imports: ==, is, and an element's position among the elements agree
 		src := `g1 := import("geometry"); g2 := import("geometry")
-d := dict({})
-d[import("a").v] = 1
-out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.done == g2.status.done, d[g1.status.done]]`
+out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.done == g2.status.done, array(g1.status).index(import("a").v)]`
 		works(t, src, mods, `[true, true, true, 1]`)
 		// and in bytecode read back: the descriptor travels once and keeps its identity
 		for _, oc := range levels {
@@ -19495,10 +20002,10 @@ func TestDictKeyRule(t *testing.T) {
 		expectErrorHint(t, `d := dict(); d[`+k.src+`] = "x"`, nil, "invalid_index_type: (key assign) expected string, got "+k.got, "convert the key: d[string(k)]")
 		expectErrorHint(t, `d := dict({"1": 1}); out = d[`+k.src+`]`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: d[string(k)]")
 		expectErrorHint(t, `d := dict({"1": 1}); out = d[?`+k.src+`]`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: d[string(k)]")
-		expectErrorHint(t, `d := dict({"1": 1}); out = `+k.src+` in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got "+k.got, "convert the key: string(k) in d")
+		expectErrorHint(t, `d := dict({"1": 1}); out = `+k.src+` in d`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got "+k.got, "convert the key: string(k) in d")
 		expectErrorHint(t, `r := {a: 1}; out = r[`+k.src+`]`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: r[string(k)]")
 		expectErrorHint(t, `r := {a: 1}; r[`+k.src+`] = 2`, nil, "invalid_index_type: (key assign) expected string, got "+k.got, "convert the key: r[string(k)]")
-		expectErrorHint(t, `r := {a: 1}; out = `+k.src+` in r`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got "+k.got, "convert the key: string(k) in r")
+		expectErrorHint(t, `r := {a: 1}; out = `+k.src+` in r`, nil, "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got "+k.got, "convert the key: string(k) in r")
 		expectErrorHint(t, `d := dict({"1": 1}); out = d@(`+k.src+`)`, nil, "invalid_index_type: (key access) expected string, got "+k.got, "convert the key: d[string(k)]")
 		expectErrorHint(t, `d := dict(); d["a", `+k.src+`] = [1, 2]`, nil, "invalid_index_type: (key assign) expected string, got "+k.got, "convert the key: d[string(k)]")
 	}
@@ -19612,7 +20119,7 @@ func TestMatchTestForms(t *testing.T) {
 	expectRun(t, `out = dict({a: 1, b: 2}).contains_only("a")`, nil, false)
 	expectRun(t, `out = dict().contains_only("a")`, nil, true)
 	for x, tpl := range map[string]string{`[1]`: "(any x, any ...more)", `"a"`: "(string x, string ...more)", `u"a"`: "(runes x, runes ...more)",
-		`bytes("a")`: "(bytes x, bytes ...more)", `range(1, 2)`: "(int x, int ...more)", `dict({a: 1})`: "(string | enum x, string | enum ...more)"} {
+		`bytes("a")`: "(bytes x, bytes ...more)", `range(1, 2)`: "(int x, int ...more)", `dict({a: 1})`: "(string x, string ...more)"} {
 		expectError(t, `out = `+x+`.contains_only()`, nil, "wrong_num_arguments: (contains_only) expected "+tpl+", got ()")
 	}
 
@@ -19655,7 +20162,7 @@ func TestMatchTestForms(t *testing.T) {
 				case strings.HasPrefix(x, "range("):
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects type int, got function"
 				case strings.HasPrefix(x, "dict("):
-					return "invalid_argument_type: (" + m + ") argument " + param + " expects type string | enum, got function"
+					return "invalid_argument_type: (" + m + ") argument " + param + " expects type string, got function"
 				case strings.HasPrefix(x, `"`):
 					return "invalid_argument_type: (" + m + ") argument " + param + " expects type string, got function"
 				case strings.HasPrefix(x, `u"`):
@@ -20537,7 +21044,7 @@ func TestContextualDefaults(t *testing.T) {
 	for x, ms := range required {
 		for _, m := range ms {
 			// the count error quotes the header: the element type, any on an array
-			elem := map[byte]string{'[': "any", 'r': "int", 'd': "string | enum", '"': "string"}[x[0]]
+			elem := map[byte]string{'[': "any", 'r': "int", 'd': "string", '"': "string"}[x[0]]
 			if typ := textRecvType(x); typ != "" {
 				elem = typ
 			}
@@ -20672,7 +21179,7 @@ func TestInOperatorReadings(t *testing.T) {
 	expectErrorHint(t, `["a"] in "abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array", "to pass several, spread it: s.contains(xs...)")
 	expectErrorHint(t, `["a"] in u"abc"`, nil, "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got array", "to pass several, spread it: s.contains(xs...)")
 	expectErrorHint(t, `[97] in bytes("abc")`, nil, "invalid_argument_type: (in) argument expects type text content (octets, symbols, or text), got array", "to pass several, spread it: s.contains(xs...)")
-	expectErrorHint(t, `["a"] in dict({a: 1})`, nil, "invalid_argument_type: (in) argument expects type a key (text, rune, byte or enum element), got array", "to pass several, spread it: d.contains(xs...)")
+	expectErrorHint(t, `["a"] in dict({a: 1})`, nil, "invalid_argument_type: (in) argument expects type a key (text, rune or byte), got array", "to pass several, spread it: d.contains(xs...)")
 	expectError(t, `dict({}) in dict({a: 1})`, nil, "not_implemented")                      // the submap reading is deferred
 	expectError(t, `d := dict({"1.5": "x"}); out = 1.5 in d`, nil, "invalid_argument_type") // a key is text, never a number
 	expectError(t, `1 in 5`, nil, "invalid_binary_operator")                                // no membership on a scalar
@@ -20820,7 +21327,7 @@ func TestArgumentRoles(t *testing.T) {
 	kinds := map[string]refusal{
 		`"abc"`: text, `runes("abc")`: text, `bytes("abc")`: octets,
 		`range(0, 3)`:  {"int", "r"},
-		`dict({a: 1})`: {"string | enum", "d"},
+		`dict({a: 1})`: {"string", "d"},
 	}
 	for recv, ms := range variadic {
 		k := kinds[recv]
@@ -22672,7 +23179,7 @@ func TestNumberTimeDateAndBuiltinContracts(t *testing.T) {
 		{`freeze_shallow(import("rand").generator(1))`, "invalid_argument_type: (freeze_shallow) argument x expects type array | dict | record, got rand.generator"},
 		{`min(import("fin").year_fraction(1, 2))`, "invalid_argument_type: (min) argument xs expects type string | runes | bytes | array | range, got fin.year_fraction"},
 		{`remove([1], 0)`, "invalid_argument_type: (remove) argument obj expects type dict | record, got array"},
-		{`remove({a: 1}, 1)`, "invalid_argument_type: (remove) argument key expects type string | enum, got int"},
+		{`remove({a: 1}, 1)`, "invalid_argument_type: (remove) argument key expects type string, got int"},
 		{`string(1, 1.0)`, "invalid_argument_type: (string) argument count expects type int, got float"},
 		{`array(1, "2")`, "invalid_argument_type: (array) argument count expects type int, got string"},
 		{`string(1, -1)`, "invalid_value"},
@@ -23858,7 +24365,8 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 // exception), never as type-probe cells: a cell asks about a type, and these are all strings. Each list comes from
 // the code's own table where one exists, so it cannot drift:
 //
-//   - the day-count market names — fin128's daycount.Names(), the table fin.parse_day_count reads;
+//   - the day-count market names — fin128's daycount.Names() — and the element names of every registered enum
+//     (core.RegisteredEnums), the texts the parse functions read (fin.parse_day_count, calendar.parse_month, …);
 //   - a closed set of options is an enum parameter (rounding, calendar.month_step, fin.timing, …), probed with its
 //     elements, never text; a reader that still takes a word from a fixed set and refuses an unknown one worded
 //     `expected one of: a, b, c` adds its words when the search meets the refusal (nativeProber.harvest);
@@ -23866,6 +24374,9 @@ func (p *nativeProber) candidates(ts core.TypeSet) []core.Value {
 //     a number as text, and the zone "UTC", written here.
 func probeBaseVocabulary(t *testing.T) []core.Value {
 	words := daycount.Names()
+	for _, e := range core.RegisteredEnums() {
+		words = append(words, e.Names()...)
+	}
 	words = append(words, "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "2026-01-02", "2026-01-02T03:04:05Z", "1.5", "UTC")
 	out := make([]core.Value, len(words))
 	for i, w := range words {
@@ -25620,6 +26131,39 @@ func TestMistakeCorpus(t *testing.T) {
 		{"module/call the import", `x := import("one_func")(2)`, mistakeCompile, `call the function it exports: import("one_func").double(…)`},
 		{"module/misspelt name", `x := import("one_func").doubel(2)`, mistakeCompile, "did you mean double?"},
 		{"module/export in the main script has no effect", `x := 1; export x`, mistakeRuns, ""},
+		// an enum element's value is a constant; its conversion reads names
+		{"enum/value folds to a constant", `type t = enum { a = 1 + 2 }`, mistakeCompile, "write the constant: 3"},
+		{"enum/value folds to a constant, followed", "type t = enum { a = 3 }\nrequire(t.a.value() == 3, t.a.value())", mistakeRuns, ""},
+		{"enum/value folds to a float constant", `type t = enum { a = 2 * 1.5 }`, mistakeCompile, "write the constant: 3.0"},
+		{"enum/value folds to a float constant, followed", "type t = enum { a = 3.0 }\nrequire(t.a.value() is float, t.a.value())", mistakeRuns, ""},
+		{"enum/value names a variable", `x := 1; type t = enum { a = x }`, mistakeCompile, ""},
+		{"enum/conversion reads names", `type level = enum { low as "Low" }; x := level("low")`, errs.KindConversion, `did you mean "Low"?`},
+		{"enum/conversion reads names, followed", `type level = enum { low as "Low" }; x := level("Low"); require(x == level.low, x)`, mistakeRuns, ""},
+		// an element is no text: a key, a text parameter, + with text want its name; the type name is no dictionary
+		{"enum/element as a dict key", `type s = enum { a }; d := dict(); d[s.a] = 1`, errs.KindInvalidIndexType, "key by the element's name: add .string() to the element"},
+		{"enum/element as a dict key, followed", `type s = enum { a }; d := dict(); d[s.a.string()] = 1; require(d["a"] == 1, d)`, mistakeRuns, ""},
+		{"enum/element tested in a dict", `type s = enum { a }; x := s.a in dict({a: 1})`, errs.KindInvalidArgumentType, "key by the element's name: add .string() to the element"},
+		{"enum/element tested in a dict, followed", `type s = enum { a }; x := s.a.string() in dict({a: 1}); require(x, x)`, mistakeRuns, ""},
+		{"enum/element as a key parameter", `type s = enum { a }; x := dict({a: 1}).remove(s.a)`, errs.KindInvalidArgumentType, "key by the element's name: add .string() to the element"},
+		{"enum/element as a key parameter, followed", `type s = enum { a }; x := dict({a: 1}).remove(s.a.string()); require(x == dict(), x)`, mistakeRuns, ""},
+		{"enum/element joined to text", `type s = enum { a }; x := "x" + s.a`, errs.KindInvalidBinaryOperator, "use the element's name: add .string() to the element"},
+		{"enum/element joined to text, followed", `type s = enum { a }; x := "x" + s.a.string(); require(x == "xa", x)`, mistakeRuns, ""},
+		{"enum/element as a group key", `type s = enum { a }; x := [s.a].count_by(e => e)`, errs.KindConversion, "key by the element's name: count_by(x => fn(x).string())"},
+		{"enum/element as a group key, followed", `type s = enum { a }; x := [s.a].count_by(e => e.string()); require(x == dict({a: 1}), x)`, mistakeRuns, ""},
+		{"enum/name tested in the enum", `type s = enum { a }; x := "a" in s`, mistakeCompile, `write array(s).map(e => e.string()).contains("a")`},
+		{"enum/name tested in the enum, followed", `type s = enum { a }; x := array(s).map(e => e.string()).contains("a"); require(x, x)`, mistakeRuns, ""},
+		{"enum/len of the enum", `type s = enum { a, b }; x := len(s)`, mistakeCompile, "write array(s).len()"},
+		{"enum/len of the enum, followed", `type s = enum { a, b }; x := array(s).len(); require(x == 2, x)`, mistakeRuns, ""},
+		{"enum/keys of the enum", `type s = enum { a, b }; x := keys(s)`, mistakeCompile, "write array(s).map(e => e.string())"},
+		{"enum/keys of the enum, followed", `type s = enum { a, b }; x := array(s).map(e => e.string()); require(x == ["a", "b"], x)`, mistakeRuns, ""},
+		{"enum/values of the enum", `type s = enum { a, b }; x := values(s)`, mistakeCompile, "write array(s)"},
+		{"enum/values of the enum, followed", `type s = enum { a, b }; x := array(s); require(x == [s.a, s.b], x)`, mistakeRuns, ""},
+		{"enum/two names over the enum", `type s = enum { a }; for name, e in s {}`, mistakeCompile, "write for e in s; its name is e.string()"},
+		{"enum/two names over the enum, followed", `type s = enum { a }; for e in s { require(e.string() == "a", e) }`, mistakeRuns, ""},
+		{"enum/index of the enum", `type s = enum { a }; x := s[0]`, mistakeCompile, "write array(s)[0]"},
+		{"enum/index of the enum, followed", `type s = enum { a }; x := array(s)[0]; require(x == s.a, x)`, mistakeRuns, ""},
+		{"enum/name as a value", `type s = enum { a }; x := s`, mistakeCompile, "for its elements, write array(s)"},
+		{"enum/name as a value, followed", `type s = enum { a }; x := array(s); require(x.len() == 1, x)`, mistakeRuns, ""},
 
 		// errors with no hint yet
 		{"runtime/division", "z := 0\nx := 1 / z", errs.KindDivisionByZero, ""},
@@ -25782,9 +26326,18 @@ var situationalMistakes = []struct {
 	{"situational/enum parameter, fin banding as text", `x := import("fin").tiered_rates("0:0.01").charge(1, "marginal", 2, rounding.half_even)`, errs.KindInvalidArgumentType, `pass the element import("fin").banding.marginal`},
 	{"situational/enum parameter, a day count's market name", `x := import("fin").days_between(d"2026-01-01", d"2026-03-01", "Actual/360")`, errs.KindInvalidArgumentType, `pass the element import("fin").day_count.act_360`},
 	{"situational/enum parameter, text naming no day count has none", `x := import("fin").days_between(d"2026-01-01", d"2026-03-01", "ACT/999")`, errs.KindInvalidArgumentType, ""},
-	{"situational/enum conversion, a day count's market name", `x := import("fin").day_count("30/360 US")`, errs.KindConversion, `read the market name: import("fin").parse_day_count("30/360 US")`},
-	{"situational/retired fin.conventions", `x := import("fin").conventions()`, mistakeCompile, `use values(import("fin").day_count).map(import("fin").day_count_name).sort()`},
-	{"situational/fin.parse_day_count, an element's name", `x := import("fin").parse_day_count("act_365")`, errs.KindConversion, `convert the element name: import("fin").day_count("act_365")`},
+	// a builtin enum's conversion is exact; text its parse function reads is hinted with that call, through the import
+	// in place for a module's function
+	{"situational/enum conversion, a day count's market name", `x := import("fin").day_count("30/360 US")`, errs.KindConversion, `read it leniently: import("fin").parse_day_count("30/360 US")`},
+	{"situational/enum conversion, a day count's identifier spelt loosely", `x := import("fin").day_count("act 360")`, errs.KindConversion, `read it leniently: import("fin").parse_day_count("act 360")`},
+	{"situational/enum conversion, a month's short name", `x := import("calendar").month("Sep")`, errs.KindConversion, `read it leniently: import("calendar").parse_month("Sep")`},
+	{"situational/enum conversion, a weekday's short name", `x := import("calendar").weekday("Mon")`, errs.KindConversion, `read it leniently: import("calendar").parse_weekday("Mon")`},
+	{"situational/enum conversion, a rounding mode spelt loosely", `x := rounding("Half Even")`, errs.KindConversion, `read it leniently: parse_rounding("Half Even")`},
+	{"situational/retired fin.conventions", `x := import("fin").conventions()`, mistakeCompile, `use array(import("fin").day_count).map(import("fin").day_count_name).sort()`},
+	{"situational/fin.parse_day_count, text close to an element's name", `x := import("fin").parse_day_count("act_356")`, errs.KindConversion, `did you mean "act_365" or "act_366"?`},
+	{"situational/parse_rounding, text close to a mode", `x := parse_rounding("half_evn")`, errs.KindConversion, `did you mean "half_even"?`},
+	{"situational/calendar.parse_month, a misspelt month", `x := import("calendar").parse_month("Febuary")`, errs.KindConversion, `did you mean "february"?`},
+	{"situational/calendar.parse_month, text close to no month has none", `x := import("calendar").parse_month("Marz2026")`, errs.KindConversion, ""},
 	{"situational/fin.day_count_name, a market name as text", `x := import("fin").day_count_name("30/360 US")`, errs.KindInvalidArgumentType, `pass the element import("fin").day_count.thirty_360_us`},
 	{"situational/date parameter, text", `x := d"2026-05-31".months_since("2026-01-31", import("calendar").month_step.clamp)`, errs.KindInvalidArgumentType, "convert explicitly: date(s)"},
 	{"situational/date parameter, epoch days", `x := import("fin").days_between(20454, d"2026-03-01", import("fin").day_count.act_360)`, errs.KindInvalidArgumentType, "convert explicitly: date(n)"},
@@ -27091,7 +27644,7 @@ func TestHintAdvice(t *testing.T) {
 		"B10":        `clock := import("clock"); x := clock.now()`,
 		"B10a":       `name := "monthly"; x := import("calendar").per_year(import("calendar").frequency(name))`,
 		// the answer of the retired fin.conventions(): fin128's canonical names, sorted
-		"B10b":   `x := values(import("fin").day_count).map(import("fin").day_count_name).sort(); require(x == ["` + strings.Join(daycount.Names(), `", "`) + `"], x)`,
+		"B10b":   `x := array(import("fin").day_count).map(import("fin").day_count_name).sort(); require(x == ["` + strings.Join(daycount.Names(), `", "`) + `"], x)`,
 		"B11":    "re := import(\"regex\")\nx := [re\"a+\", \"a+\".regex()]\nregex := import(\"regex\")\ny := [re\"a+\", \"a+\".regex()]",
 		"B11a":   `re := import("regex"); x := [re"a".has_match("ba"), re"a".match_first("ba")]; regex := import("regex"); y := [re"a".has_match("ba"), re"a".match_first("ba")]`,
 		"B11b":   `re := import("regex"); x := re.escape("a.b"); regex := import("regex"); y := regex.escape("a.b")`,
@@ -27314,14 +27867,31 @@ func TestSituationalHintAdvice(t *testing.T) {
 		`pass the element import("fin").day_count.act_360`: {
 			`x := import("fin").days_between(d"2026-01-01", d"2026-03-01", import("fin").day_count.act_360); require(x == 59, x)`,
 		},
-		`read the market name: import("fin").parse_day_count("30/360 US")`: {
+		`read it leniently: import("fin").parse_day_count("30/360 US")`: {
 			`x := import("fin").parse_day_count("30/360 US"); require(x == import("fin").day_count.thirty_360_us, x)`,
 		},
-		`use values(import("fin").day_count).map(import("fin").day_count_name).sort()`: {
-			`x := values(import("fin").day_count).map(import("fin").day_count_name).sort(); require(x == ["` + strings.Join(daycount.Names(), `", "`) + `"], x)`,
+		`read it leniently: import("fin").parse_day_count("act 360")`: {
+			`x := import("fin").parse_day_count("act 360"); require(x == import("fin").day_count.act_360, x)`,
 		},
-		`convert the element name: import("fin").day_count("act_365")`: {
-			`x := import("fin").day_count("act_365"); require(x == import("fin").day_count.act_365, x)`,
+		`read it leniently: import("calendar").parse_month("Sep")`: {
+			`x := import("calendar").parse_month("Sep"); require(x == import("calendar").month.september, x)`,
+		},
+		`read it leniently: import("calendar").parse_weekday("Mon")`: {
+			`x := import("calendar").parse_weekday("Mon"); require(x == import("calendar").weekday.monday, x)`,
+		},
+		`read it leniently: parse_rounding("Half Even")`: {
+			`x := parse_rounding("Half Even"); require(x == rounding.half_even, x)`,
+		},
+		`use array(import("fin").day_count).map(import("fin").day_count_name).sort()`: {
+			`x := array(import("fin").day_count).map(import("fin").day_count_name).sort(); require(x == ["` + strings.Join(daycount.Names(), `", "`) + `"], x)`,
+		},
+		`did you mean "act_365" or "act_366"?`: {
+			`x := import("fin").parse_day_count("act_365"); require(x == import("fin").day_count.act_365, x)`,
+			`x := import("fin").parse_day_count("act_366"); require(x == import("fin").day_count.act_366, x)`,
+		},
+		`did you mean "half_even"?`: {`x := parse_rounding("half_even"); require(x == rounding.half_even, x)`},
+		`did you mean "february"?`: {
+			`x := import("calendar").parse_month("february"); require(x == import("calendar").month.february, x)`,
 		},
 		`pass the element import("fin").day_count.thirty_360_us`: {
 			`x := import("fin").day_count_name(import("fin").day_count.thirty_360_us); require(x == "30U/360", x)`,

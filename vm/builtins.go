@@ -300,15 +300,15 @@ func builtinIsTrue(vm core.VM, args []core.Value) (core.Value, error) {
 // ```
 //
 // `len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol
-// text, as a `string` parameter takes them: their length is 1. The name of an [enum](kavun:type/enum) is no value,
-// but `len(status)` is written with it: the count of its elements.
+// text, as a `string` parameter takes them: their length is 1. The name of an [enum](kavun:type/enum) is no value:
+// the count of its elements is `array(status).len()`.
 //
 // ```go
 // len("héllo")       // => 5
 // len(5)             // Error: invalid_argument_type
 // len('a')           // => 1
 // type status = enum { pending, shipped }
-// len(status)        // => 2
+// array(status).len()   // => 2
 // ```
 //
 //kavun:builtin len slot=0 pure func(string | runes | bytes | array | dict | record | range x) int
@@ -317,9 +317,6 @@ func builtinLen(vm core.VM, args []core.Value) (core.Value, error) {
 	// that have a length. len(5) answering 1 was total and nonsensical — record
 	// is why the free form exists at all (it can never have members)
 	x := args[0]
-	if n, ok := core.EnumTypeLen(x); ok { // len(status): the compiler passes the enum's namespace
-		return core.IntValue(int64(n)), nil
-	}
 	switch x.Type {
 	case value.String, value.Runes, value.Bytes, value.Array, value.Dict, value.Record, value.IntRange:
 		return core.IntValue(x.Len()), nil
@@ -952,6 +949,19 @@ func builtinBytes(vm core.VM, args []core.Value) (core.Value, error) {
 // array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument
 // ```
 //
+// Given the name of an enum type, `array(T)` answers the enum's elements in declaration order, a new mutable array
+// at every evaluation. The name is no value, so this form takes it alone: `array(T, n)` and a spread `array(T...)`
+// are compile errors.
+//
+// ```go
+// type status = enum { pending, shipped, delivered }
+// array(status)                        // => [status.pending, status.shipped, status.delivered]
+// array(status).map(e => e.string())   // => ["pending", "shipped", "delivered"]
+// a := array(status)
+// a.push_in_place(status.pending)
+// [a.len(), array(status).len()]       // => [4, 3]
+// ```
+//
 //kavun:builtin array slot=42 pure func([any x[, int count]]) array
 func builtinArray(vm core.VM, args []core.Value) (core.Value, error) {
 	// Two arities, two operations. array(x) is "represent x as a sequence": a convertible
@@ -1379,17 +1389,15 @@ func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 	}
 }
 
-// Answer the keys of a `dict` or a `record` as a new array, sorted — or the element names of an enum.
+// Answer the keys of a `dict` or a `record` as a new array, sorted.
 //
-// For a dict it is [`d.keys()`](kavun:type/dict/keys); a record, which has no members, has its keys here. The name of
-// an [enum](kavun:type/enum) is no value, but `keys(status)` is written with it: the names of its elements, in
-// declaration order. Any other value raises.
+// For a dict it is [`d.keys()`](kavun:type/dict/keys); a record, which has no members, has its keys here. Any other
+// value raises. The name of an [enum](kavun:type/enum) is no value: the names of its elements are
+// `array(status).map(e => e.string())`.
 //
 // ```go
 // keys({b: 2, a: 1})                // => ["a", "b"]
 // keys(dict({z: 1, y: 2}))          // => ["y", "z"]
-// type status = enum { pending, shipped }
-// keys(status)                      // => ["pending", "shipped"]
 // keys([1, 2])                      // Error: invalid_argument_type
 // ```
 //
@@ -1401,15 +1409,13 @@ func builtinKeys(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.Undefined, errs.NewParameterTypeError("keys", "x", "dict | record", core.DeclaredTypeName(args[0]))
 }
 
-// Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order — or the elements of an enum.
+// Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order.
 //
-// For a dict it is [`d.values()`](kavun:type/dict/values). The name of an [enum](kavun:type/enum) is no value, but
-// `values(status)` is written with it: its elements, in declaration order. Any other value raises.
+// For a dict it is [`d.values()`](kavun:type/dict/values). Any other value raises. The name of an
+// [enum](kavun:type/enum) is no value: its elements, in declaration order, are `array(status)`.
 //
 // ```go
 // values({b: 2, a: 1})              // => [1, 2]
-// type status = enum { pending, shipped }
-// values(status)                    // => [status.pending, status.shipped]
 // values("ab")                      // Error: invalid_argument_type
 // ```
 //
@@ -1421,13 +1427,40 @@ func builtinValues(vm core.VM, args []core.Value) (core.Value, error) {
 	return core.Undefined, errs.NewParameterTypeError("values", "x", "dict | record", core.DeclaredTypeName(args[0]))
 }
 
+// Answer the [`rounding`](kavun:type/rounding) mode the text `s` names, read leniently: the reader of a mode stored as
+// text.
+//
+// The text is compared with each mode's name ignoring case, spaces, `_`, `-`, `/` and `.`, so `"HALF_EVEN"`,
+// `"half-even"` and `"Half Even"` all read as `rounding.half_even`. Text that names no mode answers `default` when one
+// is passed — an element of `rounding`, or `undefined` —, else raises `conversion`. `rounding(s)` is the enum's exact
+// conversion: the element whose name is `s`, as `string(e)` writes it.
+//
+// ```go
+// parse_rounding("HALF_EVEN")                  // => rounding.half_even
+// parse_rounding("half-up")                    // => rounding.half_up
+// parse_rounding(" Ceiling ")                  // => rounding.ceiling
+// parse_rounding("bank", rounding.half_even)   // => rounding.half_even
+// parse_rounding("bank", undefined)            // => undefined
+// parse_rounding("bank")                       // Error: conversion
+// parse_rounding(2)                            // Error: invalid_argument_type
+// parse_rounding("bank", "half_up")            // Error: invalid_argument_type
+// ```
+//
+//kavun:builtin parse_rounding slot=60 pure func(string s[, rounding ?default]) rounding ?value
+func builtinParseRounding(vm core.VM, args []core.Value) (core.Value, error) {
+	return roundingParser.Call(args)
+}
+
+// roundingParser is parse_rounding's table: the modes' names, normalised once.
+var roundingParser = core.MustEnumParser("parse_rounding", core.Rounding, nil)
+
 // Answer a `dict` or `record` without `key`, leaving `obj` untouched.
 //
 // ```go norun — a signature summary
 // remove(obj, "key")                           // returns obj without "key"; does not mutate obj
 // ```
 //
-//kavun:builtin remove slot=3 pure func(dict | record obj, string | enum key) dict | record
+//kavun:builtin remove slot=3 pure func(dict | record obj, string key) dict | record
 func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
 	return removeKey("remove", args, false)
 }
@@ -1438,7 +1471,7 @@ func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
 // remove_in_place(obj, "key")                  // mutates a record/dict in place
 // ```
 //
-//kavun:builtin remove_in_place slot=4 impure func(dict | record obj, string | enum key) dict | record
+//kavun:builtin remove_in_place slot=4 impure func(dict | record obj, string key) dict | record
 func builtinRemoveInPlace(vm core.VM, args []core.Value) (core.Value, error) {
 	return removeKey("remove_in_place", args, true)
 }

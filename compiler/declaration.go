@@ -62,6 +62,10 @@ const (
 	moduleDeclFormMsg  = "module %s = import(\"…\") declares one module name, from the import alone"
 )
 
+// enumUndefinedTypeMsg refuses `undefined` in an enum's value type.
+const enumUndefinedTypeMsg = "'undefined' is no value type of an enum: an element of an untyped enum declared " +
+	"without a value has the value undefined"
+
 // typeSlot is where a type expression is written.
 type typeSlot int
 
@@ -72,6 +76,7 @@ const (
 	slotWholeResult // the one unnamed result of a function: `undefined` may stand there alone
 	slotAlias       // what a type alias stands for (`type number = int | float`)
 	slotTest        // the type of a type test (`x is int | undefined`): `undefined` is a type there
+	slotEnumValue   // an enum's value type (`type http = enum int { … }`)
 )
 
 func (s typeSlot) String() string {
@@ -82,6 +87,8 @@ func (s typeSlot) String() string {
 		return "type alias"
 	case slotTest:
 		return "type test"
+	case slotEnumValue:
+		return "enum value type"
 	}
 	return "variable"
 }
@@ -158,7 +165,7 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 		switch n.Name {
 		case "any":
 			if len(te.Names) > 1 {
-				if s == slotAlias || s == slotTest {
+				if s == slotAlias || s == slotTest || s == slotEnumValue {
 					return te, "", anyMixMsg
 				}
 				return te, anyHint(name), anyMixMsg
@@ -166,6 +173,9 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 		case "undefined":
 			if s == slotTest {
 				break // a test has no slot to mark: `undefined` is the type of the value undefined
+			}
+			if s == slotEnumValue {
+				return te, "", enumUndefinedTypeMsg
 			}
 			if s == slotAlias {
 				// an alias is no result declaration, and '?' belongs to a declared name
@@ -188,8 +198,8 @@ func typeExprRefusal(te *ast.TypeExpr, s typeSlot, name string) (node ast.Node, 
 			// a module is a namespace, never a value: the one declaration naming the type is `module m = import("x")`
 			return typeNameNode{n}, "", moduleKindMsg
 		case value.EnumName:
-			// the kind of every enum, which a native's declaration writes (a dict key is `string | enum`); a
-			// script names an enum it declares
+			// the kind of every enum, which a native's declaration writes (an element's copy() answers an
+			// `enum`); a script names an enum it declares
 			if s == slotAlias && len(te.Names) == 1 {
 				return typeNameNode{n}, "", fmt.Sprintf(enumBareMsg, name)
 			}
@@ -596,7 +606,7 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 	// a source of known enum types the slot lists none of: `rounding r = st.up`, `int n = rounding.up`
 	if st, ok := c.staticType(e); ok && core.EnumStoreRefused(ts, st) {
 		if c.checksLiterals() {
-			return false, c.errorf(node, "%s", core.EnumStoreError(site, ts, st).Message)
+			return false, c.storeError(node, core.EnumStoreError(site, ts, st, receiverText(e)))
 		}
 		return false, nil
 	}
@@ -640,17 +650,18 @@ func enumElementNamed(ts core.TypeSet, v core.Value) (*core.Enum, string) {
 	}
 	text, _ := v.AsString()
 	var found *core.Enum
+	id := ""
 	for _, m := range ts.Members {
 		if en := m.Enum(); en != nil {
-			if _, ok := en.Lookup(text); ok {
+			if el, ok := en.LookupName(text); ok {
 				if found != nil {
 					return nil, "" // two enums name it: no one spelling
 				}
-				found = en
+				found, id = en, en.Identifier(int(el.Data))
 			}
 		}
 	}
-	return found, text
+	return found, id
 }
 
 // staticRestStore is what the compiler knows of storing the value of e into the typed rest variable sym (its
@@ -817,6 +828,27 @@ func operandText(e ast.Expression) string {
 	}
 }
 
+// receiverText answers the source text of e written as the receiver of a member call (`e.string()`): as written
+// for a primary expression (a name, a selector, a call, an index, a slice, an import) and for the forms whose text
+// is parenthesized already (an operation, a conditional value: `(if c then a else b).string()`), parenthesized
+// otherwise.
+func receiverText(e ast.Expression) string {
+	t := operandText(e)
+	for {
+		p, ok := e.(*expression.Parenthesis)
+		if !ok {
+			break
+		}
+		e = p.Expr
+	}
+	switch e.(type) {
+	case *expression.Identifier, *expression.Selector, *expression.Call, *expression.MethodCall, *expression.Index,
+		*expression.Slice, *expression.Import, *expression.Binary, *expression.Unary, *expression.Conditional:
+		return t
+	}
+	return "(" + t + ")"
+}
+
 // enumElementFor answers the element `status.pending` that the string literal e names in the one enum ts lists
 // with an element of that name, when the enum's name resolves to that enum here; "" otherwise.
 func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) (*core.Enum, string) {
@@ -832,13 +864,14 @@ func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) (*core.Enum
 		return nil, ""
 	}
 	var found *core.Enum
+	id := ""
 	for _, m := range ts.Members {
 		if en := m.Enum(); en != nil {
-			if _, ok := en.Lookup(lit.Value); ok {
+			if el, ok := en.LookupName(lit.Value); ok {
 				if found != nil {
 					return nil, "" // two enums name it: no one reading
 				}
-				found = en
+				found, id = en, en.Identifier(int(el.Data))
 			}
 		}
 	}
@@ -850,7 +883,7 @@ func (c *Compiler) enumElementFor(e ast.Expression, ts core.TypeSet) (*core.Enum
 			return nil, ""
 		}
 	}
-	return found, lit.Value
+	return found, id
 }
 
 // enumElementSpelling answers how a hint writes the element el of en so that following it compiles here: a module's
@@ -1028,7 +1061,8 @@ func (c *Compiler) builtinResultType(n *expression.Call) (core.TypeSet, bool) {
 }
 
 // memberResultType answers the declared result of a native member called on a receiver of one known builtin type
-// (`d"2026-12-19".month()`, `date d; d.month()`): the type its directive declares (resultTypeSet). A soft call, a
+// (`d"2026-12-19".month()`, `date d; d.month()`): the type its directive declares (resultTypeSet) — and for `value()`
+// of an element of one typed enum (`http.ok.value()`, `http h; h.value()`), the enum's value type. A soft call, a
 // receiver whose type is unknown, `any` or several types, a type with no table entry of the name, are unknown — so an
 // untyped receiver stays a run-time question (P-33).
 func (c *Compiler) memberResultType(n *expression.MethodCall) (core.TypeSet, bool) {
@@ -1036,6 +1070,9 @@ func (c *Compiler) memberResultType(n *expression.MethodCall) (core.TypeSet, boo
 		return core.TypeSet{}, false
 	}
 	rt, ok := c.staticType(n.Object)
+	if ok && !rt.Any && !rt.Soft && len(rt.Members) == 1 && rt.Members[0].Enum() != nil && n.MethodName == "value" {
+		return rt.Members[0].Enum().ValueType() // a typed enum's element: its value type; an untyped one's is unknown
+	}
 	if !ok || rt.Any || len(rt.Members) != 1 || rt.Members[0].Module || rt.Members[0].Enum() != nil {
 		return core.TypeSet{}, false
 	}

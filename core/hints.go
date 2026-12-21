@@ -757,17 +757,17 @@ func timeParamHint(a Value) func() string {
 	return nil
 }
 
-// textParamHint is the hint of a text parameter given a value of type t (TextArg): string(x) for a number or a
-// bool, whose canonical text the conversion writes, string(…) for an enum element, whose name it writes; none for
-// any other type.
+// textParamHint is the hint of a text parameter given a (TextArg): string(x) for a number or a bool, whose canonical
+// text the conversion writes, the element's name for an enum element (enumNameHint: e.string()); none
+// for any other type.
 //
 // PURE by contract.
-func textParamHint(t uint8) func() string {
-	switch t {
+func textParamHint(a Value) func() string {
+	switch a.Type {
 	case value.Int, value.Float, value.Decimal, value.Bool:
 		return explicitHint("string(x)")
 	case value.Enum:
-		return explicitHint("string(…)")
+		return enumNameHint()
 	}
 	return nil
 }
@@ -786,9 +786,9 @@ func codePointArgError(name string, n Value) error {
 }
 
 // keyParamType is the declared type of a key parameter of a dict or a record (contains, remove, get, the remove
-// builtins, …): text — a rune or a byte is its one-symbol text, as a `string` slot takes them — or an enum element,
-// which is a key by its name (keyText).
-const keyParamType = "string | enum"
+// builtins, …): text — a rune or a byte is its one-symbol text, as a `string` slot takes them (keyText). An enum
+// element is no key: its name is, e.string() (enumKeyHint).
+const keyParamType = "string"
 
 // keyArgError is the refusal of a key parameter param of a dict member (contains, remove, …) given k, worded as a
 // typed parameter declared keyParamType refuses it: the keys are names, so a number or a bool converts by
@@ -797,18 +797,20 @@ const keyParamType = "string | enum"
 // PURE by contract.
 func keyArgError(name, param string, k Value) error {
 	e := paramTypeError(name, param, keyParamType, k)
-	e.Hint = keyParamHint(k.Type)
+	e.Hint = keyParamHint(k)
 	return e
 }
 
-// keyParamHint is the hint of a key parameter given a key of type k (keyArgError, the remove builtins): string(k)
-// for a number or a bool; none for any other type.
+// keyParamHint is the hint of a key parameter given the key k (keyArgError, the remove builtins): string(k) for a
+// number or a bool, the element's name for an enum element (enumKeyHint); none for any other type.
 //
 // PURE by contract.
-func keyParamHint(k uint8) func() string {
-	switch k {
+func keyParamHint(k Value) func() string {
+	switch k.Type {
 	case value.Int, value.Float, value.Decimal, value.Bool:
 		return func() string { return "convert the key: string(k)" }
+	case value.Enum:
+		return enumKeyHint()
 	}
 	return nil
 }
@@ -901,25 +903,67 @@ func repeatCountHint(n Value) func() string {
 	return func() string { return "convert the count: x.repeat(int(n))" }
 }
 
-// keyHint is the hint of a dict or record (receiver type t) key read, written or tested by syntax with a number or a
-// bool (keyText): the keys are text, so the conversion is written — d[string(k)], r[string(k)], or string(k) in d
-// for `in`. None for any other key type: its text, where there is one, is no reading of a key.
+// keyHint is the hint of a dict or record (receiver type t) key read, written or tested by syntax with the key k, a
+// number or a bool (keyText): the keys are text, so the conversion is written — d[string(k)], r[string(k)], or
+// string(k) in d for `in`; with an enum element, its name (enumKeyHint: add .string() to the element — neither the
+// receiver nor the element is written, as the raise site cannot see how the source spells them). None for any other key type: its text, where
+// there is one, is no reading of a key.
 //
 // PURE by contract.
-func keyHint(t uint8, k uint8, in bool) func() string {
-	switch k {
-	case value.Int, value.Float, value.Decimal, value.Bool:
-	default:
-		return nil
-	}
+func keyHint(t uint8, kv Value, in bool) func() string {
 	x := "d"
 	if t == value.Record {
 		x = "r"
+	}
+	k := kv.Type
+	if k == value.Enum {
+		return enumKeyHint()
+	}
+	if !isNumberKey(k) {
+		return nil
 	}
 	h := "convert the key: " + x + "[string(k)]"
 	if in {
 		h = "convert the key: string(k) in " + x
 	}
+	return func() string { return h }
+}
+
+// enumNameHint is the hint of an enum element given where text is used — a text parameter, `+` with text, a text
+// slot, `in` against text: an element becomes text only by rendering, so its name is asked for —
+// `use the element's name: add .string() to the element`. The raise site sees the value, never the source around
+// it, so the hint spells no expression: the element may be a variable, a loop's element or any other expression,
+// and writing one fixed element would be wrong advice there.
+//
+// PURE by contract.
+func enumNameHint() func() string {
+	return enumNameSpelled("add .string() to the element")
+}
+
+// enumKeyHint is enumNameHint where the element was given as a key of a dict or a record — in every form (index
+// read, write, key list, soft, subset access, `in`, a key parameter, get / pick, a dict(pairs) / record(pairs)
+// entry): `key by the element's name: add .string() to the element`.
+//
+// PURE by contract.
+func enumKeyHint() func() string {
+	return enumKeySpelled("add .string() to the element")
+}
+
+// enumNameSpelled is enumNameHint with the name's spelling given — the compiler's, which writes the source
+// expression (`string s = e`: e.string()).
+//
+// PURE by contract.
+func enumNameSpelled(spelled string) func() string {
+	h := hint.Fit("use the element's name: " + spelled)
+	return func() string { return h }
+}
+
+// enumKeySpelled is enumKeyHint with the key's spelling given — a group_by / count_by callback's form, where the
+// element is the callback's answer (`count_by(x => fn(x).string())`): the callback's shape, never an element.
+//
+// PURE by contract.
+func enumKeySpelled(spelled string) func() string {
+	h := hint.Fit("key by the element's name: " + spelled)
 	return func() string { return h }
 }
 
@@ -933,11 +977,16 @@ func isNumberKey(k uint8) bool {
 	return false
 }
 
-// entryKeyHint is the hint of an entry [k, v] read by dict(...) / record(...) (ElementsToEntries) whose key k (of
-// type k) is a number or a bool: the conversion written in the entry. None for any other key type.
+// entryKeyHint is the hint of an entry [k, v] read by dict(...) / record(...) (ElementsToEntries) whose key k is a
+// number or a bool: the conversion written in the entry; an enum element's name (enumKeyHint:
+// e.string()). None for any other key type.
 //
 // PURE by contract.
-func entryKeyHint(k uint8) func() string {
+func entryKeyHint(kv Value) func() string {
+	k := kv.Type
+	if k == value.Enum {
+		return enumKeyHint()
+	}
 	if !isNumberKey(k) {
 		return nil
 	}
@@ -946,10 +995,17 @@ func entryKeyHint(k uint8) func() string {
 
 // groupKeyHint is the hint of group_by / count_by (name) whose callback, called in the form arity (1: the element,
 // 2: index and element), answered a number or a bool (of type k) as a key: the conversion written around the
-// callback in that form. None for any other result type.
+// callback in that form; an enum element's name, fn(x).string() (enumKeySpelled: the callback answers the element,
+// so the callback is written, not the element). None for any other result type.
 //
 // PURE by contract.
 func groupKeyHint(name string, arity int, k uint8) func() string {
+	if k == value.Enum {
+		if arity == 2 {
+			return enumKeySpelled(name + "((i, x) => fn(i, x).string())")
+		}
+		return enumKeySpelled(name + "(x => fn(x).string())")
+	}
 	if !isNumberKey(k) {
 		return nil
 	}
@@ -968,6 +1024,16 @@ func groupKeyHint(name string, arity int, k uint8) func() string {
 func intInTextError() error {
 	e := errs.NewInvalidArgumentTypeError("in", "argument", "text content (symbols, octets, or text)", intTypeName)
 	e.Hint = func() string { return "convert the code point: rune(n) in s" }
+	return e
+}
+
+// enumInTextError is the refusal of an enum element x tested with `in` against text (a string, runes: kind
+// textArgKind; bytes: octetArgKind): an element is no text — its name is, e.string() (enumNameHint).
+//
+// PURE by contract.
+func enumInTextError(kind string, x Value) error {
+	e := errs.NewInvalidArgumentTypeError("in", "argument", kind, x.TypeName())
+	e.Hint = enumNameHint()
 	return e
 }
 

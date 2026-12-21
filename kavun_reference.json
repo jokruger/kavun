@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "17.0",
+  "core_version": "18.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -10487,7 +10487,7 @@
         {
           "kind": "example",
           "code": "calendar := import(\"calendar\")\ncalendar.per_year(calendar.frequency.quarterly)   // => 4",
-          "line": 82
+          "line": 172
         },
         {
           "kind": "text",
@@ -10495,17 +10495,26 @@
         },
         {
           "kind": "example",
-          "code": "calendar := import(\"calendar\")\ncalendar.frequency f = calendar.frequency(\"monthly\")\ncalendar.per_year(f)                       // => 12\ncalendar.frequency(\"fortnightly\")          // Error: conversion\nkeys(calendar.frequency)                   // => [\"annual\", \"semiannual\", \"quarterly\", \"monthly\", \"weekly\", \"daily\"]",
-          "line": 94
+          "code": "calendar := import(\"calendar\")\ncalendar.frequency f = calendar.frequency(\"monthly\")\ncalendar.per_year(f)                       // => 12\ncalendar.frequency(\"fortnightly\")          // Error: conversion\narray(calendar.frequency).map(e => e.string())   // => [\"annual\", \"semiannual\", \"quarterly\", \"monthly\", \"weekly\", \"daily\"]",
+          "line": 184
         },
         {
           "kind": "text",
-          "markdown": "\n[`calendar.per_year(f)`](kavun:module/calendar/per_year) is the count of periods a year: exact for `annual` (1),\n`semiannual` (2), `quarterly` (4) and `monthly` (12); the market's conventional 52 for `weekly` and 365 for `daily`,\nwhich is a compounding count and never the length of a period."
+          "markdown": "\n[`calendar.per_year(f)`](kavun:module/calendar/per_year) is the count of periods a year: exact for `annual` (1),\n`semiannual` (2), `quarterly` (4) and `monthly` (12); the market's conventional 52 for `weekly` and 365 for `daily`,\nwhich is a compounding count and never the length of a period.\n\n## The value\n\nEach element's [`value()`](kavun:type/enum/value) is a frozen record with one field, `per_year` (`int`): the count\n`calendar.per_year` answers.\n"
+        },
+        {
+          "kind": "example",
+          "code": "calendar := import(\"calendar\")\ncalendar.frequency.weekly.value()                  // => {\"per_year\": 52}\narray(calendar.frequency).map(f => f.value().per_year)   // => [1, 2, 4, 12, 52, 365]",
+          "line": 201
+        },
+        {
+          "kind": "text",
+          "markdown": "\n[`calendar.parse_frequency(s)`](kavun:module/calendar/parse_frequency) reads a frequency's name leniently,\nignoring case, spaces, `_`, `-`, `/` and `.`: `calendar.parse_frequency(\"Semi-Annual\")` is\n`calendar.frequency.semiannual`."
         }
       ],
       "pos": {
         "file": "core/calendar.go",
-        "line": 105
+        "line": 210
       },
       "members": [],
       "elements": [
@@ -10529,21 +10538,35 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Overview\n\n`calendar.month` is a builtin enum of the module [calendar](kavun:module/calendar): a fixed set of names in\ncalendar order, January first ([enum](kavun:type/enum) describes every enum: its text, its order, its operators,\nits keys). Its name stands in every type position as written, with no import (`calendar.month m`,\n`x is calendar.month`); its elements, its conversion and its other namespace forms are reached through the module:\n"
+          "markdown": "\n## Overview\n\n`calendar.month` is a builtin enum of the module [calendar](kavun:module/calendar): a closed set of named\nelements in calendar order, January first, each carrying a value — its number, quarter and names, below\n([enum](kavun:type/enum) describes every enum: its text, its order, its operators). Its name stands in every type position as written, with no import (`calendar.month m`,\n`x is calendar.month`); its elements, its conversion and its other namespace forms are reached through the module:\n"
         },
         {
           "kind": "example",
-          "code": "calendar := import(\"calendar\")\ncalendar.month m = calendar.month.march\nstring(m)                                  // => \"march\"\nm < calendar.month.april                   // => true — calendar order\ncalendar.month(\"may\")                      // => calendar.month.may\ncalendar.month_number(m)                   // => 3\ncalendar.month_of(12)                      // => calendar.month.december\nd\"2026-03-05\".month() is calendar.month    // => true\nlen(calendar.month)                        // => 12",
+          "code": "calendar := import(\"calendar\")\ncalendar.month m = calendar.month.march\nstring(m)                                  // => \"march\"\nm < calendar.month.april                   // => true — calendar order\ncalendar.month(\"may\")                      // => calendar.month.may\ncalendar.month_number(m)                   // => 3\ncalendar.month_of(12)                      // => calendar.month.december\nd\"2026-03-05\".month() is calendar.month    // => true\narray(calendar.month).len()                // => 12",
           "line": 32
         },
         {
           "kind": "text",
-          "markdown": "\nThe number of a month is [`calendar.month_number(m)`](kavun:module/calendar/month_number) (1–12) and the month of a\nnumber [`calendar.month_of(n)`](kavun:module/calendar/month_of); the English name, capitalised, is a date's\n[`month_name()`](kavun:type/date/month_name)."
+          "markdown": "\nThe number of a month is [`calendar.month_number(m)`](kavun:module/calendar/month_number) (1–12) and the month of a\nnumber [`calendar.month_of(n)`](kavun:module/calendar/month_of); the English name, capitalised, is a date's\n[`month_name()`](kavun:type/date/month_name).\n\n## The value\n\nEach element's [`value()`](kavun:type/enum/value) is a frozen record:\n\n| field | type | holds |\n| --- | --- | --- |\n| `number` | `int` | 1 (January) … 12 (December), as `calendar.month_number` answers |\n| `short` | `string` | the English abbreviation, as the layout directive `%b` writes it: `\"Mar\"` |\n| `long` | `string` | the English name, as `%B` writes it: `\"March\"` |\n| `quarter` | `int` | the calendar quarter, 1 (January to March) … 4 (October to December) |\n"
+        },
+        {
+          "kind": "example",
+          "code": "calendar := import(\"calendar\")\ncalendar.month.march.value()                       // => {\"long\": \"March\", \"number\": 3, \"quarter\": 1, \"short\": \"Mar\"}\ncalendar.month.march.value().long                  // => \"March\"\nd\"2026-11-02\".month().value().quarter              // => 4\narray(calendar.month).map(m => m.value().short)[:3]   // => [\"Jan\", \"Feb\", \"Mar\"]",
+          "line": 59
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## A month from text\n\n[`calendar.parse_month(s)`](kavun:module/calendar/parse_month) reads a month written as text: its element's name,\nits `short` or its `long` form, ignoring case, spaces, `_`, `-`, `/` and `.`. `calendar.month(s)` is the enum's\nexact conversion, the element named `s`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "calendar := import(\"calendar\")\ncalendar.parse_month(\"Sep.\")                       // => calendar.month.september\ncalendar.parse_month(\"SEPTEMBER\")                  // => calendar.month.september\ncalendar.month(\"September\")                        // Error: conversion",
+          "line": 73
         }
       ],
       "pos": {
         "file": "core/calendar.go",
-        "line": 47
+        "line": 79
       },
       "members": [],
       "elements": [
@@ -10569,7 +10592,7 @@
         {
           "kind": "example",
           "code": "calendar := import(\"calendar\")\nd\"2026-04-30\".add_months(1, calendar.month_step.clamp)            // => date(\"2026-05-30\")\nd\"2026-04-30\".add_months(1, calendar.month_step.keep_month_end)   // => date(\"2026-05-31\")",
-          "line": 111
+          "line": 225
         },
         {
           "kind": "text",
@@ -10578,12 +10601,16 @@
         {
           "kind": "example",
           "code": "calendar := import(\"calendar\")\nd\"2026-01-31\".add_months(1, calendar.month_step.clamp)            // => date(\"2026-02-28\")\nd\"2026-02-28\".add_months(1, calendar.month_step.clamp)            // => date(\"2026-03-28\")\nd\"2026-02-28\".add_months(1, calendar.month_step.keep_month_end)   // => date(\"2026-03-31\")\nd\"2026-01-31\".add_months(1, \"clamp\")                              // Error: invalid_argument_type",
-          "line": 130
+          "line": 244
+        },
+        {
+          "kind": "text",
+          "markdown": "\nIts elements hold no value. [`calendar.parse_month_step(s)`](kavun:module/calendar/parse_month_step) reads an\nelement's name leniently (`\"Keep Month-End\"` is `keep_month_end`)."
         }
       ],
       "pos": {
         "file": "core/calendar.go",
-        "line": 137
+        "line": 254
       },
       "members": [],
       "elements": [
@@ -10599,7 +10626,7 @@
         {
           "kind": "example",
           "code": "d\"2026-12-19\".weekday()                        // => calendar.weekday.saturday",
-          "line": 53
+          "line": 101
         },
         {
           "kind": "text",
@@ -10608,16 +10635,30 @@
         {
           "kind": "example",
           "code": "calendar := import(\"calendar\")\nw := d\"2026-12-19\".weekday()\nw == calendar.weekday.saturday             // => true\nw >= calendar.weekday.saturday             // => true — the weekend: Saturday and Sunday come last\ncalendar.weekday_number(w)                 // => 6 — Monday is 1 … Sunday is 7 (ISO 8601)\ncalendar.weekday_of(1)                     // => calendar.weekday.monday\ncalendar.weekday(\"sunday\")                 // => calendar.weekday.sunday",
-          "line": 63
+          "line": 111
         },
         {
           "kind": "text",
-          "markdown": "\nThe number of a weekday is [`calendar.weekday_number(w)`](kavun:module/calendar/weekday_number) (ISO: Monday = 1 …\nSunday = 7) and the weekday of a number [`calendar.weekday_of(n)`](kavun:module/calendar/weekday_of); the English\nname, capitalised, is a date's [`weekday_name()`](kavun:type/date/weekday_name)."
+          "markdown": "\nThe number of a weekday is [`calendar.weekday_number(w)`](kavun:module/calendar/weekday_number) (ISO: Monday = 1 …\nSunday = 7) and the weekday of a number [`calendar.weekday_of(n)`](kavun:module/calendar/weekday_of); the English\nname, capitalised, is a date's [`weekday_name()`](kavun:type/date/weekday_name).\n\n## The value\n\nEach element's [`value()`](kavun:type/enum/value) is a frozen record:\n\n| field | type | holds |\n| --- | --- | --- |\n| `number` | `int` | the ISO 8601 number, 1 (Monday) … 7 (Sunday), as `calendar.weekday_number` answers |\n| `short` | `string` | the English abbreviation, as the layout directive `%a` writes it: `\"Mon\"` |\n| `long` | `string` | the English name, as `%A` writes it: `\"Monday\"` |\n"
+        },
+        {
+          "kind": "example",
+          "code": "calendar := import(\"calendar\")\ncalendar.weekday.monday.value()                    // => {\"long\": \"Monday\", \"number\": 1, \"short\": \"Mon\"}\nd\"2026-12-20\".weekday().value().short              // => \"Sun\"",
+          "line": 135
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## A weekday from text\n\n[`calendar.parse_weekday(s)`](kavun:module/calendar/parse_weekday) reads a weekday written as text: its element's\nname, its `short` or its `long` form, ignoring case, spaces, `_`, `-`, `/` and `.`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "calendar := import(\"calendar\")\ncalendar.parse_weekday(\"Thu\")                      // => calendar.weekday.thursday\ncalendar.parse_weekday(\"someday\", undefined)       // => undefined",
+          "line": 146
         }
       ],
       "pos": {
         "file": "core/calendar.go",
-        "line": 76
+        "line": 151
       },
       "members": [],
       "elements": [
@@ -14554,7 +14595,7 @@
           "name": "contains",
           "pure": true,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14562,11 +14603,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -14634,7 +14675,7 @@
           "name": "contains_only",
           "pure": true,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14642,11 +14683,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -14778,7 +14819,7 @@
           "name": "count",
           "pure": true,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -14786,11 +14827,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -15085,7 +15126,7 @@
           "name": "get",
           "pure": true,
           "signature": {
-            "template": "(string | enum | array key[, any default])",
+            "template": "(string | array key[, any default])",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15093,7 +15134,7 @@
                 "params": [
                   {
                     "name": "key",
-                    "type": "string | enum | array"
+                    "type": "string | array"
                   },
                   {
                     "name": "default",
@@ -15244,7 +15285,7 @@
           "name": "keep",
           "pure": true,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15252,11 +15293,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -15345,7 +15386,7 @@
           "name": "keep_in_place",
           "pure": false,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15353,11 +15394,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -15602,7 +15643,7 @@
           "name": "pick",
           "pure": true,
           "signature": {
-            "template": "(string | enum | array keys[, any default])",
+            "template": "(string | array keys[, any default])",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15610,7 +15651,7 @@
                 "params": [
                   {
                     "name": "keys",
-                    "type": "string | enum | array"
+                    "type": "string | array"
                   },
                   {
                     "name": "default",
@@ -15803,7 +15844,7 @@
           "name": "remove",
           "pure": true,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15811,11 +15852,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -15922,7 +15963,7 @@
           "name": "remove_in_place",
           "pure": false,
           "signature": {
-            "template": "(string | enum x, string | enum ...more)",
+            "template": "(string x, string ...more)",
             "arity": 1,
             "variadic": true,
             "readings": [
@@ -15930,11 +15971,11 @@
                 "params": [
                   {
                     "name": "x",
-                    "type": "string | enum"
+                    "type": "string"
                   }
                 ],
                 "rest": "more",
-                "rest_type": "string | enum"
+                "rest_type": "string"
               }
             ]
           },
@@ -16037,61 +16078,70 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped, delivered, canceled }",
-          "line": 234
-        },
-        {
-          "kind": "text",
-          "markdown": "\n## Overview\n\nAn enum declaration makes a new type and its elements. The type's name stands in every type position (a typed\nvariable, parameter, result, for-in name), as a type alias does, and is the namespace of its elements: an\nelement is written `status.pending`. Each declaration is its own type — two enums never share elements, also\nwhen their names and elements agree — and every element is a value of that type: `type_name(status.pending)` is\n`\"status\"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations\nof the builtin functions and members (a dict key is `string | enum`); a script never writes it — it names the\nenum it declares.\n\nA builtin enum — Kavun's [`rounding`](kavun:type/rounding), one the host registers — is declared once per\nprocess and named globally, with no declaration in the script; it is the same kind and answers everything this\npage says ([Builtin enums](kavun:doc/language#builtin-enums)).\n\nThe elements are identifiers, separated by commas; a trailing comma and line breaks are allowed. An enum has at\nleast one element and at most 65536, each named once, `_` never. An element is immutable and has no zero value:\na variable that may have no element is declared `status ?s`.\n"
-        },
-        {
-          "kind": "example",
-          "code": "type status = enum {\npending,\nshipped,\ndelivered,\ncanceled,\n}\ns := status.shipped\ntype_name(s)                   // => \"status\"\ns == status.shipped            // => true\nstring(s)                      // => \"shipped\"",
-          "line": 256
-        },
-        {
-          "kind": "text",
-          "markdown": "\n## The enum's name\n\nThe enum's name is no value: it is written only in these forms, each compiled from the declaration.\n\n| form | result |\n| --- | --- |\n| `status.pending` | the element; a name the enum does not declare is a compile error |\n| `status(x)` | the element whose name is exactly the text `x` (`x` an element of `status`: itself); anything else raises `conversion` |\n| `for name, e in status { … }`, `for name in status { … }` | the names and elements in declaration order |\n| `len(status)` | the count of elements |\n| `x in status` | whether the text `x` names an element |\n| `keys(status)`, `values(status)` | the names, the elements, in declaration order |\n"
-        },
-        {
-          "kind": "example",
-          "code": "type status = enum { pending, shipped, delivered }\nstatus(\"shipped\")              // => status.shipped\nstatus(u\"pending\")             // => status.pending\nstatus(\"Shipped\")              // Error: conversion\nstatus(1)                      // Error: conversion\nlen(status)                    // => 3\n\"pending\" in status            // => true\n\"lost\" in status               // => false\nkeys(status)                   // => [\"pending\", \"shipped\", \"delivered\"]\nvalues(status)                 // => [status.pending, status.shipped, status.delivered]",
-          "line": 282
-        },
-        {
-          "kind": "text",
-          "markdown": "\nAnywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |\n"
-        },
-        {
-          "kind": "example",
-          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\ne := status.pending\ne == color.pending                    // => false\ne == \"pending\"                        // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
-          "line": 311
-        },
-        {
-          "kind": "text",
-          "markdown": "\nWhere the compiler knows both sides' types and they can never be equal, `==` and `!=` are a compile error rather\nthan a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside\nanother enum's element (`status.pending == color.pending`), a string (`s == \"pending\"`, hinted `s == status.pending`\nwhen the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a\n`status ?s` may hold none). An untyped value (`e := status.pending`) is compared at run time, as above.\n\n## Text and keys\n\nAn element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string\nspecs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no\ndeclared `string` slot converts it.\n\nAn element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,\n`d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,\n`count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /\n`count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.\n"
-        },
-        {
-          "kind": "example",
-          "code": "type status = enum { pending, shipped }\nf\"{status.shipped}\"            // => \"shipped\"\nf\"{status.shipped:>9}\"         // => \"  shipped\"\nf\"{status.shipped:T}\"          // => \"status\"\nd := dict()\nd[status.pending] = 1\nd[\"pending\"]                   // => 1\nkeys(d)                        // => [\"pending\"]\nstatus.pending in d            // => true\nd.contains(status.shipped)     // => false\n[status.pending, status.shipped].join(\"/\")   // => \"pending/shipped\"",
           "line": 342
         },
         {
           "kind": "text",
-          "markdown": "\nThe binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a\nfunction: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses\nthe boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.\n\nThe members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.\n\n## Typed slots\n\nA slot declared with an enum's name holds that enum's elements only: another enum's element, a string or any\nother value is refused (`invalid_type`, or `invalid_argument_type` for an argument), and nothing converts into it.\nWhere two enums of one name meet — a declaration in an inner block or a function — the refusal says where each is\ndeclared: `expects type status (declared at q.kvn:1:6), got status (declared at q.kvn:4:10)`.\n"
+          "markdown": "\n## Overview\n\nAn enum declaration makes a new type and its elements. The type's name stands in every type position (a typed\nvariable, parameter, result, for-in name), as a type alias does, and is the namespace of its elements: an\nelement is written `status.pending`. Each declaration is its own type — two enums never share elements, also\nwhen their names and elements agree — and every element is a value of that type: `type_name(status.pending)` is\n`\"status\"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations\nof the builtin functions and members (an element's `copy()` answers an `enum`); a script never writes it — it\nnames the enum it declares.\n\nA builtin enum — Kavun's [`rounding`](kavun:type/rounding), one the host registers — is declared once per\nprocess and named globally, with no declaration in the script; it is the same kind and answers everything this\npage says ([Builtin enums](kavun:doc/language#builtin-enums)).\n\nThe elements are separated by commas; a trailing comma and line breaks are allowed. An enum has at least one\nelement and at most 65536, each identifier declared once, `_` never. An element is immutable and has no zero\nvalue: a variable that may have no element is declared `status ?s`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum {\npending,\nshipped,\ndelivered,\ncanceled,\n}\ns := status.shipped\ntype_name(s)                   // => \"status\"\ns == status.shipped            // => true\nstring(s)                      // => \"shipped\"",
+          "line": 364
+        },
+        {
+          "kind": "text",
+          "markdown": "\nEach element has three faces: its literal (`status.shipped`, the source spelling and the element's identity),\nits name (the one text it is, what `string(e)` answers) and its value (one constant, [`value()`](kavun:type/enum/value)). The\ndeclaration writes them `identifier [as \"name\"] [= constant]`, and `type name = enum T { … }` declares the value\ntype `T`:\n\n| part | written | when left out |\n| --- | --- | --- |\n| name | `as \"Low\"`: a non-empty string literal, unique in the enum (declared and defaulted names together); it need not be an identifier | the identifier |\n| value | `= constant`: a scalar or text literal, an array or record literal of constants, unary `-` on a number; evaluated when the script compiles, deeply frozen, need not be unique | `undefined` |\n| value type | `enum T { … }`, any type expression: every element needs a value, which is checked and converted as a typed slot's (`enum decimal { low = 5 }` holds `5d`), and `value()` is of type `T` | none: any constant per element, `value()` of type `any` |\n\nA variable, a call, an operator, another element, a function literal, a range or a regex literal as a value is a\ncompile error. The name and the value take no part in `==`, order or `is`: the element is its identity.\n"
+        },
+        {
+          "kind": "example",
+          "code": "type level = enum { low as \"Low\" = 1, high as \"High\" = 2 }\ntype http = enum int { ok = 200, not_found = 404 }\nstring(level.high)             // => \"High\"\nlevel(\"High\")                  // => level.high\nlevel.high.value()             // => 2\nhttp.not_found.value()         // => 404\n[level.low, level.high]        // => [level.low, level.high]",
+          "line": 391
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## The enum's name\n\nThe enum's name is no value: it is written only in these four forms, each compiled from the declaration, and in\nevery type position (a typed slot, `x is status`).\n\n| form | result |\n| --- | --- |\n| `status.pending` | the element; a name the enum does not declare is a compile error |\n| `status(x)` | the element whose name is exactly the text `x` (`x` an element of `status`: itself); anything else raises `conversion` |\n| `for e in status { … }` | the elements in declaration order, one name |\n| `array(status)` | the elements in declaration order, a new mutable array each time |\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped, delivered }\nstatus(\"shipped\")              // => status.shipped\nstatus(u\"pending\")             // => status.pending\nstatus(\"Shipped\")              // Error: conversion\nstatus(1)                      // Error: conversion\narray(status)                  // => [status.pending, status.shipped, status.delivered]\narray(status).len()            // => 3\narray(status).map(e => e.string())                    // => [\"pending\", \"shipped\", \"delivered\"]\narray(status).map(e => e.string()).contains(\"lost\")   // => false",
+          "line": 413
+        },
+        {
+          "kind": "text",
+          "markdown": "\nAnywhere else the name is a compile error, and an enum is no dictionary: `x in status`, `len(status)`,\n`keys(status)`, `values(status)`, `for name, e in status`, `status[0]`, `x := status`, `f(status)`,\n`status.len()`, `status = …`, `status == x`, `string(status)` and the like are refused. Where a form above\nanswers what was written — `in`, `len`, `keys`, `values`, the two-name `for`, an index, the name stored, returned,\npassed to a function or listed in a literal — the error's hint writes it; elsewhere there is no hint.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record), `e in s` (`s` text) | raises | an element is no key and no text: its name is, `e.string() in d` (the hint: add `.string()` to the element) |\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\ne := status.pending\ne == color.pending                    // => false\ne == \"pending\"                        // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
+          "line": 445
+        },
+        {
+          "kind": "text",
+          "markdown": "\nWhere the compiler knows both sides' types and they can never be equal, `==` and `!=` are a compile error rather\nthan a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside\nanother enum's element (`status.pending == color.pending`), a string (`s == \"pending\"`, hinted `s == status.pending`\nwhen the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a\n`status ?s` may hold none). An untyped value (`e := status.pending`) is compared at run time, as above.\n\n## Text and keys\n\nAn element becomes text only by rendering: its name is what `string(e)`, `e.string()`, an f-string `{e}`,\n`format(e)`, `e.format(spec)` (the string specs, `T` the enum's name), `join`, `json.encode` and `io.print` write.\nEvery position that uses text refuses an element, and the hint asks for its name — add `.string()` to the\nelement (`status.pending.string()`, `e.string()`; a `group_by` / `count_by` key through the function,\n`count_by(x => fn(x).string())`): a key of a dict or\na record in every form — `d[e]`, `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a\nmember or a builtin (`contains`, `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …), the keys a\n`group_by` / `count_by` function answers and `dict(pairs)` —, `+` and `concat` with text, and every text slot or\nparameter.\n"
+        },
+        {
+          "kind": "example",
+          "code": "type status = enum { pending, shipped }\nf\"{status.shipped}\"            // => \"shipped\"\nf\"{status.shipped:>9}\"         // => \"  shipped\"\nf\"{status.shipped:T}\"          // => \"status\"\n[status.pending, status.shipped].join(\"/\")   // => \"pending/shipped\"\nd := dict()\nd[status.pending] = 1          // Error: invalid_index_type\nd[status.pending.string()] = 1\nd                              // => dict({\"pending\": 1})\nstatus.pending in d            // Error: invalid_argument_type\nstatus.pending.string() in d   // => true\n\"x\" + status.pending           // Error: invalid_binary_operator",
+          "line": 477
+        },
+        {
+          "kind": "text",
+          "markdown": "\nThe binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a\nfunction: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses\nthe boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.\n\nThe members are the universal ones — `string`, `format`, `array`, `copy`, `freeze` and `is_true` — and `value`.\n\n## Typed slots\n\nA slot declared with an enum's name holds that enum's elements only: another enum's element, a string or any\nother value is refused (`invalid_type`, or `invalid_argument_type` for an argument), and nothing converts into it.\nWhere two enums of one name meet — a declaration in an inner block or a function — the refusal says where each is\ndeclared: `expects type status (declared at q.kvn:1:6), got status (declared at q.kvn:4:10)`.\n"
         },
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\ntype color = enum { red }\nstatus s = status.pending\nnext := func(status s) status { return if s == status.pending then status.shipped else s }\nnext(status.pending)           // => status.shipped\nnext(color.red)                // Error: invalid_argument_type\nnext(\"pending\")                // Error: invalid_argument_type",
-          "line": 369
+          "line": 505
         },
         {
           "kind": "text",
-          "markdown": "\n## For hosts\n\nA host reads an element's name with `core.EnumElementName(v)`, or `v.Interface()`, which answers the same name\nas a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements)."
+          "markdown": "\n## For hosts\n\nA host reads an element's name with `core.EnumElementName(v)`, or `v.Interface()`, which answers the same name\nas a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements). A host declares an enum of its own\nwith `core.RegisterEnum` or, each element with its identifier, name and value, `core.RegisterEnumOf`\n([embedding](kavun:doc/embedding#enums))."
         }
       ],
       "pos": {
         "file": "core/enum.go",
-        "line": 383
+        "line": 521
       },
       "members": [
         {
@@ -16318,6 +16368,42 @@
           "pos": {
             "file": "core/enum_members.go",
             "line": 82
+          }
+        },
+        {
+          "name": "value",
+          "pure": true,
+          "signature": {
+            "template": "()",
+            "arity": 0,
+            "variadic": false,
+            "readings": [
+              {
+                "params": []
+              }
+            ]
+          },
+          "result": "any",
+          "results": [
+            {
+              "type": "any"
+            }
+          ],
+          "summary": "Answer the element's value: the constant its declaration writes after `=`, `undefined` when it writes none.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The value is the one shared value of the declaration, deeply frozen: `value()` answers it without a copy, so\nchanging it raises, and a copy (`copy(v)`, `v.copy()`) is a mutable one. A typed enum's value has the declared value\ntype (`enum decimal { low = 5 }` holds `5d`). An element's name and value take no part in `==`, order or `is`: two\nelements with one value are two elements.\n"
+            },
+            {
+              "kind": "example",
+              "code": "type http = enum int { ok = 200, not_found = 404 }\ntype level = enum { low as \"Low\" = 1, high as \"High\" = 2 }\ntype planet = enum { earth = {moons: [\"moon\"]}, mars = {moons: []} }\ntype color = enum { red, green }\nhttp.not_found.value()             // => 404\nlevel.high.value()                 // => 2\nstring(level.high)                 // => \"High\"\ncolor.red.value()                  // => undefined\nplanet.earth.value().moons         // => [\"moon\"]\nplanet.earth.value().moons.push_in_place(\"x\")  // Error: not_mutable\nm := copy(planet.earth.value())\nm.moons.push_in_place(\"x\")\nm.moons                            // => [\"moon\", \"x\"]",
+              "line": 120
+            }
+          ],
+          "pos": {
+            "file": "core/enum_members.go",
+            "line": 135
           }
         }
       ]
@@ -17689,21 +17775,21 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\ntr := fin.tiered_rates(\"0:0.005, 1000:0.007, 10000:0.009\")\ntr.charge(15000, fin.banding.whole, 2, rounding.half_even)      // => 135.00d — all of it at the 10000 band's rate\ntr.charge(15000, fin.banding.marginal, 2, rounding.half_even)   // => 113.00d — 5.00 + 63.00 + 45.00",
-          "line": 57
+          "line": 54
         },
         {
           "kind": "text",
-          "markdown": "\n## Overview\n\n`fin.banding` is a builtin enum of the module [fin](kavun:module/fin) ([enum](kavun:type/enum) describes every\nenum). The amount-banded tables' members take one, required, as their `rule`: a\n[`fin.tiered_rates`](kavun:type/fin.tiered_rates)' `charge`, `rate`, `charge_parts` and `accrue`, a\n[`fin.tiered_charges`](kavun:type/fin.tiered_charges)' `charge` and `charge_parts`:\n\n| element | rule |\n| --- | --- |\n| `fin.banding.whole` | the band the amount lands in applies to all of it (a savings rate) |\n| `fin.banding.marginal` | each slice of the amount at its own band's rate (a tax bracket) |\n\nIts name stands in every type position as written, with no import (`fin.banding b`, `x is fin.banding`); its\nelements and namespace forms are reached through the module:\n"
+          "markdown": "\n## Overview\n\n`fin.banding` is a builtin enum of the module [fin](kavun:module/fin) ([enum](kavun:type/enum) describes every\nenum). The amount-banded tables' members take one, required, as their `rule`: a\n[`fin.tiered_rates`](kavun:type/fin.tiered_rates)' `charge`, `rate`, `charge_parts` and `accrue`, a\n[`fin.tiered_charges`](kavun:type/fin.tiered_charges)' `charge` and `charge_parts`:\n\n| element | rule |\n| --- | --- |\n| `fin.banding.whole` | the band the amount lands in applies to all of it (a savings rate) |\n| `fin.banding.marginal` | each slice of the amount at its own band's rate (a tax bracket) |\n\nIts name stands in every type position as written, with no import (`fin.banding b`, `x is fin.banding`); its\nelements and namespace forms are reached through the module; they hold no value.\n[`fin.parse_banding(s)`](kavun:module/fin/parse_banding) reads an element's name leniently:\n"
         },
         {
           "kind": "example",
-          "code": "fin := import(\"fin\")\nfin.banding b = fin.banding(\"marginal\")\nb                                                                          // => fin.banding.marginal\nkeys(fin.banding)                                                          // => [\"whole\", \"marginal\"]\nfin.tiered_rates(\"0:0.01\").charge(100, \"whole\", 2, rounding.half_even)     // Error: invalid_argument_type",
-          "line": 79
+          "code": "fin := import(\"fin\")\nfin.banding b = fin.banding(\"marginal\")\nb                                                                          // => fin.banding.marginal\narray(fin.banding)                                                         // => [fin.banding.whole, fin.banding.marginal]\nfin.tiered_rates(\"0:0.01\").charge(100, \"whole\", 2, rounding.half_even)     // Error: invalid_argument_type",
+          "line": 77
         }
       ],
       "pos": {
         "file": "stdlib/fin/enums.go",
-        "line": 86
+        "line": 84
       },
       "members": [],
       "elements": [
@@ -18534,16 +18620,25 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.days_between(d\"2026-02-01\", d\"2026-03-01\", fin.day_count.thirty_360_eurobond)   // => 30\nfin.day_count_name(fin.day_count.act_365)                                          // => \"ACT/365\"\nfin.parse_day_count(\"Actual/365 Fixed\")                                            // => fin.day_count.act_365",
-          "line": 92
+          "line": 90
         },
         {
           "kind": "text",
-          "markdown": "\n## Overview\n\n`fin.day_count` is a builtin enum of the module [fin](kavun:module/fin) ([enum](kavun:type/enum) describes every\nenum). Every day-count parameter takes one, required, as its `convention`: `year_fraction_between`,\n`year_fraction_between_final`, `days_between`, `days_between_final`, `days_in_year`, `xnpv`, `xirr`, and a\n[`fin.dated_rates`](kavun:type/fin.dated_rates)' `accrue_between` and `accrue_parts_between`. The elements, with\nthe market name [`fin.day_count_name(c)`](kavun:module/fin/day_count_name) answers:\n\n| element | market name | days over a year of |\n| --- | --- | --- |\n| `fin.day_count.act_360` | `ACT/360` | actual days over 360 |\n| `fin.day_count.act_365` | `ACT/365` | actual days over 365, leap years included (ACT/365 Fixed) |\n| `fin.day_count.act_366` | `ACT/366` | actual days over 366 |\n| `fin.day_count.act_act` | `ACT/ACT` | actual days over each calendar year's own length (ISDA: split at the year end) |\n| `fin.day_count.nl_365` | `NL/365` | actual days without 29 February, over 365 |\n| `fin.day_count.thirty_360_us` | `30U/360` | 30/360 US over 360 |\n| `fin.day_count.thirty_360_bond` | `30B/360` | 30/360 Bond Basis over 360 |\n| `fin.day_count.thirty_360_eurobond` | `30E/360` | 30E/360 Eurobond over 360 |\n| `fin.day_count.thirty_360_german` | `30E3/360` | German 30E/360 over 360 |\n| `fin.day_count.thirty_360_isda` | `30E-ISDA/360` | 30E/360 ISDA over 360: a termination at the end of February counts differently |\n\nIts name stands in every type position as written, with no import (`fin.day_count c`, `x is fin.day_count`); its\nelements and namespace forms are reached through the module.\n\n## A convention from configuration\n\nProducts store a convention by its market name — `\"ACT/365F\"`, `\"30/360 US\"`, `\"Actual/360\"` — and two readers\nconvert text:\n\n- [`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) reads the market name and its aliases, ignoring case,\nspaces, hyphens and underscores (the list is on its entry); any other text raises `conversion`.\n- `fin.day_count(s)` is the enum's conversion: the element whose name is exactly `s` (`\"act_365\"`), as for every\nenum; a market name raises `conversion`, and the hint writes `parse_day_count`.\n"
+          "markdown": "\n## Overview\n\n`fin.day_count` is a builtin enum of the module [fin](kavun:module/fin) ([enum](kavun:type/enum) describes every\nenum). Every day-count parameter takes one, required, as its `convention`: `year_fraction_between`,\n`year_fraction_between_final`, `days_between`, `days_between_final`, `days_in_year`, `xnpv`, `xirr`, and a\n[`fin.dated_rates`](kavun:type/fin.dated_rates)' `accrue_between` and `accrue_parts_between`. The elements, with\nthe market name [`fin.day_count_name(c)`](kavun:module/fin/day_count_name) answers:\n\n| element | market name | days over a year of |\n| --- | --- | --- |\n| `fin.day_count.act_360` | `ACT/360` | actual days over 360 |\n| `fin.day_count.act_365` | `ACT/365` | actual days over 365, leap years included (ACT/365 Fixed) |\n| `fin.day_count.act_366` | `ACT/366` | actual days over 366 |\n| `fin.day_count.act_act` | `ACT/ACT` | actual days over each calendar year's own length (ISDA: split at the year end) |\n| `fin.day_count.nl_365` | `NL/365` | actual days without 29 February, over 365 |\n| `fin.day_count.thirty_360_us` | `30U/360` | 30/360 US over 360 |\n| `fin.day_count.thirty_360_bond` | `30B/360` | 30/360 Bond Basis over 360 |\n| `fin.day_count.thirty_360_eurobond` | `30E/360` | 30E/360 Eurobond over 360 |\n| `fin.day_count.thirty_360_german` | `30E3/360` | German 30E/360 over 360 |\n| `fin.day_count.thirty_360_isda` | `30E-ISDA/360` | 30E/360 ISDA over 360: a termination at the end of February counts differently |\n\nIts name stands in every type position as written, with no import (`fin.day_count c`, `x is fin.day_count`); its\nelements and namespace forms are reached through the module.\n\n## The value\n\nEach element's [`value()`](kavun:type/enum/value) is a frozen record with one field, `market` (`string`): the\nmarket name `fin.day_count_name` answers.\n"
         },
         {
           "kind": "example",
-          "code": "fin := import(\"fin\")\nfin.parse_day_count(\"30/360 US\")                     // => fin.day_count.thirty_360_us\nfin.day_count(\"thirty_360_us\")                       // => fin.day_count.thirty_360_us\nfin.day_count(\"30U/360\")                             // Error: conversion\nvalues(fin.day_count).map(fin.day_count_name)        // => [\"ACT/360\", \"ACT/365\", \"ACT/366\", \"ACT/ACT\", \"NL/365\", \"30U/360\", \"30B/360\", \"30E/360\", \"30E3/360\", \"30E-ISDA/360\"]\nfin.days_between(d\"2026-01-01\", d\"2026-03-01\", \"ACT/360\")   // Error: invalid_argument_type",
-          "line": 133
+          "code": "fin := import(\"fin\")\nfin.day_count.act_365.value()                        // => {\"market\": \"ACT/365\"}\nfin.day_count.thirty_360_isda.value().market         // => \"30E-ISDA/360\"",
+          "line": 126
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## A convention from configuration\n\nProducts store a convention by its market name — `\"ACT/365F\"`, `\"30/360 US\"`, `\"Actual/360\"` — and two readers\nconvert text:\n\n- [`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) reads an element's name, its market name and its\naliases, ignoring case, spaces, `_`, `-`, `/` and `.` (the list is on its entry); any other text answers the\ndefault when one is passed, else raises `conversion`.\n- `fin.day_count(s)` is the enum's conversion: the element whose name is exactly `s` (`\"act_365\"`), as for every\nenum; a market name raises `conversion`, and the hint writes `parse_day_count`.\n"
+        },
+        {
+          "kind": "example",
+          "code": "fin := import(\"fin\")\nfin.parse_day_count(\"30/360 US\")                     // => fin.day_count.thirty_360_us\nfin.parse_day_count(\"30/360\", undefined)             // => undefined\nfin.day_count(\"thirty_360_us\")                       // => fin.day_count.thirty_360_us\nfin.day_count(\"30U/360\")                             // Error: conversion\narray(fin.day_count).map(fin.day_count_name)         // => [\"ACT/360\", \"ACT/365\", \"ACT/366\", \"ACT/ACT\", \"NL/365\", \"30U/360\", \"30B/360\", \"30E/360\", \"30E3/360\", \"30E-ISDA/360\"]\nfin.days_between(d\"2026-01-01\", d\"2026-03-01\", \"ACT/360\")   // Error: invalid_argument_type",
+          "line": 143
         },
         {
           "kind": "text",
@@ -18552,7 +18647,7 @@
       ],
       "pos": {
         "file": "stdlib/fin/enums.go",
-        "line": 145
+        "line": 156
       },
       "members": [],
       "elements": [
@@ -19527,21 +19622,21 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.payment(0.005d, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)   // => -483.32d\nfin.payment(0.005d, 60, 25000, 0, fin.timing.advance, 2, rounding.half_even)   // => -480.92d",
-          "line": 20
+          "line": 16
         },
         {
           "kind": "text",
-          "markdown": "\n## Overview\n\n`fin.timing` is a builtin enum of the module [fin](kavun:module/fin) ([enum](kavun:type/enum) describes every\nenum). Every time-value-of-money and schedule function takes one, required — `payment`, `present_value`,\n`future_value`, `periods`, `rate`, `annuity_factor_pv`, `annuity_factor_fv`, `balance`, `charge_part`,\n`principal_part`:\n\n| element | payments fall | spreadsheet `type` |\n| --- | --- | --- |\n| `fin.timing.arrears` | at the end of each period (an ordinary annuity: a loan) | `0` |\n| `fin.timing.advance` | at the start of each period (an annuity due: a lease, rent) | `1` |\n\nIts name stands in every type position as written, with no import (`fin.timing t`, `x is fin.timing`); its\nelements and namespace forms are reached through the module. A timing read from configuration converts with\n`fin.timing(s)`, which raises for a name that is no element:\n"
+          "markdown": "\n## Overview\n\n`fin.timing` is a builtin enum of the module [fin](kavun:module/fin) ([enum](kavun:type/enum) describes every\nenum). Every time-value-of-money and schedule function takes one, required — `payment`, `present_value`,\n`future_value`, `periods`, `rate`, `annuity_factor_pv`, `annuity_factor_fv`, `balance`, `charge_part`,\n`principal_part`:\n\n| element | payments fall | spreadsheet `type` |\n| --- | --- | --- |\n| `fin.timing.arrears` | at the end of each period (an ordinary annuity: a loan) | `0` |\n| `fin.timing.advance` | at the start of each period (an annuity due: a lease, rent) | `1` |\n\nIts name stands in every type position as written, with no import (`fin.timing t`, `x is fin.timing`); its\nelements and namespace forms are reached through the module; they hold no value. A timing read from configuration\nconverts with `fin.timing(s)`, which raises for a name that is no element, or with\n[`fin.parse_timing(s)`](kavun:module/fin/parse_timing), which ignores case and separators and takes a default:\n"
         },
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.timing t = fin.timing(\"advance\")\nt                                                              // => fin.timing.advance\nfin.annuity_factor_pv(0.05d, 10, t, 4, rounding.half_even)     // => 8.1078d\nfin.timing(\"end\")                                              // Error: conversion\nfin.payment(0.005d, 60, 25000, 0, \"arrears\", 2, rounding.half_even)   // Error: invalid_argument_type",
-          "line": 42
+          "line": 39
         }
       ],
       "pos": {
         "file": "stdlib/fin/enums.go",
-        "line": 50
+        "line": 47
       },
       "members": [],
       "elements": [
@@ -21883,7 +21978,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 255
+            "line": 258
           }
         },
         {
@@ -21914,7 +22009,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 223
+            "line": 226
           }
         },
         {
@@ -21949,7 +22044,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 237
+            "line": 240
           }
         },
         {
@@ -21975,7 +22070,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 170
+            "line": 173
           }
         },
         {
@@ -22178,7 +22273,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 265
+            "line": 268
           }
         },
         {
@@ -22213,7 +22308,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 190
+            "line": 193
           }
         },
         {
@@ -22239,7 +22334,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 212
+            "line": 215
           }
         },
         {
@@ -22265,7 +22360,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 180
+            "line": 183
           }
         },
         {
@@ -22301,7 +22396,7 @@
           ],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 134
+            "line": 137
           }
         },
         {
@@ -22332,7 +22427,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fs/file_members.go",
-            "line": 152
+            "line": 155
           }
         }
       ]
@@ -27242,7 +27337,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Overview\n\n`rounding` is a builtin enum: a fixed set of names, declared by Kavun itself, as a script declares its own with\n`type name = enum { … }` ([enum](kavun:type/enum) describes every enum: its text, its order, its operators, its\nkeys). Its name stands in every type position and is the namespace of its elements in every script, as a builtin\ntype's name is. A rounding parameter takes an element only — never the element's name as a string, so a misspelled\nmode is a compile error, not a run-time one:\n"
+          "markdown": "\n## Overview\n\n`rounding` is a builtin enum: a closed set of named elements holding no value, declared by Kavun itself, as a\nscript declares its own with `type name = enum { … }` ([enum](kavun:type/enum) describes every enum: its faces,\nits text, its order, its operators). Its name stands in every type position and is the namespace of its elements in every script, as a builtin\ntype's name is. A rounding parameter takes an element only — never the element's name as a string, so a misspelled\nmode is a compile error, not a run-time one:\n"
         },
         {
           "kind": "example",
@@ -27251,12 +27346,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nThe seven elements are Python's `decimal` modes, lowercased and without the `ROUND_` prefix — so `down` means\n*toward zero*, as it does in Python, and the directions toward −∞ / +∞ are `floor` / `ceiling`:\n\n| element | rule | `2.5d` → 0 | `-2.5d` → 0 | `2.345d` → 2 | `-2.345d` → 2 | Python |\n| --- | --- | --- | --- | --- | --- | --- |\n| `rounding.ceiling` | toward +∞ | `3d` | `-2d` | `2.35d` | `-2.34d` | `ROUND_CEILING` |\n| `rounding.floor` | toward −∞ | `2d` | `-3d` | `2.34d` | `-2.35d` | `ROUND_FLOOR` |\n| `rounding.down` | toward zero (truncate) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_DOWN` |\n| `rounding.up` | away from zero | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_UP` |\n| `rounding.half_down` | nearest, ties toward zero | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_DOWN` |\n| `rounding.half_up` | nearest, ties away from zero (\"schoolbook\") | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_HALF_UP` |\n| `rounding.half_even` | nearest, ties to even (banker's) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_EVEN` |\n\n## A mode from configuration\n\nWhere the rule is configuration — text read from a file or a request — convert it with `rounding(s)`: the element\nwhose name is exactly `s`, and a `conversion` error for any other text, so a misconfigured mode fails loudly and\nnever falls back to a default. `s in rounding` tests a name first.\n"
+          "markdown": "\nThe seven elements are Python's `decimal` modes, lowercased and without the `ROUND_` prefix — so `down` means\n*toward zero*, as it does in Python, and the directions toward −∞ / +∞ are `floor` / `ceiling`:\n\n| element | rule | `2.5d` → 0 | `-2.5d` → 0 | `2.345d` → 2 | `-2.345d` → 2 | Python |\n| --- | --- | --- | --- | --- | --- | --- |\n| `rounding.ceiling` | toward +∞ | `3d` | `-2d` | `2.35d` | `-2.34d` | `ROUND_CEILING` |\n| `rounding.floor` | toward −∞ | `2d` | `-3d` | `2.34d` | `-2.35d` | `ROUND_FLOOR` |\n| `rounding.down` | toward zero (truncate) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_DOWN` |\n| `rounding.up` | away from zero | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_UP` |\n| `rounding.half_down` | nearest, ties toward zero | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_DOWN` |\n| `rounding.half_up` | nearest, ties away from zero (\"schoolbook\") | `3d` | `-3d` | `2.35d` | `-2.35d` | `ROUND_HALF_UP` |\n| `rounding.half_even` | nearest, ties to even (banker's) | `2d` | `-2d` | `2.34d` | `-2.34d` | `ROUND_HALF_EVEN` |\n\n## A mode from configuration\n\nWhere the rule is configuration — text read from a file or a request — convert it with `rounding(s)`: the element\nwhose name is exactly `s`, and a `conversion` error for any other text, so a misconfigured mode fails loudly and\nnever falls back to a default. [`parse_rounding(s)`](kavun:builtin/parse_rounding) is the lenient reader: it\nignores case, spaces, `_`, `-`, `/` and `.` (`\"HALF-EVEN\"` reads as `half_even`), and with a default it answers the\ndefault for text that names no mode — `parse_rounding(s, undefined) != undefined` tests whether a text names one.\nThe elements are `array(rounding)`, in the order above; they hold no value.\n"
         },
         {
           "kind": "example",
-          "code": "rule := \"half_even\"                       // typically read from configuration\n(2.345d).round(2, rounding(rule))         // => 2.34d\nrounding(\"bank\")                          // Error: conversion\n\"half_up\" in rounding                     // => true\nkeys(rounding)                            // => [\"ceiling\", \"floor\", \"down\", \"up\", \"half_down\", \"half_up\", \"half_even\"]",
-          "line": 47
+          "code": "rule := \"half_even\"                       // typically read from configuration\n(2.345d).round(2, rounding(rule))         // => 2.34d\nrounding(\"bank\")                          // Error: conversion\nparse_rounding(\"Half Even\")               // => rounding.half_even\nparse_rounding(\"bank\", undefined) != undefined   // => false\narray(rounding).map(e => e.string())      // => [\"ceiling\", \"floor\", \"down\", \"up\", \"half_down\", \"half_up\", \"half_even\"]",
+          "line": 50
         },
         {
           "kind": "text",
@@ -27265,7 +27360,7 @@
       ],
       "pos": {
         "file": "core/rounding.go",
-        "line": 57
+        "line": 61
       },
       "members": [],
       "elements": [
@@ -39680,12 +39775,21 @@
           {
             "kind": "example",
             "code": "array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument",
-            "line": 952
+            "line": 949
+          },
+          {
+            "kind": "text",
+            "markdown": "\nGiven the name of an enum type, `array(T)` answers the enum's elements in declaration order, a new mutable array\nat every evaluation. The name is no value, so this form takes it alone: `array(T, n)` and a spread `array(T...)`\nare compile errors.\n"
+          },
+          {
+            "kind": "example",
+            "code": "type status = enum { pending, shipped, delivered }\narray(status)                        // => [status.pending, status.shipped, status.delivered]\narray(status).map(e => e.string())   // => [\"pending\", \"shipped\", \"delivered\"]\na := array(status)\na.push_in_place(status.pending)\n[a.len(), array(status).len()]       // => [4, 3]",
+            "line": 957
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 955
+          "line": 965
         }
       },
       {
@@ -39718,12 +39822,12 @@
           {
             "kind": "example",
             "code": "bool(0.0)             // => false — bool(x) is a numeric zero test / text parse\nbool(\"false\")         // => false — parses; distinct from is_true(\"false\"), which is true (non-empty)",
-            "line": 1284
+            "line": 1294
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1288
+          "line": 1298
         }
       },
       {
@@ -39756,12 +39860,12 @@
           {
             "kind": "example",
             "code": "byte(999)             // Error: conversion — out of the octet range",
-            "line": 1301
+            "line": 1311
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1304
+          "line": 1314
         }
       },
       {
@@ -39799,12 +39903,12 @@
           {
             "kind": "example",
             "code": "bytes(b\"ab\")          // => bytes([97, 98]) — mutable; the literal itself stays an immutable constant",
-            "line": 926
+            "line": 923
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 929
+          "line": 926
         }
       },
       {
@@ -39836,7 +39940,7 @@
           {
             "kind": "example",
             "code": "copy(x)                                      // deep mutable copy",
-            "line": 785,
+            "line": 782,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -39847,7 +39951,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 790
+          "line": 787
         }
       },
       {
@@ -39879,14 +39983,14 @@
           {
             "kind": "example",
             "code": "copy_shallow(x)                              // shallow mutable copy (array/dict/record only — elsewhere unobservable)",
-            "line": 810,
+            "line": 807,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 813
+          "line": 810
         }
       },
       {
@@ -39930,7 +40034,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1055
+          "line": 1065
         }
       },
       {
@@ -39963,12 +40067,12 @@
           {
             "kind": "example",
             "code": "decimal(\"bad\")        // Error: conversion — parse always raises on invalid input",
-            "line": 1266
+            "line": 1276
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1269
+          "line": 1279
         }
       },
       {
@@ -40000,7 +40104,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 989
+          "line": 999
         }
       },
       {
@@ -40032,7 +40136,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1336
+          "line": 1346
         }
       },
       {
@@ -40069,7 +40173,7 @@
           {
             "kind": "example",
             "code": "error(\"msg\")                                 // error value with a string payload\nerror({code: 42})                            // error value with a structured payload",
-            "line": 462
+            "line": 459
           },
           {
             "kind": "text",
@@ -40078,7 +40182,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 469
+          "line": 466
         }
       },
       {
@@ -40111,12 +40215,12 @@
           {
             "kind": "example",
             "code": "float(\"3.14\")         // => 3.14",
-            "line": 1252
+            "line": 1262
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1255
+          "line": 1265
         }
       },
       {
@@ -40160,7 +40264,7 @@
           {
             "kind": "example",
             "code": "format(x); format(template, args)            // render one value / runtime template formatting (see below)",
-            "line": 648,
+            "line": 645,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40171,7 +40275,7 @@
           {
             "kind": "example",
             "code": "format(\"hello {x} from {y}!\", {x: \"Kavun\", y: \"Kherson\"})  // => \"hello Kavun from Kherson!\"\nformat(\"hello {0} from {1}!\", [\"Kavun\", \"Kherson\"])        // => \"hello Kavun from Kherson!\"\nformat(\"pi = {x:.3f}\", {x: 3.14159})                       // => \"pi = 3.142\"\nformat(\"n = {x:{fmt}}\", {x: 42, fmt: \"05d\"})               // => \"n = 00042\"",
-            "line": 652
+            "line": 649
           },
           {
             "kind": "text",
@@ -40180,7 +40284,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 664
+          "line": 661
         }
       },
       {
@@ -40212,7 +40316,7 @@
           {
             "kind": "example",
             "code": "freeze(x)                                    // deep copy, then deep-immutable; source untouched",
-            "line": 830,
+            "line": 827,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40223,7 +40327,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 846
+          "line": 843
         }
       },
       {
@@ -40255,14 +40359,14 @@
           {
             "kind": "example",
             "code": "freeze_shallow(x)                            // x, header marked immutable; needs `x = freeze_shallow(x)` to stick",
-            "line": 858,
+            "line": 855,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 861
+          "line": 858
         }
       },
       {
@@ -40295,12 +40399,12 @@
           {
             "kind": "example",
             "code": "int(\"42\")             // => 42\nint(\"bad\")            // Error: conversion: cannot convert string to int\n\"bad\".int(0)          // => 0 — explicit fallback: the member form's trailing default",
-            "line": 1236
+            "line": 1246
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1241
+          "line": 1251
         }
       },
       {
@@ -40521,21 +40625,21 @@
             "type": "array"
           }
         ],
-        "summary": "Answer the keys of a `dict` or a `record` as a new array, sorted — or the element names of an enum.",
+        "summary": "Answer the keys of a `dict` or a `record` as a new array, sorted.",
         "doc": [
           {
             "kind": "text",
-            "markdown": "For a dict it is [`d.keys()`](kavun:type/dict/keys); a record, which has no members, has its keys here. The name of\nan [enum](kavun:type/enum) is no value, but `keys(status)` is written with it: the names of its elements, in\ndeclaration order. Any other value raises.\n"
+            "markdown": "For a dict it is [`d.keys()`](kavun:type/dict/keys); a record, which has no members, has its keys here. Any other\nvalue raises. The name of an [enum](kavun:type/enum) is no value: the names of its elements are\n`array(status).map(e => e.string())`.\n"
           },
           {
             "kind": "example",
-            "code": "keys({b: 2, a: 1})                // => [\"a\", \"b\"]\nkeys(dict({z: 1, y: 2}))          // => [\"y\", \"z\"]\ntype status = enum { pending, shipped }\nkeys(status)                      // => [\"pending\", \"shipped\"]\nkeys([1, 2])                      // Error: invalid_argument_type",
-            "line": 1389
+            "code": "keys({b: 2, a: 1})                // => [\"a\", \"b\"]\nkeys(dict({z: 1, y: 2}))          // => [\"y\", \"z\"]\nkeys([1, 2])                      // Error: invalid_argument_type",
+            "line": 1399
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1396
+          "line": 1404
         }
       },
       {
@@ -40573,11 +40677,11 @@
           },
           {
             "kind": "text",
-            "markdown": "\n`len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol\ntext, as a `string` parameter takes them: their length is 1. The name of an [enum](kavun:type/enum) is no value,\nbut `len(status)` is written with it: the count of its elements.\n"
+            "markdown": "\n`len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol\ntext, as a `string` parameter takes them: their length is 1. The name of an [enum](kavun:type/enum) is no value:\nthe count of its elements is `array(status).len()`.\n"
           },
           {
             "kind": "example",
-            "code": "len(\"héllo\")       // => 5\nlen(5)             // Error: invalid_argument_type\nlen('a')           // => 1\ntype status = enum { pending, shipped }\nlen(status)        // => 2",
+            "code": "len(\"héllo\")       // => 5\nlen(5)             // Error: invalid_argument_type\nlen('a')           // => 1\ntype status = enum { pending, shipped }\narray(status).len()   // => 2",
             "line": 307
           }
         ],
@@ -40629,12 +40733,12 @@
           {
             "kind": "example",
             "code": "max(3, 1, 2)             // => 3\nmax([3, 1, 2])           // => 3\n[[3, 1], [2]].map(max)   // => [3, 2]\nmax([])                  // Error: not_found",
-            "line": 381
+            "line": 378
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 387
+          "line": 384
         }
       },
       {
@@ -40680,7 +40784,7 @@
           {
             "kind": "example",
             "code": "min(xs); max(xs)                 // the smallest/largest ELEMENT: xs.min(), xs.max()\nmin(a, b, ...); max(a, b, ...)   // the smallest/largest ARGUMENT",
-            "line": 342,
+            "line": 339,
             "norun": true,
             "reason": "a signature summary"
           },
@@ -40691,12 +40795,61 @@
           {
             "kind": "example",
             "code": "min(3, 1, 2)             // => 1\nmin(\"banana\", \"apple\")   // => \"apple\"\nmin([3, 1, 2])           // => 1 — one sequence: its smallest element\nmin(\"cab\")               // => 'a'\n[[3, 1], [2]].map(min)   // => [1, 2]\n[4, 2, 5].reduce(9, min) // => 2\nmin([])                  // Error: not_found\nmin(5)                   // Error: invalid_argument_type\nmin([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing\nmin()                    // Error: wrong_num_arguments",
-            "line": 358
+            "line": 355
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 370
+          "line": 367
+        }
+      },
+      {
+        "name": "parse_rounding",
+        "pure": true,
+        "signature": {
+          "template": "(string s[, rounding ?default])",
+          "arity": 1,
+          "variadic": true,
+          "readings": [
+            {
+              "params": [
+                {
+                  "name": "s",
+                  "type": "string"
+                },
+                {
+                  "name": "default",
+                  "type": "rounding",
+                  "optional": 1,
+                  "soft": true
+                }
+              ]
+            }
+          ]
+        },
+        "result": "rounding ?value",
+        "results": [
+          {
+            "name": "value",
+            "type": "rounding",
+            "soft": true
+          }
+        ],
+        "summary": "Answer the [`rounding`](kavun:type/rounding) mode the text `s` names, read leniently: the reader of a mode stored as text.",
+        "doc": [
+          {
+            "kind": "text",
+            "markdown": "The text is compared with each mode's name ignoring case, spaces, `_`, `-`, `/` and `.`, so `\"HALF_EVEN\"`,\n`\"half-even\"` and `\"Half Even\"` all read as `rounding.half_even`. Text that names no mode answers `default` when one\nis passed — an element of `rounding`, or `undefined` —, else raises `conversion`. `rounding(s)` is the enum's exact\nconversion: the element whose name is `s`, as `string(e)` writes it.\n"
+          },
+          {
+            "kind": "example",
+            "code": "parse_rounding(\"HALF_EVEN\")                  // => rounding.half_even\nparse_rounding(\"half-up\")                    // => rounding.half_up\nparse_rounding(\" Ceiling \")                  // => rounding.ceiling\nparse_rounding(\"bank\", rounding.half_even)   // => rounding.half_even\nparse_rounding(\"bank\", undefined)            // => undefined\nparse_rounding(\"bank\")                       // Error: conversion\nparse_rounding(2)                            // Error: invalid_argument_type\nparse_rounding(\"bank\", \"half_up\")            // Error: invalid_argument_type",
+            "line": 1439
+          }
+        ],
+        "pos": {
+          "file": "vm/builtins.go",
+          "line": 1449
         }
       },
       {
@@ -40733,14 +40886,14 @@
           {
             "kind": "example",
             "code": "raise(err)                                   // raise an error so a deferred recover() can catch it",
-            "line": 498,
+            "line": 495,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 501
+          "line": 498
         }
       },
       {
@@ -40793,7 +40946,7 @@
           {
             "kind": "example",
             "code": "range({start: 1, stop: 4})  // => range(1, 4) — rebuilds from a components record\nrange(1..4)                 // => range(1, 4) — a range answers itself: it is immutable, so it is its own copy",
-            "line": 566
+            "line": 563
           },
           {
             "kind": "text",
@@ -40802,7 +40955,7 @@
           {
             "kind": "example",
             "code": "range(0, 10)                                 // range(start, stop[, step]) — sugar: 0..10, 0..10:step",
-            "line": 571
+            "line": 568
           },
           {
             "kind": "text",
@@ -40811,12 +40964,12 @@
           {
             "kind": "example",
             "code": "range(byte(1), 3)            // => range(1, 3)\nrange(0, true)               // => range(0, 1)\nrange(int(\"1\"), 3)           // => range(1, 3)\nrange(5)                     // Error: conversion: cannot convert int to range — one int is no count: range(0, 5)\nrange(1.0, 3)                // Error: invalid_argument_type\nrange(\"1\", 3)                // Error: invalid_argument_type\nrange({start: 1.5, stop: 4}) // Error: conversion: r.start is float, not an int\nrange({start: 0, stop: 4, step: 0}) // Error: conversion: r.step must be greater than 0, got 0\n0..\"2\"                       // Error: invalid_argument_type",
-            "line": 581
+            "line": 578
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 592
+          "line": 589
         }
       },
       {
@@ -40848,7 +41001,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1001
+          "line": 1011
         }
       },
       {
@@ -40880,7 +41033,7 @@
         "doc": [],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1360
+          "line": 1370
         }
       },
       {
@@ -40907,7 +41060,7 @@
           {
             "kind": "example",
             "code": "recover()                                    // inside a deferred function, return & clear the in-flight error",
-            "line": 552
+            "line": 549
           },
           {
             "kind": "text",
@@ -40916,7 +41069,7 @@
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 557
+          "line": 554
         }
       },
       {
@@ -40953,19 +41106,19 @@
           {
             "kind": "example",
             "code": "regex(\"[0-9]+\")          // => regex(\"[0-9]+\")\nregex(\"[0-9]+\") == re\"[0-9]+\"   // => true\nregex()                  // => regex(\"\")\nregex(\"(\")               // Error: conversion\nregex(1)                 // Error: conversion",
-            "line": 1116
+            "line": 1126
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1123
+          "line": 1133
         }
       },
       {
         "name": "remove",
         "pure": true,
         "signature": {
-          "template": "(dict | record obj, string | enum key)",
+          "template": "(dict | record obj, string key)",
           "arity": 2,
           "variadic": false,
           "readings": [
@@ -40977,7 +41130,7 @@
                 },
                 {
                   "name": "key",
-                  "type": "string | enum"
+                  "type": "string"
                 }
               ]
             }
@@ -40994,21 +41147,21 @@
           {
             "kind": "example",
             "code": "remove(obj, \"key\")                           // returns obj without \"key\"; does not mutate obj",
-            "line": 1427,
+            "line": 1460,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1430
+          "line": 1463
         }
       },
       {
         "name": "remove_in_place",
         "pure": false,
         "signature": {
-          "template": "(dict | record obj, string | enum key)",
+          "template": "(dict | record obj, string key)",
           "arity": 2,
           "variadic": false,
           "readings": [
@@ -41020,7 +41173,7 @@
                 },
                 {
                   "name": "key",
-                  "type": "string | enum"
+                  "type": "string"
                 }
               ]
             }
@@ -41037,14 +41190,14 @@
           {
             "kind": "example",
             "code": "remove_in_place(obj, \"key\")                  // mutates a record/dict in place",
-            "line": 1438,
+            "line": 1471,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1441
+          "line": 1474
         }
       },
       {
@@ -41080,14 +41233,14 @@
           {
             "kind": "example",
             "code": "require(cond, payload)                       // input check: undefined if cond is true, else raise kind \"requirement\"",
-            "line": 532,
+            "line": 529,
             "norun": true,
             "reason": "a signature summary"
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 535
+          "line": 532
         }
       },
       {
@@ -41124,12 +41277,12 @@
           {
             "kind": "example",
             "code": "rune(65)             // => 'A'\nrune(b'A')           // => 'A'\nrune(b'\\xe9')        // => '\\udce9' — the octet's escape, never U+00E9\nrune(b'\\xe9').byte() // => byte(233)\nrune(55296)          // Error: conversion",
-            "line": 1319
+            "line": 1329
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1326
+          "line": 1336
         }
       },
       {
@@ -41167,12 +41320,12 @@
           {
             "kind": "example",
             "code": "runes(\"abc\")          // => u\"abc\"",
-            "line": 902
+            "line": 899
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 905
+          "line": 902
         }
       },
       {
@@ -41210,12 +41363,12 @@
           {
             "kind": "example",
             "code": "string(99)            // => \"99\"\nstring(bytes([0x61, 0x80])) // => \"a\\x80\" — total: the octets as they are, exactly .string()\nstring(undefined)     // Error: conversion — absence has no textual form",
-            "line": 876
+            "line": 873
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 881
+          "line": 878
         }
       },
       {
@@ -41260,12 +41413,12 @@
           {
             "kind": "example",
             "code": "time(\"2024-01-01\")    // time value (the canonical grammar; anything else names its layout)\ntime(\"01/02/2024\", \"%d/%m/%Y\")  // time value -- the second argument is the layout",
-            "line": 1014
+            "line": 1024
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1018
+          "line": 1028
         }
       },
       {
@@ -41339,12 +41492,12 @@
           {
             "kind": "example",
             "code": "uuid(\"F81D4FAE-7DEC-11D0-A765-00A0C91E6BF6\")   // => uuid(\"f81d4fae-7dec-11d0-a765-00a0c91e6bf6\")\nuuid()                                         // => uuid(\"00000000-0000-0000-0000-000000000000\")\nuuid(\"bad\")                                    // Error: conversion\nuuid(1)                                        // Error: conversion",
-            "line": 1095
+            "line": 1105
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1101
+          "line": 1111
         }
       },
       {
@@ -41371,21 +41524,21 @@
             "type": "array"
           }
         ],
-        "summary": "Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order — or the elements of an enum.",
+        "summary": "Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order.",
         "doc": [
           {
             "kind": "text",
-            "markdown": "For a dict it is [`d.values()`](kavun:type/dict/values). The name of an [enum](kavun:type/enum) is no value, but\n`values(status)` is written with it: its elements, in declaration order. Any other value raises.\n"
+            "markdown": "For a dict it is [`d.values()`](kavun:type/dict/values). Any other value raises. The name of an\n[enum](kavun:type/enum) is no value: its elements, in declaration order, are `array(status)`.\n"
           },
           {
             "kind": "example",
-            "code": "values({b: 2, a: 1})              // => [1, 2]\ntype status = enum { pending, shipped }\nvalues(status)                    // => [status.pending, status.shipped]\nvalues(\"ab\")                      // Error: invalid_argument_type",
-            "line": 1410
+            "code": "values({b: 2, a: 1})              // => [1, 2]\nvalues(\"ab\")                      // Error: invalid_argument_type",
+            "line": 1418
           }
         ],
         "pos": {
           "file": "vm/builtins.go",
-          "line": 1416
+          "line": 1422
         }
       }
     ]
@@ -41713,7 +41866,7 @@
       "doc": [
         {
           "kind": "text",
-          "markdown": "The module exports four builtin enums. Their names stand in every type position as written, with no import\n(`calendar.month m`, `x is calendar.weekday`); their elements and the other forms that name an enum — the\nconversion `calendar.month(s)`, `for name, m in calendar.month`, `len`, `keys`, `values`, `s in calendar.month` —\nare reached through the module:\n\n| enum | elements | answered or taken by |\n| --- | --- | --- |\n| [`calendar.month`](kavun:type/calendar.month) | `january` … `december` | `date.month()`, `time.month()` |\n| [`calendar.weekday`](kavun:type/calendar.weekday) | `monday` … `sunday` (ISO 8601 order) | `date.weekday()`, `time.weekday()` |\n| [`calendar.frequency`](kavun:type/calendar.frequency) | `annual`, `semiannual`, `quarterly`, `monthly`, `weekly`, `daily` | [`per_year`](kavun:module/calendar/per_year) |\n| [`calendar.month_step`](kavun:type/calendar.month_step) | `clamp`, `keep_month_end` | `add_months`, `add_years`, `months_since` |\n"
+          "markdown": "The module exports four builtin enums. Their names stand in every type position as written, with no import\n(`calendar.month m`, `x is calendar.weekday`); their elements and the other forms that name an enum — the\nconversion `calendar.month(s)`, `for m in calendar.month` and `array(calendar.month)`, the elements in\ndeclaration order — are reached through the module:\n\n| enum | elements | answered or taken by |\n| --- | --- | --- |\n| [`calendar.month`](kavun:type/calendar.month) | `january` … `december` | `date.month()`, `time.month()` |\n| [`calendar.weekday`](kavun:type/calendar.weekday) | `monday` … `sunday` (ISO 8601 order) | `date.weekday()`, `time.weekday()` |\n| [`calendar.frequency`](kavun:type/calendar.frequency) | `annual`, `semiannual`, `quarterly`, `monthly`, `weekly`, `daily` | [`per_year`](kavun:module/calendar/per_year) |\n| [`calendar.month_step`](kavun:type/calendar.month_step) | `clamp`, `keep_month_end` | `add_months`, `add_years`, `months_since` |\n"
         },
         {
           "kind": "example",
@@ -41731,12 +41884,21 @@
         },
         {
           "kind": "text",
-          "markdown": "\n**Failures.** A parameter declared an enum takes an element of it only: text raises `invalid_argument_type`, with a\nhint writing the element when the text names one (`calendar.frequency(s)` converts text read at run time). A number\noutside a helper's range raises `invalid_value`."
+          "markdown": "\n**Text.** `calendar.month(s)` and its siblings are the enums' exact conversions: the element whose name is `s`.\nThe parse functions — [`parse_month`](kavun:module/calendar/parse_month), [`parse_weekday`](kavun:module/calendar/parse_weekday),\n[`parse_frequency`](kavun:module/calendar/parse_frequency), [`parse_month_step`](kavun:module/calendar/parse_month_step) — read text leniently, ignoring case,\nspaces, `_`, `-`, `/` and `.`, and also read the `short` and `long` fields of a month's or a weekday's value; with\na default they answer it for text that names no element.\n"
+        },
+        {
+          "kind": "example",
+          "code": "calendar := import(\"calendar\")\ncalendar.parse_month(\"Dec\")                              // => calendar.month.december\ncalendar.parse_weekday(\"sat\", undefined) != undefined    // => true",
+          "line": 56
+        },
+        {
+          "kind": "text",
+          "markdown": "\n**Failures.** A parameter declared an enum takes an element of it only: text raises `invalid_argument_type`, with a\nhint writing the element when the text names one (`calendar.frequency(s)` converts text read at run time). A number\noutside a helper's range raises `invalid_value`; text a parse function cannot read without a default raises\n`conversion`."
         }
       ],
       "pos": {
         "file": "stdlib/calendar/calendar.go",
-        "line": 53
+        "line": 66
       },
       "functions": [
         {
@@ -41768,12 +41930,12 @@
             {
               "kind": "example",
               "code": "calendar := import(\"calendar\")\ncalendar.month_number(calendar.month.march)    // => 3\ncalendar.month_number(d\"2026-08-29\".month())   // => 8\ncalendar.month_number(3)                       // Error: invalid_argument_type",
-              "line": 58
+              "line": 71
             }
           ],
           "pos": {
             "file": "stdlib/calendar/calendar.go",
-            "line": 64
+            "line": 77
           }
         },
         {
@@ -41805,12 +41967,208 @@
             {
               "kind": "example",
               "code": "calendar := import(\"calendar\")\ncalendar.month_of(1)     // => calendar.month.january\ncalendar.month_of(12)    // => calendar.month.december\ncalendar.month_of(13)    // Error: invalid_value\ncalendar.month_of(\"1\")   // Error: invalid_argument_type",
-              "line": 76
+              "line": 89
             }
           ],
           "pos": {
             "file": "stdlib/calendar/calendar.go",
-            "line": 83
+            "line": 96
+          }
+        },
+        {
+          "name": "parse_frequency",
+          "pure": true,
+          "signature": {
+            "template": "(string s[, calendar.frequency ?default])",
+            "arity": 1,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "calendar.frequency",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "calendar.frequency ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "calendar.frequency",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the frequency the text `s` names, read leniently: the reader of a frequency stored as text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The text is compared with each frequency's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no\nfrequency answers `default` when one is passed — a `calendar.frequency`, or `undefined` —, else raises\n`conversion`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "calendar := import(\"calendar\")\ncalendar.parse_frequency(\"Semi-Annual\")                    // => calendar.frequency.semiannual\ncalendar.parse_frequency(\"QUARTERLY\")                      // => calendar.frequency.quarterly\ncalendar.parse_frequency(\"fortnightly\", undefined)         // => undefined\ncalendar.parse_frequency(\"fortnightly\")                    // Error: conversion",
+              "line": 213
+            }
+          ],
+          "pos": {
+            "file": "stdlib/calendar/calendar.go",
+            "line": 220
+          }
+        },
+        {
+          "name": "parse_month",
+          "pure": true,
+          "signature": {
+            "template": "(string s[, calendar.month ?default])",
+            "arity": 1,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "calendar.month",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "calendar.month ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "calendar.month",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the month the text `s` names, read leniently: the reader of a month stored as text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each month's name (`\"september\"`) and the\n`short` and `long` fields of its value (`\"Sep\"`, `\"September\"`). Text that names no month answers `default` when one\nis passed — a `calendar.month`, or `undefined` —, else raises `conversion`. `calendar.month(s)` is the enum's exact\nconversion.\n"
+            },
+            {
+              "kind": "example",
+              "code": "calendar := import(\"calendar\")\ncalendar.parse_month(\"Mar\")                                  // => calendar.month.march\ncalendar.parse_month(\"march\")                                // => calendar.month.march\ncalendar.parse_month(\"MARCH\")                                // => calendar.month.march\ncalendar.parse_month(\"sep.\")                                 // => calendar.month.september\ncalendar.parse_month(\"Marz\", undefined)                      // => undefined\ncalendar.parse_month(\"Marz\", calendar.month.january)         // => calendar.month.january\ncalendar.parse_month(\"Marz\")                                 // Error: conversion\ncalendar.parse_month(3)                                      // Error: invalid_argument_type",
+              "line": 170
+            }
+          ],
+          "pos": {
+            "file": "stdlib/calendar/calendar.go",
+            "line": 181
+          }
+        },
+        {
+          "name": "parse_month_step",
+          "pure": true,
+          "signature": {
+            "template": "(string s[, calendar.month_step ?default])",
+            "arity": 1,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "calendar.month_step",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "calendar.month_step ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "calendar.month_step",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the end-of-month rule the text `s` names, read leniently: the reader of a rule stored as text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The text is compared with each rule's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no rule\nanswers `default` when one is passed — a `calendar.month_step`, or `undefined` —, else raises `conversion`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "calendar := import(\"calendar\")\ncalendar.parse_month_step(\"Keep Month-End\")                 // => calendar.month_step.keep_month_end\ncalendar.parse_month_step(\"CLAMP\")                          // => calendar.month_step.clamp\ncalendar.parse_month_step(\"last_day\", undefined)            // => undefined\ncalendar.parse_month_step(\"last_day\")                       // Error: conversion",
+              "line": 231
+            }
+          ],
+          "pos": {
+            "file": "stdlib/calendar/calendar.go",
+            "line": 238
+          }
+        },
+        {
+          "name": "parse_weekday",
+          "pure": true,
+          "signature": {
+            "template": "(string s[, calendar.weekday ?default])",
+            "arity": 1,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "calendar.weekday",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "calendar.weekday ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "calendar.weekday",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the weekday the text `s` names, read leniently: the reader of a weekday stored as text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each weekday's name (`\"thursday\"`) and the\n`short` and `long` fields of its value (`\"Thu\"`, `\"Thursday\"`). Text that names no weekday answers `default` when\none is passed — a `calendar.weekday`, or `undefined` —, else raises `conversion`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "calendar := import(\"calendar\")\ncalendar.parse_weekday(\"Thu\")                    // => calendar.weekday.thursday\ncalendar.parse_weekday(\"THURSDAY\")               // => calendar.weekday.thursday\ncalendar.parse_weekday(\"thu.\")                   // => calendar.weekday.thursday\ncalendar.parse_weekday(\"Thurs\", undefined)       // => undefined\ncalendar.parse_weekday(\"Thurs\")                  // Error: conversion",
+              "line": 193
+            }
+          ],
+          "pos": {
+            "file": "stdlib/calendar/calendar.go",
+            "line": 201
           }
         },
         {
@@ -41846,12 +42204,12 @@
             {
               "kind": "example",
               "code": "calendar := import(\"calendar\")\ncalendar.per_year(calendar.frequency.monthly)              // => 12\ncalendar.per_year(calendar.frequency.daily)                // => 365\ncalendar.per_year(calendar.frequency(\"semiannual\"))        // => 2 — text read at run time\ncalendar.per_year(\"monthly\")                               // Error: invalid_argument_type",
-              "line": 133
+              "line": 146
             }
           ],
           "pos": {
             "file": "stdlib/calendar/calendar.go",
-            "line": 140
+            "line": 153
           }
         },
         {
@@ -41883,12 +42241,12 @@
             {
               "kind": "example",
               "code": "calendar := import(\"calendar\")\ncalendar.weekday_number(calendar.weekday.monday)   // => 1\ncalendar.weekday_number(d\"2026-12-20\".weekday())   // => 7 — a Sunday",
-              "line": 95
+              "line": 108
             }
           ],
           "pos": {
             "file": "stdlib/calendar/calendar.go",
-            "line": 100
+            "line": 113
           }
         },
         {
@@ -41920,12 +42278,12 @@
             {
               "kind": "example",
               "code": "calendar := import(\"calendar\")\ncalendar.weekday_of(1)   // => calendar.weekday.monday\ncalendar.weekday_of(7)   // => calendar.weekday.sunday\ncalendar.weekday_of(0)   // Error: invalid_value — Sunday is 7",
-              "line": 112
+              "line": 125
             }
           ],
           "pos": {
             "file": "stdlib/calendar/calendar.go",
-            "line": 118
+            "line": 131
           }
         }
       ],
@@ -42328,7 +42686,7 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.payment(0.005d, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)   // => -483.32d — a 60-month loan at 0.5% a month",
-          "line": 44
+          "line": 42
         },
         {
           "kind": "text",
@@ -42337,7 +42695,7 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.days_between(date(\"2026-01-01\"), d\"2026-03-01\", fin.day_count.act_360)   // => 59\nfin.days_between(date(20454), d\"2026-03-01\", fin.day_count.act_360)          // => 59 — epoch days, converted\nfin.days_between(\"2026-01-01\", d\"2026-03-01\", fin.day_count.act_360)         // Error: invalid_argument_type\nfin.days_between(time(\"2026-01-01T00:00:00Z\"), d\"2026-03-01\", fin.day_count.act_360)  // Error: invalid_argument_type\nfin.payment(decimal(\"0.005\"), int(\"60\"), decimal(\"25000\"), 0, fin.timing.arrears, 2, rounding.half_even) // => -483.32d\nfin.payment(\"0.005\", 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)     // Error: invalid_argument_type\nfin.payment(0.005d, 60.0, 25000, 0, fin.timing.arrears, 2, rounding.half_even)    // Error: invalid_argument_type\nfin.payment(0.005, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)       // Error: invalid_argument_type",
-          "line": 61
+          "line": 59
         },
         {
           "kind": "text",
@@ -42346,16 +42704,16 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nbands := import(\"json\").decode(`[{\"from\": \"2026-01-01\", \"rate\": \"0.04\"}, {\"from\": \"2026-07-01\", \"rate\": \"0.02\"}]`)\ndr := fin.dated_rates(bands.map(b => b + {from: date(b.from), rate: decimal(b.rate)}))\ndr.at(d\"2026-08-01\")                                             // => 0.02d",
-          "line": 76
+          "line": 74
         },
         {
           "kind": "text",
-          "markdown": "\n- Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read\nthem: scale 0…19, mode an element of [`rounding`](kavun:type/rounding) (`rounding.half_even`, …; its name as\na string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.\n- A closed set of options is an **enum**: `timing` is a [`fin.timing`](kavun:type/fin.timing) (`arrears`, payments\nat period end, or `advance`, at period start), a tiered table's `rule` a [`fin.banding`](kavun:type/fin.banding)\n(`whole` or `marginal`), a day-count `convention` a [`fin.day_count`](kavun:type/fin.day_count). The parameter\ntakes an element only, reached through the module (`fin.timing.arrears`): its name as a string raises\n`invalid_argument_type`, with a hint writing the element, and text read at run time converts where it enters —\n`fin.timing(s)` for an element's name, [`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) for a day-count market name.\n- A count of periods a year (`m`, `per_year`) is an int; the count of a frequency is\n[`calendar.per_year(f)`](kavun:module/calendar/per_year), `f` a [`calendar.frequency`](kavun:type/calendar.frequency).\n- Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)\ngives a negative `payment` (the amount paid back).\n- The solver-driven functions (`rate`, `irr`) take an optional **solver spec** just before `(scale, mode)`: a\nrecord or dict with any of `lo`, `hi` (the search bracket), `tolerance` (in ulps at the output scale) and\n`max_iter`, laid over the frozen defaults `fin.default_solver()` answers (`{lo: -0.9999d, hi: 9, tolerance: 1,\nmax_iter: 100}`). An unknown key raises. The solver is bisection, so its answer depends only on the bracket and\nthe tolerance.\n\n**Failures.** Data the formula cannot use raises `invalid_value` with fin128's reason —\n`(fin.payment) the number of periods must be positive`, `(fin.straight_line) the salvage value is above the cost`.\nA solver that finds no root in its bracket (`rate`, `irr`, `xirr`, `root`) raises `not_found` —\n`(fin.irr) the bracket does not contain a root` — and [`brackets`](kavun:module/fin/brackets) tests for it first. A wrong argument\ntype raises `invalid_argument_type`; a part of the wrong type inside an accepted array or record — a cash flow, a\nband's or a solver's field — raises `invalid_value` naming it (`(fin.npv) argument cf[1] expects type decimal, got\nstring`); a wrong count `wrong_num_arguments`, a division by zero `division_by_zero`.\n\n## Function groups\n\nEach group's functions, linked to their entries:\n\n| group | functions |\n| --- | --- |\n| time value of money | [`payment`](kavun:module/fin/payment), [`present_value`](kavun:module/fin/present_value), [`future_value`](kavun:module/fin/future_value), [`periods`](kavun:module/fin/periods) → `[whole, remainder]`, [`rate`](kavun:module/fin/rate), [`annuity_factor_pv`](kavun:module/fin/annuity_factor_pv), [`annuity_factor_fv`](kavun:module/fin/annuity_factor_fv) |\n| schedule (period `1…n`) | [`balance`](kavun:module/fin/balance) — the balance after the period; [`charge_part`](kavun:module/fin/charge_part) / [`principal_part`](kavun:module/fin/principal_part) — the period payment's interest and principal parts |\n| cashflows | [`npv`](kavun:module/fin/npv), [`irr`](kavun:module/fin/irr), [`mirr`](kavun:module/fin/mirr) — `cf` is an array of `decimal\\|int`, one per period |\n| depreciation | [`straight_line`](kavun:module/fin/straight_line), [`sum_of_digits`](kavun:module/fin/sum_of_digits), [`declining_balance`](kavun:module/fin/declining_balance), [`declining_rate_from_factor`](kavun:module/fin/declining_rate_from_factor), [`declining_rate_from_salvage`](kavun:module/fin/declining_rate_from_salvage) |\n| rates and factors | [`nominal_to_effective`](kavun:module/fin/nominal_to_effective), [`effective_to_nominal`](kavun:module/fin/effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](kavun:module/fin/compound_factor), [`discount_factor`](kavun:module/fin/discount_factor) |\n| day count | [`year_fraction`](kavun:module/fin/year_fraction) (the constructor), [`year_fraction_between`](kavun:module/fin/year_fraction_between), [`year_fraction_between_final`](kavun:module/fin/year_fraction_between_final), [`days_between`](kavun:module/fin/days_between), [`days_between_final`](kavun:module/fin/days_between_final), [`days_in_year`](kavun:module/fin/days_in_year), [`day_count_name`](kavun:module/fin/day_count_name), [`parse_day_count`](kavun:module/fin/parse_day_count) — see [fin.year_fraction](kavun:type/fin.year_fraction) |\n| interest over a fraction | [`accrue_simple`](kavun:module/fin/accrue_simple), [`accrue_compound`](kavun:module/fin/accrue_compound), [`compound_factor_for`](kavun:module/fin/compound_factor_for), [`discount_factor_for`](kavun:module/fin/discount_factor_for) |\n| discount instruments | [`discount_price`](kavun:module/fin/discount_price), [`discount_rate`](kavun:module/fin/discount_rate), [`discount_yield`](kavun:module/fin/discount_yield) |\n| dated cashflows | [`xnpv`](kavun:module/fin/xnpv), [`xirr`](kavun:module/fin/xirr) — `flows` is an array of `{date, amount}`, ascending by date |\n| rate and charge tables | [`tiered_rates`](kavun:module/fin/tiered_rates), [`tiered_charges`](kavun:module/fin/tiered_charges), [`dated_rates`](kavun:module/fin/dated_rates), [`dated_charges`](kavun:module/fin/dated_charges) — see [Rate and charge tables](kavun:module/fin#rate-and-charge-tables) |\n| exact helpers | [`apply_rate`](kavun:module/fin/apply_rate) (amount × rate, rounded once), [`exact_product`](kavun:module/fin/exact_product) (exact, or raises), [`mul_div_round`](kavun:module/fin/mul_div_round) (a × b × num / den, rounded once) |\n| units (exact) | [`to_percent`](kavun:module/fin/to_percent), [`from_percent`](kavun:module/fin/from_percent), [`to_basis_points`](kavun:module/fin/to_basis_points), [`from_basis_points`](kavun:module/fin/from_basis_points) |\n| solver | [`root`](kavun:module/fin/root) — x where `f(x) = 0`; [`brackets`](kavun:module/fin/brackets) → `bool`; [`default_solver`](kavun:module/fin/default_solver) → record |\n\nSpreadsheet equivalents, for migrations: `payment` ≈ `PMT`, `present_value` ≈ `PV`, `future_value` ≈ `FV`,\n`periods` ≈ `NPER` (split into whole periods and a remainder), `rate` ≈ `RATE`, `charge_part` ≈ `IPMT`,\n`principal_part` ≈ `PPMT`, `straight_line` ≈ `SLN`, `sum_of_digits` ≈ `SYD`. **`npv` is not the spreadsheet's\n`NPV`**: here `cf[0]` sits at t = 0 and is not discounted (the definition, as numpy-financial has it); a\nspreadsheet discounts its first value by one period. Pass the initial outlay as `cf[0]`, or shift the array.\n\nQuantize then recompute: a function's result is already rounded to the scale you asked for, and each function\nrounds its own result once. So two results rounded independently — `balance` and `principal_part` of the same\nperiod — can disagree by a cent with their difference. Build a schedule from **one** rounded series and derive the\nrest from it (see [the loan example](kavun:doc/examples#a-loan-schedule-with-fin)).\n\n## Day count\n\n**Conventions** are the elements of the enum [`fin.day_count`](kavun:type/fin.day_count) — `act_360`, `act_365`,\n`act_366`, `act_act`, `nl_365`, `thirty_360_us`, `thirty_360_bond`, `thirty_360_eurobond`, `thirty_360_german`,\n`thirty_360_isda`; `values(fin.day_count)` lists them. A product stores a convention by its market name:\n[`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) reads it, aliases included (`\"ACT/365F\"`, `\"30/360 US\"`,\n`\"Actual/360\"`), and [`fin.day_count_name(c)`](kavun:module/fin/day_count_name) writes it (`\"ACT/365\"`). The `_final` variants\ntake `end` as the contract's termination date — only `thirty_360_isda` (`30E-ISDA/360`) distinguishes it, when the\ntermination falls at the end of February.\n"
+          "markdown": "\n- Every quantizing function **ends with `(scale, mode)`**, read exactly as `decimal`'s `*_round` members read\nthem: scale 0…19, mode an element of [`rounding`](kavun:type/rounding) (`rounding.half_even`, …; its name as\na string is refused, and `rounding(s)` converts text read at run time). There is no default scale or mode.\n- A closed set of options is an **enum**: `timing` is a [`fin.timing`](kavun:type/fin.timing) (`arrears`, payments\nat period end, or `advance`, at period start), a tiered table's `rule` a [`fin.banding`](kavun:type/fin.banding)\n(`whole` or `marginal`), a day-count `convention` a [`fin.day_count`](kavun:type/fin.day_count). The parameter\ntakes an element only, reached through the module (`fin.timing.arrears`): its name as a string raises\n`invalid_argument_type`, with a hint writing the element, and text read at run time converts where it enters —\n`fin.timing(s)` for an element's name, [`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) for a day-count market name.\n- A count of periods a year (`m`, `per_year`) is an int; the count of a frequency is\n[`calendar.per_year(f)`](kavun:module/calendar/per_year), `f` a [`calendar.frequency`](kavun:type/calendar.frequency).\n- Sign convention: money flowing **in** is positive, **out** negative — a positive `pv` (the amount borrowed)\ngives a negative `payment` (the amount paid back).\n- The solver-driven functions (`rate`, `irr`) take an optional **solver spec** just before `(scale, mode)`: a\nrecord or dict with any of `lo`, `hi` (the search bracket), `tolerance` (in ulps at the output scale) and\n`max_iter`, laid over the frozen defaults `fin.default_solver()` answers (`{lo: -0.9999d, hi: 9, tolerance: 1,\nmax_iter: 100}`). An unknown key raises. The solver is bisection, so its answer depends only on the bracket and\nthe tolerance.\n\n**Failures.** Data the formula cannot use raises `invalid_value` with fin128's reason —\n`(fin.payment) the number of periods must be positive`, `(fin.straight_line) the salvage value is above the cost`.\nA solver that finds no root in its bracket (`rate`, `irr`, `xirr`, `root`) raises `not_found` —\n`(fin.irr) the bracket does not contain a root` — and [`brackets`](kavun:module/fin/brackets) tests for it first. A wrong argument\ntype raises `invalid_argument_type`; a part of the wrong type inside an accepted array or record — a cash flow, a\nband's or a solver's field — raises `invalid_value` naming it (`(fin.npv) argument cf[1] expects type decimal, got\nstring`); a wrong count `wrong_num_arguments`, a division by zero `division_by_zero`.\n\n## Function groups\n\nEach group's functions, linked to their entries:\n\n| group | functions |\n| --- | --- |\n| time value of money | [`payment`](kavun:module/fin/payment), [`present_value`](kavun:module/fin/present_value), [`future_value`](kavun:module/fin/future_value), [`periods`](kavun:module/fin/periods) → `[whole, remainder]`, [`rate`](kavun:module/fin/rate), [`annuity_factor_pv`](kavun:module/fin/annuity_factor_pv), [`annuity_factor_fv`](kavun:module/fin/annuity_factor_fv) |\n| schedule (period `1…n`) | [`balance`](kavun:module/fin/balance) — the balance after the period; [`charge_part`](kavun:module/fin/charge_part) / [`principal_part`](kavun:module/fin/principal_part) — the period payment's interest and principal parts |\n| cashflows | [`npv`](kavun:module/fin/npv), [`irr`](kavun:module/fin/irr), [`mirr`](kavun:module/fin/mirr) — `cf` is an array of `decimal\\|int`, one per period |\n| depreciation | [`straight_line`](kavun:module/fin/straight_line), [`sum_of_digits`](kavun:module/fin/sum_of_digits), [`declining_balance`](kavun:module/fin/declining_balance), [`declining_rate_from_factor`](kavun:module/fin/declining_rate_from_factor), [`declining_rate_from_salvage`](kavun:module/fin/declining_rate_from_salvage) |\n| rates and factors | [`nominal_to_effective`](kavun:module/fin/nominal_to_effective), [`effective_to_nominal`](kavun:module/fin/effective_to_nominal) (`m` compounding periods a year), [`compound_factor`](kavun:module/fin/compound_factor), [`discount_factor`](kavun:module/fin/discount_factor) |\n| day count | [`year_fraction`](kavun:module/fin/year_fraction) (the constructor), [`year_fraction_between`](kavun:module/fin/year_fraction_between), [`year_fraction_between_final`](kavun:module/fin/year_fraction_between_final), [`days_between`](kavun:module/fin/days_between), [`days_between_final`](kavun:module/fin/days_between_final), [`days_in_year`](kavun:module/fin/days_in_year), [`day_count_name`](kavun:module/fin/day_count_name), [`parse_day_count`](kavun:module/fin/parse_day_count) — see [fin.year_fraction](kavun:type/fin.year_fraction) |\n| interest over a fraction | [`accrue_simple`](kavun:module/fin/accrue_simple), [`accrue_compound`](kavun:module/fin/accrue_compound), [`compound_factor_for`](kavun:module/fin/compound_factor_for), [`discount_factor_for`](kavun:module/fin/discount_factor_for) |\n| discount instruments | [`discount_price`](kavun:module/fin/discount_price), [`discount_rate`](kavun:module/fin/discount_rate), [`discount_yield`](kavun:module/fin/discount_yield) |\n| dated cashflows | [`xnpv`](kavun:module/fin/xnpv), [`xirr`](kavun:module/fin/xirr) — `flows` is an array of `{date, amount}`, ascending by date |\n| rate and charge tables | [`tiered_rates`](kavun:module/fin/tiered_rates), [`tiered_charges`](kavun:module/fin/tiered_charges), [`dated_rates`](kavun:module/fin/dated_rates), [`dated_charges`](kavun:module/fin/dated_charges) — see [Rate and charge tables](kavun:module/fin#rate-and-charge-tables) |\n| exact helpers | [`apply_rate`](kavun:module/fin/apply_rate) (amount × rate, rounded once), [`exact_product`](kavun:module/fin/exact_product) (exact, or raises), [`mul_div_round`](kavun:module/fin/mul_div_round) (a × b × num / den, rounded once) |\n| units (exact) | [`to_percent`](kavun:module/fin/to_percent), [`from_percent`](kavun:module/fin/from_percent), [`to_basis_points`](kavun:module/fin/to_basis_points), [`from_basis_points`](kavun:module/fin/from_basis_points) |\n| solver | [`root`](kavun:module/fin/root) — x where `f(x) = 0`; [`brackets`](kavun:module/fin/brackets) → `bool`; [`default_solver`](kavun:module/fin/default_solver) → record |\n\nSpreadsheet equivalents, for migrations: `payment` ≈ `PMT`, `present_value` ≈ `PV`, `future_value` ≈ `FV`,\n`periods` ≈ `NPER` (split into whole periods and a remainder), `rate` ≈ `RATE`, `charge_part` ≈ `IPMT`,\n`principal_part` ≈ `PPMT`, `straight_line` ≈ `SLN`, `sum_of_digits` ≈ `SYD`. **`npv` is not the spreadsheet's\n`NPV`**: here `cf[0]` sits at t = 0 and is not discounted (the definition, as numpy-financial has it); a\nspreadsheet discounts its first value by one period. Pass the initial outlay as `cf[0]`, or shift the array.\n\nQuantize then recompute: a function's result is already rounded to the scale you asked for, and each function\nrounds its own result once. So two results rounded independently — `balance` and `principal_part` of the same\nperiod — can disagree by a cent with their difference. Build a schedule from **one** rounded series and derive the\nrest from it (see [the loan example](kavun:doc/examples#a-loan-schedule-with-fin)).\n\n## Day count\n\n**Conventions** are the elements of the enum [`fin.day_count`](kavun:type/fin.day_count) — `act_360`, `act_365`,\n`act_366`, `act_act`, `nl_365`, `thirty_360_us`, `thirty_360_bond`, `thirty_360_eurobond`, `thirty_360_german`,\n`thirty_360_isda`; `array(fin.day_count)` lists them. A product stores a convention by its market name:\n[`fin.parse_day_count(s)`](kavun:module/fin/parse_day_count) reads it, aliases included (`\"ACT/365F\"`, `\"30/360 US\"`,\n`\"Actual/360\"`), and [`fin.day_count_name(c)`](kavun:module/fin/day_count_name) writes it (`\"ACT/365\"`). The `_final` variants\ntake `end` as the contract's termination date — only `thirty_360_isda` (`30E-ISDA/360`) distinguishes it, when the\ntermination falls at the end of February.\n"
         },
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nfin.days_between(d\"2026-01-01\", d\"2026-03-01\", fin.parse_day_count(\"Actual/360\"))   // => 59\nfin.day_count_name(fin.parse_day_count(\"ACT/365F\"))                                  // => \"ACT/365\"",
-          "line": 151
+          "line": 149
         },
         {
           "kind": "text",
@@ -42364,7 +42722,7 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nflows := [{date: d\"2026-01-01\", amount: -10000}, {date: d\"2026-06-30\", amount: 2750},\n          {date: d\"2027-01-01\", amount: 4250}, {date: d\"2027-06-30\", amount: 3250},\n          {date: d\"2028-01-01\", amount: 2750}]\nfin.xnpv(0.09d, flows, fin.day_count.act_365, 2, rounding.half_even)   // => 1706.87d\nfin.xirr(flows, fin.day_count.act_365, 10, rounding.half_even)         // => 0.2449124168d",
-          "line": 166
+          "line": 164
         },
         {
           "kind": "text",
@@ -42373,7 +42731,7 @@
         {
           "kind": "example",
           "code": "fin := import(\"fin\")\nflows := [{date: d\"2026-01-01\", amount: -10000}, {date: d\"2026-06-30\", amount: 2750},\n          {date: d\"2027-01-01\", amount: 4250}, {date: d\"2027-06-30\", amount: 3250},\n          {date: d\"2028-01-01\", amount: 2750}]\nfin.root(x => x * x - 2, 10, rounding.half_even)                     // => 1.4142135624d\nfin.root(r => fin.xnpv(r, flows, fin.day_count.act_365, 12, rounding.half_even), 10, rounding.half_even)   // xirr, spelled out\nfin.brackets(x => x - 20)                                     // => false — the default bracket stops at 9\nfin.root(x => x - 20, 10, rounding.half_even)                        // Error: not_found\nfin.root(x => x - 20, {hi: 50}, 10, rounding.half_even)              // => 20.0000000000d",
-          "line": 191
+          "line": 189
         },
         {
           "kind": "text",
@@ -42382,7 +42740,7 @@
       ],
       "pos": {
         "file": "stdlib/fin/fin.go",
-        "line": 249
+        "line": 247
       },
       "functions": [
         {
@@ -42433,7 +42791,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1139
+            "line": 1164
           }
         },
         {
@@ -42480,7 +42838,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1126
+            "line": 1151
           }
         },
         {
@@ -42527,7 +42885,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 634
+            "line": 633
           }
         },
         {
@@ -42574,7 +42932,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 647
+            "line": 646
           }
         },
         {
@@ -42617,7 +42975,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 529
+            "line": 528
           }
         },
         {
@@ -42677,12 +43035,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.balance(0.005d, 12, 60, 25000, 0, fin.timing.arrears, 2, rounding.half_even)         // => 20579.92d — owed after a year",
-              "line": 765
+              "line": 764
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 769
+            "line": 768
           }
         },
         {
@@ -42723,7 +43081,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1418
+            "line": 1443
           }
         },
         {
@@ -42782,7 +43140,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 776
+            "line": 775
           }
         },
         {
@@ -42825,7 +43183,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 605
+            "line": 604
           }
         },
         {
@@ -42868,7 +43226,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1112
+            "line": 1137
           }
         },
         {
@@ -42900,7 +43258,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1311
+            "line": 1336
           }
         },
         {
@@ -42932,7 +43290,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1297
+            "line": 1322
           }
         },
         {
@@ -42964,12 +43322,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.day_count_name(fin.day_count.thirty_360_isda)   // => \"30E-ISDA/360\"\nfin.day_count_name(fin.day_count.act_365)           // => \"ACT/365\"\nfin.day_count_name(\"act_365\")                       // Error: invalid_argument_type",
-              "line": 1032
+              "line": 1031
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1038
+            "line": 1037
           }
         },
         {
@@ -43008,7 +43366,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1004
+            "line": 1003
           }
         },
         {
@@ -43047,7 +43405,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1011
+            "line": 1010
           }
         },
         {
@@ -43082,7 +43440,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1018
+            "line": 1017
           }
         },
         {
@@ -43129,7 +43487,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 880
+            "line": 879
           }
         },
         {
@@ -43172,7 +43530,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 893
+            "line": 892
           }
         },
         {
@@ -43219,7 +43577,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 906
+            "line": 905
           }
         },
         {
@@ -43245,7 +43603,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 922
+            "line": 921
           }
         },
         {
@@ -43288,7 +43646,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 618
+            "line": 617
           }
         },
         {
@@ -43331,7 +43689,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1119
+            "line": 1144
           }
         },
         {
@@ -43378,7 +43736,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1162
+            "line": 1187
           }
         },
         {
@@ -43425,7 +43783,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1169
+            "line": 1194
           }
         },
         {
@@ -43472,7 +43830,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1176
+            "line": 1201
           }
         },
         {
@@ -43515,7 +43873,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 589
+            "line": 588
           }
         },
         {
@@ -43550,7 +43908,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 542
+            "line": 541
           }
         },
         {
@@ -43581,7 +43939,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 519
+            "line": 518
           }
         },
         {
@@ -43612,7 +43970,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 505
+            "line": 504
           }
         },
         {
@@ -43667,7 +44025,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 691
+            "line": 690
           }
         },
         {
@@ -43727,12 +44085,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.irr([-1000, 300, 400, 500], 10, rounding.half_even)                         // => 0.0889633947d",
-              "line": 814
+              "line": 813
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 818
+            "line": 817
           }
         },
         {
@@ -43779,7 +44137,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 833
+            "line": 832
           }
         },
         {
@@ -43830,7 +44188,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 555
+            "line": 554
           }
         },
         {
@@ -43874,12 +44232,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.nominal_to_effective(0.12d, 12, 10, rounding.half_even)                     // => 0.1268250301d",
-              "line": 572
+              "line": 571
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 576
+            "line": 575
           }
         },
         {
@@ -43927,53 +44285,159 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.npv(0.1d, [-1000, 300, 400, 500], 8, rounding.half_even)                    // => -21.03681443d",
-              "line": 796
+              "line": 795
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 800
+            "line": 799
           }
         },
         {
-          "name": "parse_day_count",
+          "name": "parse_banding",
           "pure": true,
           "signature": {
-            "template": "(string s)",
+            "template": "(string s[, fin.banding ?default])",
             "arity": 1,
-            "variadic": false,
+            "variadic": true,
             "readings": [
               {
                 "params": [
                   {
                     "name": "s",
                     "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "fin.banding",
+                    "optional": 1,
+                    "soft": true
                   }
                 ]
               }
             ]
           },
-          "result": "fin.day_count",
+          "result": "fin.banding ?value",
           "results": [
             {
-              "type": "fin.day_count"
+              "name": "value",
+              "type": "fin.banding",
+              "soft": true
             }
           ],
-          "summary": "Answer the day-count convention a market name names: the reader of a convention stored as text.",
+          "summary": "Answer the banding rule the text `s` names, read leniently: the reader of a rule stored as text.",
           "doc": [
             {
               "kind": "text",
-              "markdown": "The text is read through fin128's frozen name table, ignoring case, spaces, hyphens and underscores. It accepts\nthe market names [`day_count_name`](kavun:module/fin/day_count_name) answers and these aliases:\n\n| element | market name | aliases |\n| --- | --- | --- |\n| `act_360` | `ACT/360` | `A/360`, `ACTUAL/360`, `a360` |\n| `act_365` | `ACT/365` | `ACT/365F`, `ACT365F`, `ACTUAL/365F`, `ACTUAL/365 FIXED`, `a365` |\n| `act_366` | `ACT/366` | `A/366`, `ACTUAL/366` |\n| `act_act` | `ACT/ACT` | `ACT/ACT ISDA`, `ACTUAL/ACTUAL ISDA`, `aa` |\n| `nl_365` | `NL/365` | `NL365` |\n| `thirty_360_us` | `30U/360` | `30/360 US`, `30US/360`, `nasd` |\n| `thirty_360_bond` | `30B/360` | `BOND BASIS`, `30/360 BOND BASIS` |\n| `thirty_360_eurobond` | `30E/360` | `EUROBOND`, `EUROBOND BASIS`, `european` |\n| `thirty_360_german` | `30E3/360` | `30G/360` |\n| `thirty_360_isda` | `30E-ISDA/360` | `30E/360 ISDA` |\n\nSo `\"actual/365 fixed\"`, `\"30e_isda/360\"` and `\"Eurobond Basis\"` are read too. The element names themselves\n(`\"act_360\"`) are not: `fin.day_count(s)` converts those. Any other text raises `conversion`.\n"
+              "markdown": "The text is compared with each element's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no\nrule answers `default` when one is passed — a `fin.banding`, or `undefined` —, else raises `conversion`.\n"
             },
             {
               "kind": "example",
-              "code": "fin := import(\"fin\")\nfin.parse_day_count(\"ACT/365F\")                 // => fin.day_count.act_365\nfin.parse_day_count(\"actual/360\")               // => fin.day_count.act_360\nfin.parse_day_count(\"30/360 US\")                // => fin.day_count.thirty_360_us\nfin.parse_day_count(\"act_360\")                  // Error: conversion\nfin.parse_day_count(\"ACT/364\")                  // Error: conversion",
-              "line": 1069
+              "code": "fin := import(\"fin\")\nfin.parse_banding(\"Marginal\")                   // => fin.banding.marginal\nfin.parse_banding(\"WHOLE\")                      // => fin.banding.whole\nfin.parse_banding(\"tiered\", fin.banding.whole)  // => fin.banding.whole\nfin.parse_banding(\"tiered\")                     // Error: conversion",
+              "line": 1110
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1077
+            "line": 1117
+          }
+        },
+        {
+          "name": "parse_day_count",
+          "pure": true,
+          "signature": {
+            "template": "(string s[, fin.day_count ?default])",
+            "arity": 1,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "fin.day_count",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "fin.day_count ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "fin.day_count",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the day-count convention the text `s` names, read leniently: the reader of a convention stored as text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each element's name (`\"act_360\"`), the\nmarket name [`day_count_name`](kavun:module/fin/day_count_name) answers (its value's `market` field) and these aliases, the ones\nfin128's frozen name table reads:\n\n| element | market name | aliases |\n| --- | --- | --- |\n| `act_360` | `ACT/360` | `A/360`, `ACTUAL/360`, `a360` |\n| `act_365` | `ACT/365` | `ACT/365F`, `ACT365F`, `ACTUAL/365F`, `ACTUAL/365 FIXED`, `a365` |\n| `act_366` | `ACT/366` | `A/366`, `ACTUAL/366` |\n| `act_act` | `ACT/ACT` | `ACT/ACT ISDA`, `ACTUAL/ACTUAL ISDA`, `aa` |\n| `nl_365` | `NL/365` | `NL365` |\n| `thirty_360_us` | `30U/360` | `30/360 US`, `30US/360`, `nasd` |\n| `thirty_360_bond` | `30B/360` | `BOND BASIS`, `30/360 BOND BASIS` |\n| `thirty_360_eurobond` | `30E/360` | `EUROBOND`, `EUROBOND BASIS`, `european` |\n| `thirty_360_german` | `30E3/360` | `30G/360` |\n| `thirty_360_isda` | `30E-ISDA/360` | `30E/360 ISDA` |\n\nSo `\"actual/365 fixed\"`, `\"30e_isda/360\"`, `\"Eurobond Basis\"` and `\"act_360\"` are read too. Text that names no\nconvention answers `default` when one is passed — a `fin.day_count`, or `undefined` —, else raises `conversion`.\n`fin.day_count(s)` is the enum's exact conversion: the element whose name is `s`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "fin := import(\"fin\")\nfin.parse_day_count(\"ACT/365F\")                 // => fin.day_count.act_365\nfin.parse_day_count(\"actual/360\")               // => fin.day_count.act_360\nfin.parse_day_count(\"30/360 US\")                // => fin.day_count.thirty_360_us\nfin.parse_day_count(\"act_360\")                  // => fin.day_count.act_360\nfin.parse_day_count(\"ACT.360\")                  // => fin.day_count.act_360\nfin.parse_day_count(\"ACT/364\", undefined)       // => undefined\nfin.parse_day_count(\"ACT/364\", fin.day_count.act_365)   // => fin.day_count.act_365\nfin.parse_day_count(\"ACT/364\")                  // Error: conversion",
+              "line": 1070
+            }
+          ],
+          "pos": {
+            "file": "stdlib/fin/fin.go",
+            "line": 1081
+          }
+        },
+        {
+          "name": "parse_timing",
+          "pure": true,
+          "signature": {
+            "template": "(string s[, fin.timing ?default])",
+            "arity": 1,
+            "variadic": true,
+            "readings": [
+              {
+                "params": [
+                  {
+                    "name": "s",
+                    "type": "string"
+                  },
+                  {
+                    "name": "default",
+                    "type": "fin.timing",
+                    "optional": 1,
+                    "soft": true
+                  }
+                ]
+              }
+            ]
+          },
+          "result": "fin.timing ?value",
+          "results": [
+            {
+              "name": "value",
+              "type": "fin.timing",
+              "soft": true
+            }
+          ],
+          "summary": "Answer the annuity timing the text `s` names, read leniently: the reader of a timing stored as text.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The text is compared with each element's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no\ntiming answers `default` when one is passed — a `fin.timing`, or `undefined` —, else raises `conversion`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "fin := import(\"fin\")\nfin.parse_timing(\"Advance\")                     // => fin.timing.advance\nfin.parse_timing(\"ARREARS\")                     // => fin.timing.arrears\nfin.parse_timing(\"end\", undefined)              // => undefined\nfin.parse_timing(\"end\")                         // Error: conversion",
+              "line": 1092
+            }
+          ],
+          "pos": {
+            "file": "stdlib/fin/fin.go",
+            "line": 1099
           }
         },
         {
@@ -44028,7 +44492,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 660
+            "line": 659
           }
         },
         {
@@ -44089,12 +44553,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nn, rest := fin.periods(0.005d, -500, 25000, 0, fin.timing.arrears, 6, rounding.half_even)   // => [57, 0.679593d]",
-              "line": 705
+              "line": 704
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 709
+            "line": 708
           }
         },
         {
@@ -44150,12 +44614,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.present_value(0.005d, 60, -483.32d, 0, fin.timing.arrears, 2, rounding.half_even)   // => 25000.00d",
-              "line": 674
+              "line": 673
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 678
+            "line": 677
           }
         },
         {
@@ -44214,7 +44678,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 783
+            "line": 782
           }
         },
         {
@@ -44306,12 +44770,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, 10, rounding.half_even)             // => 0.0049999973d\nfin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {hi: 1}, 10, rounding.half_even)    // a narrower bracket, same answer",
-              "line": 730
+              "line": 729
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 735
+            "line": 734
           }
         },
         {
@@ -44375,7 +44839,7 @@
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1383
+            "line": 1408
           }
         },
         {
@@ -44423,12 +44887,12 @@
             {
               "kind": "example",
               "code": "fin := import(\"fin\")\nfin.straight_line(10000, 1000, 9, 2, rounding.half_even)                        // => 1000.00d — a year",
-              "line": 850
+              "line": 849
             }
           ],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 854
+            "line": 853
           }
         },
         {
@@ -44479,7 +44943,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 867
+            "line": 866
           }
         },
         {
@@ -44529,7 +44993,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1289
+            "line": 1314
           }
         },
         {
@@ -44561,7 +45025,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1275
+            "line": 1300
           }
         },
         {
@@ -44592,7 +45056,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 512
+            "line": 511
           }
         },
         {
@@ -44623,7 +45087,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 498
+            "line": 497
           }
         },
         {
@@ -44690,7 +45154,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1253
+            "line": 1278
           }
         },
         {
@@ -44737,7 +45201,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 1240
+            "line": 1265
           }
         },
         {
@@ -44785,7 +45249,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 938
+            "line": 937
           }
         },
         {
@@ -44824,7 +45288,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 980
+            "line": 979
           }
         },
         {
@@ -44863,7 +45327,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/fin/fin.go",
-            "line": 988
+            "line": 987
           }
         }
       ],
@@ -46119,7 +46583,7 @@
         {
           "kind": "example",
           "code": "json := import(\"json\")\njson.encode({\"a\": 1, \"b\": true})",
-          "line": 16
+          "line": 17
         },
         {
           "kind": "text",
@@ -46128,7 +46592,7 @@
       ],
       "pos": {
         "file": "stdlib/json/module.go",
-        "line": 29
+        "line": 30
       },
       "functions": [
         {
@@ -46164,7 +46628,7 @@
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 37
+            "line": 38
           }
         },
         {
@@ -46195,7 +46659,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 60
+            "line": 71
           }
         },
         {
@@ -46231,7 +46695,7 @@
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 113
+            "line": 124
           }
         },
         {
@@ -46275,7 +46739,7 @@
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 79
+            "line": 90
           }
         }
       ],

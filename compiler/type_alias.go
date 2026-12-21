@@ -385,7 +385,7 @@ func (c *Compiler) compileTypeAlias(node *statement.TypeAlias) error {
 // that conversion (`money(x)` for `type money = decimal`: write decimal(…)); any other use gets no hint.
 func (c *Compiler) aliasValueError(node ast.Node, sym *Symbol, call bool) error {
 	if sym.Enum != nil {
-		return c.enumValueError(node, sym)
+		return c.enumValueError(node, sym, !call)
 	}
 	h := ""
 	if call && len(sym.Alias) == 1 {

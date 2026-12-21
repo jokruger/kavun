@@ -754,16 +754,16 @@ func TestHostCallableKeepsEqualityAndTruth(t *testing.T) {
 		}
 		for v, tn := range map[string]string{"q": "box", "n": "counter", "a": "string-array"} {
 			static := strings.ReplaceAll(tn, "-", "_") // a typed parameter's refusal names the static type name
-			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument x expects type string | enum, got "+static, "")
-			expectErrorHint(t, `out = dict({a: 1}).count(`+v+`)`, opts(), "invalid_argument_type: (count) argument x expects type string | enum, got "+static, "")
+			expectErrorHint(t, `out = dict({a: 1}).contains(`+v+`)`, opts(), "invalid_argument_type: (contains) argument x expects type string, got "+static, "")
+			expectErrorHint(t, `out = dict({a: 1}).count(`+v+`)`, opts(), "invalid_argument_type: (count) argument x expects type string, got "+static, "")
 			expectErrorHint(t, `out = `+v+` in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got "+tn, "")
 		}
-		expectErrorHint(t, `out = n in dict({"Counter(3)": 1})`, opts(), "invalid_argument_type: (in) argument operand expects type a key (text, rune, byte or enum element), got counter", "")
+		expectErrorHint(t, `out = n in dict({"Counter(3)": 1})`, opts(), "invalid_argument_type: (in) argument operand expects type a key (text, rune or byte), got counter", "")
 		// a host value is no key even with a text conversion (its text depends on the format, as a number's does):
 		// the index, a key write and get refuse it as they refuse a date
 		expectErrorHint(t, `out = dict({"Counter(3)": 1})[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
 		expectErrorHint(t, `d := dict({}); d[n] = 1`, opts(), "invalid_index_type: (key assign) expected string, got counter", "")
-		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (get) argument key expects type string | enum | array, got counter", "")
+		expectErrorHint(t, `out = dict({"Counter(3)": 1}).get(n, 0)`, opts(), "invalid_index_type: (get) argument key expects type string | array, got counter", "")
 		expectErrorHint(t, `out = {"Counter(3)": 1}[n]`, opts(), "invalid_index_type: (key access) expected string, got counter", "")
 		expectErrorHint(t, `out = dict({"2026-01-01": 1})[d"2026-01-01"]`, opts(), "invalid_index_type: (key access) expected string, got date", "")
 		expectErrorHint(t, `out = n in "ab"`, opts(), "invalid_argument_type: (in) argument expects type text content (symbols, octets, or text), got counter", "")

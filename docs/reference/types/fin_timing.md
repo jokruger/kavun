@@ -22,8 +22,9 @@ enum). Every time-value-of-money and schedule function takes one, required — `
 | `fin.timing.advance` | at the start of each period (an annuity due: a lease, rent) | `1` |
 
 Its name stands in every type position as written, with no import (`fin.timing t`, `x is fin.timing`); its
-elements and namespace forms are reached through the module. A timing read from configuration converts with
-`fin.timing(s)`, which raises for a name that is no element:
+elements and namespace forms are reached through the module; they hold no value. A timing read from configuration
+converts with `fin.timing(s)`, which raises for a name that is no element, or with
+[`fin.parse_timing(s)`](../modules/fin.md#parse_timing), which ignores case and separators and takes a default:
 
 ```go
 fin := import("fin")
@@ -39,5 +40,5 @@ fin.payment(0.005d, 60, 25000, 0, "arrears", 2, rounding.half_even)   // Error: 
 - <a id="arrears"></a>`fin.timing.arrears`
 - <a id="advance"></a>`fin.timing.advance`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

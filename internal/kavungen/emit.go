@@ -82,20 +82,27 @@ func emitGo(ctx *Context, m *packageModel, importPaths map[string]string) ([]byt
 		if q != "" {
 			imports[importCore] = true
 		}
-		register, assert := q+"MustRegisterEnum", "" // an embedder's enum: an extension (core.HasExtensions)
+		// each path has a form for an enum whose elements hold values (values=), which passes the values variable
+		register, withValues, assert := q+"MustRegisterEnum", q+"MustRegisterEnumValues", "" // an embedder's enum: an extension (core.HasExtensions)
 		switch {
 		case q == "":
-			register = "mustRegisterBuiltinEnum" // Kavun's own, declared by core (calendar's: core's members answer them)
+			// Kavun's own, declared by core (calendar's: core's members answer them)
+			register, withValues = "mustRegisterBuiltinEnum", "mustRegisterBuiltinEnumValues"
 		case m.module != nil && value.IsBuiltinModuleName(m.module.Name):
 			// Kavun's own, declared by its builtin module's package: the internal registration path embedders cannot
 			// import (internal/builtinenum), which answers the descriptor as an any
 			imports[importBuiltinEnum] = true
-			register, assert = "builtinenum.Register", ".(*core.Enum)"
+			register, withValues, assert = "builtinenum.Register", "builtinenum.RegisterValues", ".(*core.Enum)"
 		}
 		body.WriteString("\n// init registers the enums declared by the //kavun:enum directives.\n")
 		body.WriteString("func init() {\n")
 		for _, t := range enums {
+			register := register
 			args := []string{strconv.Quote(t.decl.Name)}
+			if t.decl.Values != "" {
+				register = withValues
+				args = append(args, t.decl.Values)
+			}
 			for _, e := range t.decl.Elements {
 				args = append(args, strconv.Quote(e))
 			}

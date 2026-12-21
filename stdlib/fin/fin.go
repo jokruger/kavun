@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/dec128/state"
@@ -141,7 +139,7 @@ import (
 //
 // **Conventions** are the elements of the enum [`fin.day_count`](kavun:type/fin.day_count) — `act_360`, `act_365`,
 // `act_366`, `act_act`, `nl_365`, `thirty_360_us`, `thirty_360_bond`, `thirty_360_eurobond`, `thirty_360_german`,
-// `thirty_360_isda`; `values(fin.day_count)` lists them. A product stores a convention by its market name:
+// `thirty_360_isda`; `array(fin.day_count)` lists them. A product stores a convention by its market name:
 // [`fin.parse_day_count(s)`](#parse_day_count) reads it, aliases included (`"ACT/365F"`, `"30/360 US"`,
 // `"Actual/360"`), and [`fin.day_count_name(c)`](#day_count_name) writes it (`"ACT/365"`). The `_final` variants
 // take `end` as the contract's termination date — only `thirty_360_isda` (`30E-ISDA/360`) distinguishes it, when the
@@ -248,8 +246,10 @@ import (
 //
 //kavun:module fin id=value.ModuleFin pure
 
-// moduleExtras declares what the directives do not: the module's owned types.
+// moduleExtras declares what the directives do not: the module's owned types; and it builds the parse functions'
+// tables (buildParsers), the enums being registered by then.
 func moduleExtras(m *core.ModuleBuilder) {
+	buildParsers()
 	m.Type(value.FinYearFraction, yearFractionTypeName, TypeYearFraction)
 	m.Type(value.FinTieredRates, tieredRatesTypeName, TypeTieredRates)
 	m.Type(value.FinTieredCharges, tieredChargesTypeName, TypeTieredCharges)
@@ -260,10 +260,9 @@ func moduleExtras(m *core.ModuleBuilder) {
 // retiredSlots are the function slots of removed fin functions, by slot, each with the name it held. A removed
 // function leaves its slot empty for good — a new function takes a new slot, never one of these — as a removed
 // builtin does (vm.RetiredBuiltinSlots); its member id is retired in core/member/members unless another owner
-// answers the name. The type tests `fin.is_year_fraction(x)` … were replaced by the syntax `x is fin.year_fraction`;
-// `fin.per_year(name)` moved to the module calendar, `calendar.per_year(f)` over a calendar.frequency (the id of
-// per_year stays: calendar answers it); `fin.conventions()` became the namespace forms of the enum fin.day_count,
-// `values(fin.day_count)` and `keys(fin.day_count)`.
+// answers the name. What answers each name now: `is_year_fraction` and the `is_*` table tests — the type test
+// `x is fin.year_fraction`; `per_year` — `calendar.per_year(f)` over a calendar.frequency (the id of per_year stays:
+// calendar answers it); `conventions` — the elements of the enum fin.day_count, `array(fin.day_count)`.
 var retiredSlots = map[uint64]string{
 	9:  "per_year",
 	32: "is_year_fraction",
@@ -1044,10 +1043,11 @@ func finDayCountName(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.NewStringValue(dayCountNames[i]), nil
 }
 
-// Answer the day-count convention a market name names: the reader of a convention stored as text.
+// Answer the day-count convention the text `s` names, read leniently: the reader of a convention stored as text.
 //
-// The text is read through fin128's frozen name table, ignoring case, spaces, hyphens and underscores. It accepts
-// the market names [`day_count_name`](#day_count_name) answers and these aliases:
+// The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each element's name (`"act_360"`), the
+// market name [`day_count_name`](#day_count_name) answers (its value's `market` field) and these aliases, the ones
+// fin128's frozen name table reads:
 //
 // | element | market name | aliases |
 // | --- | --- | --- |
@@ -1062,36 +1062,61 @@ func finDayCountName(_ core.VM, args []core.Value) (core.Value, error) {
 // | `thirty_360_german` | `30E3/360` | `30G/360` |
 // | `thirty_360_isda` | `30E-ISDA/360` | `30E/360 ISDA` |
 //
-// So `"actual/365 fixed"`, `"30e_isda/360"` and `"Eurobond Basis"` are read too. The element names themselves
-// (`"act_360"`) are not: `fin.day_count(s)` converts those. Any other text raises `conversion`.
+// So `"actual/365 fixed"`, `"30e_isda/360"`, `"Eurobond Basis"` and `"act_360"` are read too. Text that names no
+// convention answers `default` when one is passed — a `fin.day_count`, or `undefined` —, else raises `conversion`.
+// `fin.day_count(s)` is the enum's exact conversion: the element whose name is `s`.
 //
 // ```go
 // fin := import("fin")
 // fin.parse_day_count("ACT/365F")                 // => fin.day_count.act_365
 // fin.parse_day_count("actual/360")               // => fin.day_count.act_360
 // fin.parse_day_count("30/360 US")                // => fin.day_count.thirty_360_us
-// fin.parse_day_count("act_360")                  // Error: conversion
+// fin.parse_day_count("act_360")                  // => fin.day_count.act_360
+// fin.parse_day_count("ACT.360")                  // => fin.day_count.act_360
+// fin.parse_day_count("ACT/364", undefined)       // => undefined
+// fin.parse_day_count("ACT/364", fin.day_count.act_365)   // => fin.day_count.act_365
 // fin.parse_day_count("ACT/364")                  // Error: conversion
 // ```
 //
-//kavun:fn parse_day_count slot=59 pure func(string s) fin.day_count
+//kavun:fn parse_day_count slot=59 pure func(string s[, fin.day_count ?default]) fin.day_count ?value
 func finParseDayCount(_ core.VM, args []core.Value) (core.Value, error) {
-	s, err := core.TextArg("fin.parse_day_count", "s", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	i, ok := parseDayCount(s)
-	if !ok {
-		e := errs.NewConversionError(core.DeclaredTypeName(args[0]), "fin.day_count",
-			fmt.Sprintf("(fin.parse_day_count) no day-count convention named %q, expected a market name (%s) or an alias",
-				s, strings.Join(dayCountNames[:], ", ")))
-		if slices.Contains(DayCount.Names(), s) { // an element's name: the exact conversion reads it
-			h := hint.Fit(`convert the element name: import("fin").day_count(` + strconv.Quote(s) + ")")
-			e.Hint = func() string { return h }
-		}
-		return core.Undefined, e
-	}
-	return DayCount.Element(i), nil
+	return dayCountParser.Call(args)
+}
+
+// Answer the annuity timing the text `s` names, read leniently: the reader of a timing stored as text.
+//
+// The text is compared with each element's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no
+// timing answers `default` when one is passed — a `fin.timing`, or `undefined` —, else raises `conversion`.
+//
+// ```go
+// fin := import("fin")
+// fin.parse_timing("Advance")                     // => fin.timing.advance
+// fin.parse_timing("ARREARS")                     // => fin.timing.arrears
+// fin.parse_timing("end", undefined)              // => undefined
+// fin.parse_timing("end")                         // Error: conversion
+// ```
+//
+//kavun:fn parse_timing slot=60 pure func(string s[, fin.timing ?default]) fin.timing ?value
+func finParseTiming(_ core.VM, args []core.Value) (core.Value, error) {
+	return timingParser.Call(args)
+}
+
+// Answer the banding rule the text `s` names, read leniently: the reader of a rule stored as text.
+//
+// The text is compared with each element's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no
+// rule answers `default` when one is passed — a `fin.banding`, or `undefined` —, else raises `conversion`.
+//
+// ```go
+// fin := import("fin")
+// fin.parse_banding("Marginal")                   // => fin.banding.marginal
+// fin.parse_banding("WHOLE")                      // => fin.banding.whole
+// fin.parse_banding("tiered", fin.banding.whole)  // => fin.banding.whole
+// fin.parse_banding("tiered")                     // Error: conversion
+// ```
+//
+//kavun:fn parse_banding slot=61 pure func(string s[, fin.banding ?default]) fin.banding ?value
+func finParseBanding(_ core.VM, args []core.Value) (core.Value, error) {
+	return bandingParser.Call(args)
 }
 
 // ---------------------------------------------------------------------------------------------------------------

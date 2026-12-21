@@ -109,7 +109,7 @@ rest from it (see [the loan example](../../examples.md#a-loan-schedule-with-fin)
 
 **Conventions** are the elements of the enum [`fin.day_count`](../types/fin_day_count.md) — `act_360`, `act_365`,
 `act_366`, `act_act`, `nl_365`, `thirty_360_us`, `thirty_360_bond`, `thirty_360_eurobond`, `thirty_360_german`,
-`thirty_360_isda`; `values(fin.day_count)` lists them. A product stores a convention by its market name:
+`thirty_360_isda`; `array(fin.day_count)` lists them. A product stores a convention by its market name:
 [`fin.parse_day_count(s)`](#parse_day_count) reads it, aliases included (`"ACT/365F"`, `"30/360 US"`,
 `"Actual/360"`), and [`fin.day_count_name(c)`](#day_count_name) writes it (`"ACT/365"`). The `_final` variants
 take `end` as the contract's termination date — only `thirty_360_isda` (`30E-ISDA/360`) distinguishes it, when the
@@ -249,7 +249,9 @@ string back for `fin.tiered_rates(cfg.rates)`. (JSON numbers decode as `float`, 
 - [`mul_div_round(decimal a, decimal b, int num, int den, int scale, rounding mode) decimal`](#mul_div_round)
 - [`nominal_to_effective(decimal nominal, int m, int scale, rounding mode) decimal`](#nominal_to_effective)
 - [`npv(decimal rate, array cf, int scale, rounding mode) decimal`](#npv)
-- [`parse_day_count(string s) fin.day_count`](#parse_day_count)
+- [`parse_banding(string s[, fin.banding ?default]) fin.banding ?value`](#parse_banding)
+- [`parse_day_count(string s[, fin.day_count ?default]) fin.day_count ?value`](#parse_day_count)
+- [`parse_timing(string s[, fin.timing ?default]) fin.timing ?value`](#parse_timing)
 - [`payment(decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) decimal`](#payment)
 - [`periods(decimal rate, decimal pmt, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode) int whole, decimal remainder`](#periods)
 - [`present_value(decimal rate, int n, decimal pmt, decimal fv, fin.timing timing, int scale, rounding mode) decimal`](#present_value)
@@ -475,13 +477,30 @@ fin := import("fin")
 fin.npv(0.1d, [-1000, 300, 400, 500], 8, rounding.half_even)                    // => -21.03681443d
 ```
 
+<a id="parse_banding"></a>
+### `parse_banding(string s[, fin.banding ?default]) fin.banding ?value`
+
+Answer the banding rule the text `s` names, read leniently: the reader of a rule stored as text.
+
+The text is compared with each element's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no
+rule answers `default` when one is passed — a `fin.banding`, or `undefined` —, else raises `conversion`.
+
+```go
+fin := import("fin")
+fin.parse_banding("Marginal")                   // => fin.banding.marginal
+fin.parse_banding("WHOLE")                      // => fin.banding.whole
+fin.parse_banding("tiered", fin.banding.whole)  // => fin.banding.whole
+fin.parse_banding("tiered")                     // Error: conversion
+```
+
 <a id="parse_day_count"></a>
-### `parse_day_count(string s) fin.day_count`
+### `parse_day_count(string s[, fin.day_count ?default]) fin.day_count ?value`
 
-Answer the day-count convention a market name names: the reader of a convention stored as text.
+Answer the day-count convention the text `s` names, read leniently: the reader of a convention stored as text.
 
-The text is read through fin128's frozen name table, ignoring case, spaces, hyphens and underscores. It accepts
-the market names [`day_count_name`](#day_count_name) answers and these aliases:
+The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each element's name (`"act_360"`), the
+market name [`day_count_name`](#day_count_name) answers (its value's `market` field) and these aliases, the ones
+fin128's frozen name table reads:
 
 | element | market name | aliases |
 | --- | --- | --- |
@@ -496,16 +515,36 @@ the market names [`day_count_name`](#day_count_name) answers and these aliases:
 | `thirty_360_german` | `30E3/360` | `30G/360` |
 | `thirty_360_isda` | `30E-ISDA/360` | `30E/360 ISDA` |
 
-So `"actual/365 fixed"`, `"30e_isda/360"` and `"Eurobond Basis"` are read too. The element names themselves
-(`"act_360"`) are not: `fin.day_count(s)` converts those. Any other text raises `conversion`.
+So `"actual/365 fixed"`, `"30e_isda/360"`, `"Eurobond Basis"` and `"act_360"` are read too. Text that names no
+convention answers `default` when one is passed — a `fin.day_count`, or `undefined` —, else raises `conversion`.
+`fin.day_count(s)` is the enum's exact conversion: the element whose name is `s`.
 
 ```go
 fin := import("fin")
 fin.parse_day_count("ACT/365F")                 // => fin.day_count.act_365
 fin.parse_day_count("actual/360")               // => fin.day_count.act_360
 fin.parse_day_count("30/360 US")                // => fin.day_count.thirty_360_us
-fin.parse_day_count("act_360")                  // Error: conversion
+fin.parse_day_count("act_360")                  // => fin.day_count.act_360
+fin.parse_day_count("ACT.360")                  // => fin.day_count.act_360
+fin.parse_day_count("ACT/364", undefined)       // => undefined
+fin.parse_day_count("ACT/364", fin.day_count.act_365)   // => fin.day_count.act_365
 fin.parse_day_count("ACT/364")                  // Error: conversion
+```
+
+<a id="parse_timing"></a>
+### `parse_timing(string s[, fin.timing ?default]) fin.timing ?value`
+
+Answer the annuity timing the text `s` names, read leniently: the reader of a timing stored as text.
+
+The text is compared with each element's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no
+timing answers `default` when one is passed — a `fin.timing`, or `undefined` —, else raises `conversion`.
+
+```go
+fin := import("fin")
+fin.parse_timing("Advance")                     // => fin.timing.advance
+fin.parse_timing("ARREARS")                     // => fin.timing.arrears
+fin.parse_timing("end", undefined)              // => undefined
+fin.parse_timing("end")                         // Error: conversion
 ```
 
 <a id="payment"></a>

@@ -71,14 +71,19 @@ type number = int | float | decimal   // a type alias: names a type expression, 
 number amt = 2.5                      // ... in any type position: func(number v) number { … }, number ?x,
                                       //     for number v in xs
 type status = enum { pending, shipped, delivered }   // an enum: a type of its own, its elements named
+type level = enum { low as "Low" = 1, high as "High" = 2 }   // element: identifier [as "name"] [= constant]
+type http = enum int { ok = 200, not_found = 404 }           // enum T: every value checked and converted as a T slot
 status st = status.pending            // a typed slot holds this enum's elements only (no string, no other enum)
 st = status("shipped")                // text -> element by exact name; anything else raises conversion
-// status names a type and its elements, never a value: x := status, f(status) are compile errors;
-// for name, e in status { }, len(status), "pending" in status, keys(status), values(status) are its forms
+string(level.low)                     // "Low" -- the name; level.low.value() is 1 (undefined when none is declared)
+// status names a type and its elements, never a value: x := status, f(status), len(status), keys(status) are
+// compile errors; its forms are status.x, status(s), for e in status { }, array(status) (the elements)
+// an element is no text: d[e], e in d, "x" + e raise -- write its name, d[e.string()]
 rounding r = rounding.half_even       // a builtin enum: named globally, every form above; rounding modes take it only
+parse_rounding("Half Even")           // rounding.half_even -- every builtin enum has a lenient parse_x(s[, default])
 calendar.month m = d.month()          // a module's enum: the type name as written, no import needed in a type position
 cal := import("calendar")             // its elements and forms go through the module: cal.month.may, cal.month("may"),
-                                      // len(cal.weekday); x := cal.month is a compile error;
+                                      // array(cal.weekday), cal.parse_month("Sep"); x := cal.month is a compile error;
                                       // d.month() is no int: compare the number, calendar.month_number(m) == 12
 
 z = 2             // assigns the declared z
@@ -143,7 +148,7 @@ Builtins (`len`, `int`, `range`, ...) behave like pre-seeded globals — shadow 
 | `dict`    | `dict({a: 1})`          | reference    | index access only (`.` = methods)  |
 | `range`   | `1..5`                  | lazy         | see below                          |
 | `error`   | `error("msg")`          | value        | payload can be any value           |
-| enum      | `type s = enum { a, b }` then `s.a` | value | `type_name` is the enum's name; == identity, order by declaration |
+| enum      | `type s = enum { a, b }` then `s.a` | value | `type_name` is the enum's name; == identity, order by declaration; `string(e)` its name, `e.value()` its value |
 | `undefined` | `undefined`           | value        | absence of a value                 |
 
 Reference types (`array`, `runes`, `bytes`, `record`, `dict`, frozen containers) alias on assignment — use `copy()` for an

@@ -82,7 +82,7 @@ const (
 	CheckType                  = 73 // Check a value stored into a typed variable, in place, converting it or raising (no stack effect); Op1 = its depth below the top (0: the top), Op3 = static TypeChecks index; Op2 = bytecode.CheckElements: a typed rest, each element of the array checked
 	CheckResult                = 74 // Check the named result Op1 (its local slot, after the parameters) against static TypeChecks Op3 when the function answers it, raising if refused (no stack effect)
 	LoadStaticRegex            = 75 // Push a static regex; Op3 = static regex index
-	LoadStaticEnum             = 76 // Push an element of a static enum; Op3 = static Enums index, Op2 = the element's position; Op1 = bytecode.EnumType: the enum's namespace value instead (the iterable of for-in, the right operand of in)
+	LoadStaticEnum             = 76 // Push an element of a static enum; Op3 = static Enums index, Op2 = the element's position; Op1 = bytecode.EnumType: the enum's namespace value instead (the iterable of for-in, the argument of array)
 	EnumConvert                = 77 // Convert the top to an element of a static enum, status(x), in place, raising conversion; Op3 = static Enums index
 	TypeTest                   = 78 // Replace the top with whether its value is of a type of static TypeChecks Op3, exactly (x is T): no conversion, never raising
 	MakeModule                 = 79 // Replace the record of a source module's exports on top with the module value; Op3 = static string index of the module's name

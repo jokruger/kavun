@@ -12,7 +12,6 @@ package builtinenum
 // descriptor, a *core.Enum (the generated code asserts it); it panics on a refusal. Set by core.
 var Register func(name string, names ...string) any
 
-// SetConvertHint makes hint the advice of a conversion of text to the builtin enum named name that names no element
-// (`fin.day_count("ACT/360")`): hint answers the advice for the text s, "" for none, so a reader of the module's own
-// for such text can be named. Set by core; call it at init.
-var SetConvertHint func(name string, hint func(s string) string)
+// RegisterValues is Register for an enum whose elements hold values: values is a []core.Value with one value per
+// element, in the same order (core.Undefined for none). Set by core.
+var RegisterValues func(name string, values any, ids ...string) any

@@ -11,9 +11,9 @@ d"2026-12-19".month() == calendar.month.december   // => true
 
 ## Overview
 
-`calendar.month` is a builtin enum of the module [calendar](../modules/calendar.md): a fixed set of names in
-calendar order, January first ([enum](enum.md) describes every enum: its text, its order, its operators,
-its keys). Its name stands in every type position as written, with no import (`calendar.month m`,
+`calendar.month` is a builtin enum of the module [calendar](../modules/calendar.md): a closed set of named
+elements in calendar order, January first, each carrying a value — its number, quarter and names, below
+([enum](enum.md) describes every enum: its text, its order, its operators). Its name stands in every type position as written, with no import (`calendar.month m`,
 `x is calendar.month`); its elements, its conversion and its other namespace forms are reached through the module:
 
 ```go
@@ -25,12 +25,44 @@ calendar.month("may")                      // => calendar.month.may
 calendar.month_number(m)                   // => 3
 calendar.month_of(12)                      // => calendar.month.december
 d"2026-03-05".month() is calendar.month    // => true
-len(calendar.month)                        // => 12
+array(calendar.month).len()                // => 12
 ```
 
 The number of a month is [`calendar.month_number(m)`](../modules/calendar.md#month_number) (1–12) and the month of a
 number [`calendar.month_of(n)`](../modules/calendar.md#month_of); the English name, capitalised, is a date's
 [`month_name()`](date.md#month_name).
+
+## The value
+
+Each element's [`value()`](enum.md#value) is a frozen record:
+
+| field | type | holds |
+| --- | --- | --- |
+| `number` | `int` | 1 (January) … 12 (December), as `calendar.month_number` answers |
+| `short` | `string` | the English abbreviation, as the layout directive `%b` writes it: `"Mar"` |
+| `long` | `string` | the English name, as `%B` writes it: `"March"` |
+| `quarter` | `int` | the calendar quarter, 1 (January to March) … 4 (October to December) |
+
+```go
+calendar := import("calendar")
+calendar.month.march.value()                       // => {"long": "March", "number": 3, "quarter": 1, "short": "Mar"}
+calendar.month.march.value().long                  // => "March"
+d"2026-11-02".month().value().quarter              // => 4
+array(calendar.month).map(m => m.value().short)[:3]   // => ["Jan", "Feb", "Mar"]
+```
+
+## A month from text
+
+[`calendar.parse_month(s)`](../modules/calendar.md#parse_month) reads a month written as text: its element's name,
+its `short` or its `long` form, ignoring case, spaces, `_`, `-`, `/` and `.`. `calendar.month(s)` is the enum's
+exact conversion, the element named `s`.
+
+```go
+calendar := import("calendar")
+calendar.parse_month("Sep.")                       // => calendar.month.september
+calendar.parse_month("SEPTEMBER")                  // => calendar.month.september
+calendar.month("September")                        // Error: conversion
+```
 
 ## Elements
 
@@ -47,5 +79,5 @@ number [`calendar.month_of(n)`](../modules/calendar.md#month_of); the English na
 - <a id="november"></a>`calendar.month.november`
 - <a id="december"></a>`calendar.month.december`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

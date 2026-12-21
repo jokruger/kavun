@@ -374,10 +374,9 @@ Key order on a map is **lexical everywhere** — the entries above, iteration, e
 rendering and encoding all share that one order — so a round-trip through the entries boundary is stable, and
 `d.array().dict() == d` holds on every run. A map still has no *positions*: the order is how it is visited,
 not an index (`dict` has no `first`/`slice`/`sort`). A key is text, a rune or a byte; an
-[enum](reference/types/enum.md) element is a key wherever a key is read — `d[e]`, `d[e] = x`, `e in d`, every key parameter (`d.contains(e)`,
-`d.remove(e)`, `d.get(e)`, `remove(r, e)`, …), a `group_by` / `count_by` key, a `dict(pairs)` key — and the key it
-is is its name, so the map holds and answers the name: `d[status.pending]` is `d["pending"]`, and `keys(d)` answers
-strings.
+[enum](reference/types/enum.md) element is no key — `d[e]`, `d[e] = x`, `e in d`, every key parameter (`d.contains(e)`,
+`d.remove(e)`, `d.get(e)`, `remove(r, e)`, …), a `group_by` / `count_by` key and a `dict(pairs)` key refuse one, hinted
+`e.string()` — so a map keyed by an enum's elements is keyed by their names, written out: `d[status.pending.string()]`.
 
 **Elements and sequences.** On the add side the verb says what an argument is: `push`, `push_first`, `insert`
 and `splice`'s items add each argument as **one element**, whatever its type — an array included — while

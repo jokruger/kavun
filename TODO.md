@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T219**
+Next free ID: **T221**
 
 ## 1. Diagnostics and hints
 
@@ -254,12 +254,18 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   user functions still nest.
 - **T068** · `?op` soft-operator family — needs ONE reading that holds for every operator before any is added
   (what would `a ?+ b` mean, given that `undefined + 1` raises?).
+- **T219** · A soft call — a call modifier that turns any RECOVERABLE error the call raises into a value
+  (`undefined`, or the error itself), for "did it succeed?" without wrapping the call in a function with
+  `defer` / `recover()`. Open: the spelling, `undefined` vs the error value (an `undefined` answer is ambiguous
+  when the call may answer `undefined`), fatal errors pass through, how it reads beside `??` and the `?` slots.
+  First user: text → enum element without raising (`status(s)` has no member form to carry a default).
 - **T069** · More `?` slots, same reading ("absent is acceptable here") — an optional field in a match pattern
   (with T071). Keep the prefix `?` free.
 - **T070** · Go-style `switch` — multi-value cases, default; arms spelled with `then`, as the conditional value
   `if c then a else b` spells its branches.
 - **T071** · Pattern-matching `match` with destructuring — T070 extended to shape: `[a, b]` vs `[a, ...rest]`,
-  a record by field presence; builds on the existing destructuring; arms spelled with `then`.
+  a record by field presence; builds on the existing destructuring; arms spelled with `then`. An enum's element
+  list is closed and known when the script compiles: what an exhaustiveness check over its elements needs.
 - **T072** · Key-list forms left out on purpose — a keyed right-hand side for the multi-write
   (`d["a", "b"] = other` by name); the conditional multi-write `x[i, j] ?= v`; a slice as an item of a key list
   (`a[0, 2:4]`).
@@ -277,6 +283,11 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 
 ## 9. Types
 
+- **T220** · A map keyed by any type — a dict's keys are text, rune or byte, so an int, a date or an enum
+  element is a key only through its text. An element-keyed map would key by identity (no collision between two
+  enums' elements, no `e.string()` at every read) and make `count_by` / `group_by` on an enum field direct.
+  Open: a new type beside `dict` or wider `dict` keys, which types are keys (equality and hash per type; a
+  function and NaN are not), key order, JSON and the codec.
 - **T077** · Typed vectors `ints`, `floats` (and `decimals`, `times`, …) — storage backing for element-wise
   work. Constraint: element-wise / map results raise on a type mismatch, never silently downgrade to `array`.
 - **T078** · Element-wise operators `.+ .- .* ./` — **DECIDED** constraint: the PLAIN operators on a sequence
@@ -284,14 +295,15 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   scalar broadcast vs pairwise, length mismatch, mixed types, precedence, whether `dict` joins. Same design:
   the reductions `/+ /- /*` (J-style).
 - **T079** · `Set` type — union / intersect / diff / membership. A set of an enum's elements is the way to flags
-  (no flag enums of their own). With it: dict keys that keep an enum element (today an element as a key stores
-  its name, and `keys()` answers strings).
+  (no flag enums of their own). With it: dict keys that keep an enum element (today an element is refused as a
+  key, hint `e.string()`, and `keys(T)` on an enum type is a compile error).
 - **T206** · A key-only record literal `{a, b, c}` (keys, no values) as a set shortcut — free syntax today (a
   parse error). Other languages read it two ways (JavaScript `{a: a, b: b}`, Python a set of VALUES `a`, `b`):
   decide with T079, against the naming test. Not the enum syntax (an enum is `type t = enum { … }`).
 - **T080** · Generic and typed ranges — a range over any ordered value (`rune`, `decimal`, `time`, `float`, an
   enum's elements in declaration order; `Value` start / stop / step); `range_T` as the lazy twin of the typed
-  vector (T077). With the enum range: `next()` / `prev()` on an element (an enum has the universal members only).
+  vector (T077). With the enum range: `next()` / `prev()` on an element (an element has `value()` besides the
+  universal members).
 - **T081** · `range` element-wise shift (`range(1, 4) + 5` as a closed form) — undecided; decide with T078.
   **DECIDED**, not to reopen: a range as an operand of array's `+` / `-` is ONE element; materialising is
   spelled `.array()`; the range itself has no add operator.
@@ -307,16 +319,14 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   one). Builds on the `type name = …` declaration and the kind / identity split of enums; room for a NEW
   distinct type, `type money = new decimal` (unlike an alias it needs run-time identity, conversions and members),
   and record shapes.
-- **T216** · Members on enums — an enum is a fixed set of names with the universal members only (`string`,
-  `format`, `copy`, `freeze`, …), builtin and script enums alike; every other mapping (display text, market
-  spellings, numbers, lenient parsing) is a helper function or a dict keyed by element. An element has no text
-  form of its own on purpose: many enums need several spellings of one element (`fin.parse_day_count` reads
-  "ACT/365F" and "Actual/365 Fixed"), so a function or a dict is needed anyway, and several names per element were
-  excluded. If per-element data or members are ever added (`status.pending.label()`), they come for builtin and
-  script enums together, declared with the enum. The element's position stays internal either way (no `int(e)`,
-  never serialised).
+- **T216** · More on enum elements — an element has a name (`as "…"`) and one constant value (`= constant`,
+  `e.value()`); what is left out: a function as a value (or a record holding one: per-element behaviour),
+  a value that refers to another element or to a named constant (`= base * 2`, `= other.x`), and members beyond
+  `value` (`status.pending.label()`, declared with the enum). Each would come for builtin and script enums
+  together. The element's position stays internal either way (no `int(e)`, never serialised).
 - **T217** · Sum types (enum variants with a payload) — an element carrying values of its own (`shape.circle(r)`),
-  read by a `match` (T071). Left out of enums on purpose (an element is a name); a mechanism of its own, beside
+  read by a `match` (T071). Left out of enums on purpose (an element is a name with one constant value, no
+  per-instance payload); a mechanism of its own, beside
   T207.
 - **T087** · Type families as declared descriptor contracts — "is this value text / numeric / ordinal /
   temporal / sequence / map / callable" is a hand-written type switch in 13+ places and an embedder type can

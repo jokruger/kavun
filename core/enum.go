@@ -35,26 +35,44 @@ const MaxEnumElements = 1 << 16
 // enumTypeOrdinal is the Data of an enum's namespace value (Enum.TypeValue): no element's position.
 const enumTypeOrdinal = math.MaxUint64
 
-// Enum is a script enum type, `type status = enum { pending, shipped }`: its name and its elements' names in
-// declaration order. An enum is its own type by identity — this descriptor: two declarations make two types, also
+// Enum is a script enum type, `type status = enum { pending, shipped }`: its name and its elements in declaration
+// order, each with three faces — its identifier (the source spelling, `status.pending`), its name (the text form:
+// declared with `as "…"`, else the identifier) and its value (a deeply frozen constant, undefined when none is
+// declared) — and the value type a typed enum declares. An enum is its own type by identity — this descriptor: two declarations make two types, also
 // with the same name and elements, and an element is `Value{Type: value.Enum, Data: its position, Ptr: the
 // descriptor}`. The compiler makes one per declaration (a declaration in a function body too: one type per
 // program, not per call); bytecode carries it in its static pool (Static.Enums), decoded once per decode, so the
 // identity holds within one decoded program. An enum declared in Go (RegisterEnum, Kavun's own `rounding`) is one
 // descriptor per process: bytecode carries it by reference, so its identity holds across decodes.
 type Enum struct {
-	name   string
-	at     Loc // where the enum is declared (its name): what tells two enums of one name apart in a refusal
-	names  []string
-	index  map[string]int
-	elems  []Value
-	byName map[string]Value // the elements by name, for the namespace's iterator
+	name      string
+	at        Loc            // where the enum is declared (its name): what tells two enums of one name apart in a refusal
+	ids       []string       // the elements' identifiers, as the source writes them (status.pending)
+	names     []string       // the elements' names: the text an element is (string(e))
+	values    []Value        // the elements' values, deeply frozen; undefined for an element declared without one
+	valueType *TypeSet       // the declared value type (`enum int { … }`); nil for an untyped enum
+	index     map[string]int // the elements' positions by identifier
+	nameIndex map[string]int // the elements' positions by name
+	elems     []Value
 
 	// registered marks an enum declared in Go (RegisterEnum): one descriptor per process, named globally, carried in
 	// bytecode by its name and resolved to that descriptor on decode (Static.LinkEnums).
 	registered bool
 	embedder   bool // registered by an embedder (RegisterEnum), not by Kavun: an extension (HasExtensions)
 	serial     int  // the registration's number in this process: what names one of two host enums of one name
+
+	// parser is a builtin enum's parse function (`calendar.parse_month`), the first EnumParser built over it — at
+	// init, by the package declaring the function: a conversion's miss on text it reads hints that call. nil for a
+	// script or host enum.
+	parser *EnumParser
+}
+
+// EnumElementDecl declares one element of an enum (NewEnumOf, RegisterEnumOf): its identifier, its name ("" for the
+// identifier) and its value (the zero Value or Undefined for none).
+type EnumElementDecl struct {
+	Identifier string
+	Name       string
+	Value      Value
 }
 
 // NewEnum answers a new enum type named name with the elements names, in declaration order, declared nowhere in
@@ -63,16 +81,46 @@ func NewEnum(name string, names []string) *Enum {
 	return NewEnumAt(name, Loc{}, names)
 }
 
-// NewEnumAt answers a new enum type named name, declared at at, with the elements names, in declaration order. The
-// compiler has checked the declaration: names are distinct identifiers, at least one and at most MaxEnumElements.
+// NewEnumAt answers a new enum type named name, declared at at, with the elements names, in declaration order: each
+// element's identifier is its name, and it has no value. The caller has checked the declaration: names are distinct
+// identifiers, at least one and at most MaxEnumElements.
 func NewEnumAt(name string, at Loc, names []string) *Enum {
-	e := &Enum{name: name, at: at, names: slices.Clone(names), index: make(map[string]int, len(names))}
-	e.elems = make([]Value, len(names))
-	e.byName = make(map[string]Value, len(names))
-	for i, n := range e.names {
-		e.index[n] = i
+	elems := make([]EnumElementDecl, len(names))
+	for i, n := range names {
+		elems[i] = EnumElementDecl{Identifier: n}
+	}
+	return NewEnumOf(name, at, nil, elems)
+}
+
+// NewEnumOf answers a new enum type named name, declared at at, with the value type valueType (nil for an untyped
+// enum) and the elements elems, in declaration order. Each value is marked immutable throughout, in place: the caller
+// hands over values nothing else can reach (the compiler's constants). The caller has checked the declaration:
+// identifiers and names are distinct, at least one element and at most MaxEnumElements, each value held to the value
+// type.
+func NewEnumOf(name string, at Loc, valueType *TypeSet, elems []EnumElementDecl) *Enum {
+	n := len(elems)
+	e := &Enum{name: name, at: at, ids: make([]string, n), names: make([]string, n), values: make([]Value, n),
+		index: make(map[string]int, n), nameIndex: make(map[string]int, n)}
+	if valueType != nil {
+		vt := *valueType
+		e.valueType = &vt
+	}
+	e.elems = make([]Value, n)
+	for i, d := range elems {
+		e.ids[i] = d.Identifier
+		e.names[i] = d.Name
+		if d.Name == "" {
+			e.names[i] = d.Identifier
+		}
+		v := d.Value
+		if v.Type == value.Undefined {
+			v = Undefined
+		}
+		v.MarkImmutableDeep()
+		e.values[i] = v
+		e.index[d.Identifier] = i
+		e.nameIndex[e.names[i]] = i
 		e.elems[i] = Value{Type: value.Enum, Immutable: true, Data: uint64(i), Ptr: unsafe.Pointer(e)}
-		e.byName[n] = e.elems[i]
 	}
 	return e
 }
@@ -101,8 +149,30 @@ func (e *Enum) qualifiedName() string {
 // Len answers the count of the enum's elements.
 func (e *Enum) Len() int { return len(e.names) }
 
-// Names answers the elements' names in declaration order (a copy).
+// Names answers the elements' names in declaration order (a copy): the text each element is, string(e).
 func (e *Enum) Names() []string { return slices.Clone(e.names) }
+
+// Identifiers answers the elements' identifiers in declaration order (a copy): how the source writes each element,
+// status.pending.
+func (e *Enum) Identifiers() []string { return slices.Clone(e.ids) }
+
+// Identifier answers the identifier of the element at position i (0 ≤ i < Len()).
+func (e *Enum) Identifier(i int) string { return e.ids[i] }
+
+// ElementName answers the name of the element at position i (0 ≤ i < Len()).
+func (e *Enum) ElementName(i int) string { return e.names[i] }
+
+// Value answers the value of the element at position i (0 ≤ i < Len()): the one shared, deeply frozen value,
+// undefined when the element declares none.
+func (e *Enum) Value(i int) Value { return e.values[i] }
+
+// ValueType answers the declared value type of a typed enum (`enum int { … }`), false for an untyped one.
+func (e *Enum) ValueType() (TypeSet, bool) {
+	if e.valueType == nil {
+		return TypeSet{}, false
+	}
+	return *e.valueType, true
+}
 
 // Element answers the element at position i (0 ≤ i < Len()).
 func (e *Enum) Element(i int) Value { return e.elems[i] }
@@ -110,9 +180,31 @@ func (e *Enum) Element(i int) Value { return e.elems[i] }
 // Elements answers the elements in declaration order (a copy).
 func (e *Enum) Elements() []Value { return slices.Clone(e.elems) }
 
-// Lookup answers the element named name, false when the enum has none of that name (the name exactly: case counts).
-func (e *Enum) Lookup(name string) (Value, bool) {
-	i, ok := e.index[name]
+// IndexValueType sets the EnumIndex of each enum member of a typed enum's value type to index(its enum) — the static
+// pool's index of that enum, for the bytecode (TypeSet.WithEnumIndexes); Static.LinkEnums points the member back at
+// the entry after a decode. An untyped enum has nothing to index.
+func (e *Enum) IndexValueType(index func(*Enum) int) {
+	if e.valueType == nil {
+		return
+	}
+	vt := e.valueType.WithEnumIndexes(index)
+	e.valueType = &vt
+}
+
+// Lookup answers the element whose identifier is id, false when the enum has none (the identifier exactly: case
+// counts): what status.pending reads.
+func (e *Enum) Lookup(id string) (Value, bool) {
+	i, ok := e.index[id]
+	if !ok {
+		return Undefined, false
+	}
+	return e.elems[i], true
+}
+
+// LookupName answers the element whose name is name, false when the enum has none (the name exactly: case counts):
+// what the conversion status(s) reads.
+func (e *Enum) LookupName(name string) (Value, bool) {
+	i, ok := e.nameIndex[name]
 	if !ok {
 		return Undefined, false
 	}
@@ -120,13 +212,13 @@ func (e *Enum) Lookup(name string) (Value, bool) {
 }
 
 // TypeValue answers the enum's namespace value: what the compiled forms of the enum's name read at run time —
-// `x in status` (Contains) and `for name, e in status` (Iterator). It is no value of the language: the compiler
+// `for e in status` (Iterator) and `array(status)` (the member array). It is no value of the language: the compiler
 // refuses the enum's name anywhere else, so a script never holds it.
 func (e *Enum) TypeValue() Value {
 	return Value{Type: value.Enum, Immutable: true, Data: enumTypeOrdinal, Ptr: unsafe.Pointer(e)}
 }
 
-// Convert is `status(x)`: the element whose name is exactly the text x (a string, runes, bytes, a rune or a byte),
+// Convert is `status(x)`: the element whose name (not its identifier) is exactly the text x (a string, runes, bytes, a rune or a byte),
 // x itself when it is an element of this enum. Any other value — an unknown name, another enum's element, a value
 // that is no text — raises conversion.
 //
@@ -144,38 +236,48 @@ func (e *Enum) Convert(x Value) (Value, error) {
 	default:
 		return Undefined, errs.NewConversionError(DeclaredTypeName(x), e.name, "")
 	}
-	if v, ok := e.Lookup(s); ok {
+	if v, ok := e.LookupName(s); ok {
 		return v, nil
 	}
 	err := errs.NewConversionError(DeclaredTypeName(x), e.name, "no element named "+strconv.Quote(s))
-	if e.registered && !e.embedder {
-		if conv := builtinConvertHints[e.name]; conv != nil {
-			if h := conv(s); h != "" {
-				err.Hint = func() string { return h }
-				return Undefined, err
-			}
+	// text the builtin enum's parse function reads (`calendar.month("Sep")`): that call, which answers the element
+	if p := e.parser; p != nil && hint.Quotable(s) {
+		if _, ok := p.Position(s); ok {
+			h := hint.Fit("read it leniently: " + p.callSpelling(s))
+			err.Hint = func() string { return h }
+			return Undefined, err
 		}
 	}
-	if near := hint.DidYouMean(s, e.names); near != "" && hint.Quotable(s) {
-		err.Hint = func() string { return near } // the element names are declared, never data
+	// the element names are declared, never data; each is written as the string literal to pass, since a name need
+	// not be an identifier ("ACT/360")
+	if near := hint.DidYouMeanQuoted(s, e.names, func(n string) string { return NewStringValue(n).String() }); near != "" && hint.Quotable(s) {
+		err.Hint = func() string { return near }
 	}
 	return Undefined, err
 }
 
-// enumGob is an enum as the static pool carries it. A registered enum is carried by reference: its name and its
-// element names, which the decode resolves to the one registered descriptor (Static.LinkEnums) and checks.
+// enumGob is an enum as the static pool carries it: a script enum's identifiers, names, value type and values (the
+// values through the binary value codec). A registered enum is carried by reference: its name and its identifiers,
+// which the decode resolves to the one registered descriptor (Static.LinkEnums) and checks.
 type enumGob struct {
 	Name       string
 	At         Loc
+	Idents     []string
 	Names      []string
+	ValueType  *TypeSet
+	Values     []Value
 	Registered bool
 }
 
-// GobEncode writes a static pool entry as its name, its declaration's location and its element names — and, for a
-// registered enum, the mark that it is one.
+// GobEncode writes a static pool entry: its name, its declaration's location and its identifiers — and, for a script
+// enum, its names, value type and values; for a registered enum, the mark that it is one.
 func (e *Enum) GobEncode() ([]byte, error) {
+	g := enumGob{Name: e.name, At: e.at, Idents: e.ids, Registered: e.registered}
+	if !e.registered {
+		g.Names, g.ValueType, g.Values = e.names, e.valueType, e.values
+	}
 	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(enumGob{Name: e.name, At: e.at, Names: e.names, Registered: e.registered}); err != nil {
+	if err := gob.NewEncoder(&buf).Encode(g); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
@@ -189,18 +291,24 @@ func (e *Enum) GobDecode(data []byte) error {
 	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&g); err != nil {
 		return err
 	}
-	if g.Name == "" || len(g.Names) < 1 || len(g.Names) > MaxEnumElements {
-		return fmt.Errorf("enum %q: %d elements", g.Name, len(g.Names))
+	if g.Name == "" || len(g.Idents) < 1 || len(g.Idents) > MaxEnumElements {
+		return fmt.Errorf("enum %q: %d elements", g.Name, len(g.Idents))
 	}
 	if g.Registered {
-		*e = Enum{name: g.Name, names: g.Names, registered: true}
+		*e = Enum{name: g.Name, ids: g.Idents, names: g.Idents, registered: true}
 		return nil
 	}
-	*e = *NewEnumAt(g.Name, g.At, g.Names)
-	// the elements point at the descriptor NewEnum built: point them at e, the pool's own
+	if len(g.Names) != len(g.Idents) || len(g.Values) != len(g.Idents) {
+		return fmt.Errorf("enum %q: %d elements, %d names, %d values", g.Name, len(g.Idents), len(g.Names), len(g.Values))
+	}
+	elems := make([]EnumElementDecl, len(g.Idents))
+	for i := range elems {
+		elems[i] = EnumElementDecl{Identifier: g.Idents[i], Name: g.Names[i], Value: g.Values[i]}
+	}
+	*e = *NewEnumOf(g.Name, g.At, g.ValueType, elems)
+	// the elements point at the descriptor NewEnumOf built: point them at e, the pool's own
 	for i := range e.elems {
 		e.elems[i].Ptr = unsafe.Pointer(e)
-		e.byName[e.names[i]] = e.elems[i]
 	}
 	return nil
 }
@@ -241,16 +349,16 @@ func IsEnumTypeValue(v Value) bool {
 // element is written `status.pending`. Each declaration is its own type — two enums never share elements, also
 // when their names and elements agree — and every element is a value of that type: `type_name(status.pending)` is
 // `"status"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations
-// of the builtin functions and members (a dict key is `string | enum`); a script never writes it — it names the
-// enum it declares.
+// of the builtin functions and members (an element's `copy()` answers an `enum`); a script never writes it — it
+// names the enum it declares.
 //
 // A builtin enum — Kavun's [`rounding`](kavun:type/rounding), one the host registers — is declared once per
 // process and named globally, with no declaration in the script; it is the same kind and answers everything this
 // page says ([Builtin enums](kavun:doc/language#builtin-enums)).
 //
-// The elements are identifiers, separated by commas; a trailing comma and line breaks are allowed. An enum has at
-// least one element and at most 65536, each named once, `_` never. An element is immutable and has no zero value:
-// a variable that may have no element is declared `status ?s`.
+// The elements are separated by commas; a trailing comma and line breaks are allowed. An enum has at least one
+// element and at most 65536, each identifier declared once, `_` never. An element is immutable and has no zero
+// value: a variable that may have no element is declared `status ?s`.
 //
 // ```go
 // type status = enum {
@@ -265,18 +373,41 @@ func IsEnumTypeValue(v Value) bool {
 // string(s)                      // => "shipped"
 // ```
 //
+// Each element has three faces: its literal (`status.shipped`, the source spelling and the element's identity),
+// its name (the one text it is, what `string(e)` answers) and its value (one constant, [`value()`](#value)). The
+// declaration writes them `identifier [as "name"] [= constant]`, and `type name = enum T { … }` declares the value
+// type `T`:
+//
+// | part | written | when left out |
+// | --- | --- | --- |
+// | name | `as "Low"`: a non-empty string literal, unique in the enum (declared and defaulted names together); it need not be an identifier | the identifier |
+// | value | `= constant`: a scalar or text literal, an array or record literal of constants, unary `-` on a number; evaluated when the script compiles, deeply frozen, need not be unique | `undefined` |
+// | value type | `enum T { … }`, any type expression: every element needs a value, which is checked and converted as a typed slot's (`enum decimal { low = 5 }` holds `5d`), and `value()` is of type `T` | none: any constant per element, `value()` of type `any` |
+//
+// A variable, a call, an operator, another element, a function literal, a range or a regex literal as a value is a
+// compile error. The name and the value take no part in `==`, order or `is`: the element is its identity.
+//
+// ```go
+// type level = enum { low as "Low" = 1, high as "High" = 2 }
+// type http = enum int { ok = 200, not_found = 404 }
+// string(level.high)             // => "High"
+// level("High")                  // => level.high
+// level.high.value()             // => 2
+// http.not_found.value()         // => 404
+// [level.low, level.high]        // => [level.low, level.high]
+// ```
+//
 // ## The enum's name
 //
-// The enum's name is no value: it is written only in these forms, each compiled from the declaration.
+// The enum's name is no value: it is written only in these four forms, each compiled from the declaration, and in
+// every type position (a typed slot, `x is status`).
 //
 // | form | result |
 // | --- | --- |
 // | `status.pending` | the element; a name the enum does not declare is a compile error |
 // | `status(x)` | the element whose name is exactly the text `x` (`x` an element of `status`: itself); anything else raises `conversion` |
-// | `for name, e in status { … }`, `for name in status { … }` | the names and elements in declaration order |
-// | `len(status)` | the count of elements |
-// | `x in status` | whether the text `x` names an element |
-// | `keys(status)`, `values(status)` | the names, the elements, in declaration order |
+// | `for e in status { … }` | the elements in declaration order, one name |
+// | `array(status)` | the elements in declaration order, a new mutable array each time |
 //
 // ```go
 // type status = enum { pending, shipped, delivered }
@@ -284,14 +415,17 @@ func IsEnumTypeValue(v Value) bool {
 // status(u"pending")             // => status.pending
 // status("Shipped")              // Error: conversion
 // status(1)                      // Error: conversion
-// len(status)                    // => 3
-// "pending" in status            // => true
-// "lost" in status               // => false
-// keys(status)                   // => ["pending", "shipped", "delivered"]
-// values(status)                 // => [status.pending, status.shipped, status.delivered]
+// array(status)                  // => [status.pending, status.shipped, status.delivered]
+// array(status).len()            // => 3
+// array(status).map(e => e.string())                    // => ["pending", "shipped", "delivered"]
+// array(status).map(e => e.string()).contains("lost")   // => false
 // ```
 //
-// Anywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.
+// Anywhere else the name is a compile error, and an enum is no dictionary: `x in status`, `len(status)`,
+// `keys(status)`, `values(status)`, `for name, e in status`, `status[0]`, `x := status`, `f(status)`,
+// `status.len()`, `status = …`, `status == x`, `string(status)` and the like are refused. Where a form above
+// answers what was written — `in`, `len`, `keys`, `values`, the two-name `for`, an index, the name stored, returned,
+// passed to a function or listed in a literal — the error's hint writes it; elsewhere there is no hint.
 //
 // ## Operators
 //
@@ -305,7 +439,7 @@ func IsEnumTypeValue(v Value) bool {
 // | `-e`, `+e`, `^e` | raises | |
 // | `!e`, `if e`, `e && x`, `e \|\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |
 // | `x in e` | raises | an element is no container |
-// | `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |
+// | `e in d` (`d` a dict or a record), `e in s` (`s` text) | raises | an element is no key and no text: its name is, `e.string() in d` (the hint: add `.string()` to the element) |
 //
 // ```go
 // type status = enum { pending, shipped, delivered }
@@ -329,34 +463,36 @@ func IsEnumTypeValue(v Value) bool {
 //
 // ## Text and keys
 //
-// An element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string
-// specs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no
-// declared `string` slot converts it.
-//
-// An element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,
-// `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,
-// `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /
-// `count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.
+// An element becomes text only by rendering: its name is what `string(e)`, `e.string()`, an f-string `{e}`,
+// `format(e)`, `e.format(spec)` (the string specs, `T` the enum's name), `join`, `json.encode` and `io.print` write.
+// Every position that uses text refuses an element, and the hint asks for its name — add `.string()` to the
+// element (`status.pending.string()`, `e.string()`; a `group_by` / `count_by` key through the function,
+// `count_by(x => fn(x).string())`): a key of a dict or
+// a record in every form — `d[e]`, `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a
+// member or a builtin (`contains`, `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …), the keys a
+// `group_by` / `count_by` function answers and `dict(pairs)` —, `+` and `concat` with text, and every text slot or
+// parameter.
 //
 // ```go
 // type status = enum { pending, shipped }
 // f"{status.shipped}"            // => "shipped"
 // f"{status.shipped:>9}"         // => "  shipped"
 // f"{status.shipped:T}"          // => "status"
-// d := dict()
-// d[status.pending] = 1
-// d["pending"]                   // => 1
-// keys(d)                        // => ["pending"]
-// status.pending in d            // => true
-// d.contains(status.shipped)     // => false
 // [status.pending, status.shipped].join("/")   // => "pending/shipped"
+// d := dict()
+// d[status.pending] = 1          // Error: invalid_index_type
+// d[status.pending.string()] = 1
+// d                              // => dict({"pending": 1})
+// status.pending in d            // Error: invalid_argument_type
+// status.pending.string() in d   // => true
+// "x" + status.pending           // Error: invalid_binary_operator
 // ```
 //
 // The binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a
 // function: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses
 // the boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.
 //
-// The members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.
+// The members are the universal ones — `string`, `format`, `array`, `copy`, `freeze` and `is_true` — and `value`.
 //
 // ## Typed slots
 //
@@ -378,7 +514,9 @@ func IsEnumTypeValue(v Value) bool {
 // ## For hosts
 //
 // A host reads an element's name with `core.EnumElementName(v)`, or `v.Interface()`, which answers the same name
-// as a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements).
+// as a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements). A host declares an enum of its own
+// with `core.RegisterEnum` or, each element with its identifier, name and value, `core.RegisterEnumOf`
+// ([embedding](kavun:doc/embedding#enums)).
 //
 //kavun:type enum
 
@@ -396,7 +534,6 @@ var TypeEnum = ValueTypeDescr{
 	BinaryOp:     enumTypeBinaryOp,     // PURE by contract
 	IsIterable:   IsEnumTypeValue,      // PURE by contract: the namespace only
 	Iterator:     enumTypeIterator,     // PURE by contract (constructs fresh iterator)
-	Contains:     enumTypeContains,     // PURE by contract
 
 	Methods: enumMethods,
 }
@@ -414,14 +551,15 @@ func enumTypeName(v Value) string {
 	return enumName(v)
 }
 
-// enumTypeString renders an element as the source writes it, `status.pending`; the namespace as its name.
+// enumTypeString renders an element as the source writes it, `status.pending` (its identifier, not its name); the
+// namespace as its name.
 // PURE by contract
 func enumTypeString(v Value) string {
 	if v.Ptr == nil || v.Data == enumTypeOrdinal {
 		return enumName(v)
 	}
 	e := (*Enum)(v.Ptr)
-	return e.name + "." + e.names[v.Data]
+	return e.name + "." + e.ids[v.Data]
 }
 
 // elementName answers the name of element v (not the namespace).
@@ -499,7 +637,7 @@ func enumTypeIsTrue(v Value) (bool, error) {
 func enumOperandError(op token.Token, left, right, other Value) error {
 	e := errs.NewInvalidBinaryOperatorError(op.String(), left.TypeName(), right.TypeName())
 	if op == tokens.Add && (other.Type == value.String || other.Type == value.Runes || other.Type == value.Bytes) {
-		e.Hint = func() string { return "convert explicitly: string(…)" }
+		e.Hint = enumNameHint()
 	}
 	return e
 }
@@ -547,41 +685,14 @@ func enumTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
 }
 
-// enumTypeIterator is the namespace's for-in: the names and elements in declaration order (a map iterator: the
-// one-variable form binds the name).
-// PURE by contract (constructs fresh iterator)
+// enumTypeIterator is the namespace's for-in, `for e in status`: the elements in declaration order (the compiler
+// refuses the two-variable form).
+// PURE by contract (constructs fresh iterator; the iterator only reads the elements)
 func enumTypeIterator(v Value) (Value, error) {
 	if !IsEnumTypeValue(v) {
 		return Undefined, errs.NewNotIterableError(v.TypeName())
 	}
-	e := (*Enum)(v.Ptr)
-	return Value{Type: value.DictIterator, Ptr: unsafe.Pointer(&DictIterator{Elements: e.byName, Keys: e.names, i: -1})}, nil
-}
-
-// enumTypeContains is `x in status` on the namespace: whether the text x names an element. An element is refused —
-// whether a value is of the enum is a type test, not a name test — and so is any value that is no text. An element
-// is no container: `x in e` raises.
-// PURE by contract
-func enumTypeContains(v Value, x Value) (bool, error) {
-	if !IsEnumTypeValue(v) {
-		return false, errs.NewInvalidBinaryOperatorError("in", x.TypeName(), v.TypeName())
-	}
-	e := (*Enum)(v.Ptr)
-	switch x.Type {
-	case value.String:
-		_, ok := e.index[*(*string)(x.Ptr)]
-		return ok, nil
-	case value.Runes, value.Bytes, value.Rune, value.Byte:
-		s, _ := x.AsString()
-		_, ok := e.index[s]
-		return ok, nil
-	}
-	err := errs.NewInvalidArgumentTypeError("in", "operand", "text (an element name)", x.TypeName())
-	if x.Type == value.Enum && x.Ptr != nil && x.Data != enumTypeOrdinal {
-		h := hint.Fit("test its name: string(e) in " + e.name)
-		err.Hint = func() string { return h }
-	}
-	return false, err
+	return NewArrayIteratorValue((*Enum)(v.Ptr).elems), nil
 }
 
 // EnumArg reads a parameter declared the enum e (a registered one: rounding, calendar.month, an embedder's) and
@@ -597,8 +708,8 @@ func EnumArg(name, pos string, e *Enum, a Value) (int, error) {
 	err := paramTypeError(name, pos, e.name, a)
 	if a.Type == value.String {
 		if s := *(*string)(a.Ptr); hint.Quotable(s) {
-			if _, ok := e.Lookup(s); ok {
-				h := EnumElementHint(e, s)
+			if v, ok := e.LookupName(s); ok {
+				h := EnumElementHint(e, e.ids[v.Data])
 				err.Hint = func() string { return h }
 			}
 		}
@@ -640,18 +751,53 @@ var ErrUnknownEnum = errors.New("unknown registered enum")
 // at init, before any script compiles; a kavun_gen.go generated from a //kavun:enum directive does. The registry is
 // not synchronized, as the type registry is not: it must not run while any script compiles, decodes or runs.
 func RegisterEnum(name string, names ...string) (*Enum, error) {
+	return RegisterEnumOf(name, identifierDecls(names, nil)...)
+}
+
+// RegisterEnumOf is RegisterEnum with each element declared in full: its identifier (how a script writes it,
+// `level.low`), its name (the text it renders as and converts from, `level("Low")`; "" for the identifier — a host may
+// declare a name distinct from the identifier, any non-empty text, unique among the enum's names) and its value (what
+// `e.value()` answers; the zero Value or Undefined for none). A value is constant data — undefined, a bool, a
+// number, text, a date, a time, or an array or a record of such values —; anything else (a function, a dict, a host
+// type, an enum element) is refused. The enum keeps a deep copy of each value, frozen: the host's own value is
+// neither frozen nor shared, and a later change to it changes nothing the enum answers. Bytecode carries a
+// registered enum by its name and identifiers; its names and values come from the registration of the process that
+// decodes it.
+func RegisterEnumOf(name string, elems ...EnumElementDecl) (*Enum, error) {
 	if module, _, dotted := strings.Cut(name, "."); dotted && value.IsBuiltinModuleName(module) {
 		// a builtin module's enums are Kavun's (core or the module's package declares them, the module's page lists
 		// them, internal/builtinenum registers a module's own): an embedder's enum
 		// under it would read as the module's own, and whether it is depends on no registration order
 		return nil, fmt.Errorf("enum %q: %q is a builtin module: an embedder's enum is named under its own module", name, module)
 	}
-	e, err := registerEnum(name, names)
+	e, err := registerEnum(name, elems)
 	if err != nil {
 		return nil, err
 	}
 	e.embedder = true
 	return e, nil
+}
+
+// identifierDecls declares the elements ids, each named by its identifier, with the values values (nil for none:
+// every element without one). The caller has checked that values, when given, has one entry per identifier.
+func identifierDecls(ids []string, values []Value) []EnumElementDecl {
+	elems := make([]EnumElementDecl, len(ids))
+	for i, id := range ids {
+		elems[i] = EnumElementDecl{Identifier: id}
+		if values != nil {
+			elems[i].Value = values[i]
+		}
+	}
+	return elems
+}
+
+// valuesDecls is identifierDecls for a registration given its values as a list (MustRegisterEnumValues, a generated
+// //kavun:enum with values=), refusing a list whose length is not the count of the identifiers.
+func valuesDecls(name string, values []Value, ids []string) ([]EnumElementDecl, error) {
+	if len(values) != len(ids) {
+		return nil, fmt.Errorf("enum %q: %d values for %d elements (one value per element, Undefined for none)", name, len(values), len(ids))
+	}
+	return identifierDecls(ids, values), nil
 }
 
 // UnregisterEnum removes an embedder's enum (RegisterEnum) and its type name. For host teardown and test harnesses:
@@ -690,9 +836,43 @@ func MustRegisterEnum(name string, names ...string) *Enum {
 	return e
 }
 
-// mustRegisterBuiltinEnum registers one of Kavun's own enums (core's kavun_gen.go): no extension.
-func mustRegisterBuiltinEnum(name string, names ...string) *Enum {
-	e, err := registerEnum(name, names)
+// MustRegisterEnumOf is RegisterEnumOf that panics on a refusal.
+func MustRegisterEnumOf(name string, elems ...EnumElementDecl) *Enum {
+	e, err := RegisterEnumOf(name, elems...)
+	if err != nil {
+		panic(err)
+	}
+	return e
+}
+
+// MustRegisterEnumValues registers an embedder's enum whose elements are named by their identifiers ids and hold the
+// values values, one per element in the same order (Undefined for none), as RegisterEnumOf does; it panics on a
+// refusal. It is what a kavun_gen.go generated from a //kavun:enum directive with values= calls.
+func MustRegisterEnumValues(name string, values []Value, ids ...string) *Enum {
+	elems, err := valuesDecls(name, values, ids)
+	if err != nil {
+		panic(err)
+	}
+	return MustRegisterEnumOf(name, elems...)
+}
+
+// mustRegisterBuiltinEnum registers one of Kavun's own enums (core's kavun_gen.go): no extension, no values.
+func mustRegisterBuiltinEnum(name string, ids ...string) *Enum {
+	e, err := registerEnum(name, identifierDecls(ids, nil))
+	if err != nil {
+		panic(err)
+	}
+	return e
+}
+
+// mustRegisterBuiltinEnumValues registers one of Kavun's own enums whose elements hold the values values, one per
+// element (core's kavun_gen.go, a //kavun:enum with values=): no extension.
+func mustRegisterBuiltinEnumValues(name string, values []Value, ids ...string) *Enum {
+	elems, err := valuesDecls(name, values, ids)
+	if err != nil {
+		panic(err)
+	}
+	e, err := registerEnum(name, elems)
 	if err != nil {
 		panic(err)
 	}
@@ -703,24 +883,30 @@ func mustRegisterBuiltinEnum(name string, names ...string) *Enum {
 // package declares them (`fin.timing` in stdlib/fin) and its generated init registers them as Kavun's own.
 func init() {
 	builtinenum.Register = func(name string, names ...string) any {
-		module, _, dotted := strings.Cut(name, ".")
-		if !dotted || !value.IsBuiltinModuleName(module) {
-			panic(fmt.Sprintf("enum %q: a builtin module's enum is named after its builtin module", name))
-		}
+		checkBuiltinModuleEnumName(name)
 		return mustRegisterBuiltinEnum(name, names...)
 	}
-	builtinenum.SetConvertHint = func(name string, hint func(s string) string) {
-		builtinConvertHints[name] = hint
+	builtinenum.RegisterValues = func(name string, values any, ids ...string) any {
+		checkBuiltinModuleEnumName(name)
+		vs, ok := values.([]Value)
+		if !ok {
+			panic(fmt.Sprintf("enum %q: the values are a %T, not a []core.Value", name, values))
+		}
+		return mustRegisterBuiltinEnumValues(name, vs, ids...)
 	}
 }
 
-// builtinConvertHints are the conversion hints builtin modules set for their enums (builtinenum.SetConvertHint), by
-// the enum's name: the advice of text that names no element when the module has a reader of its own for such text
-// (`fin.day_count("ACT/360")` → `fin.parse_day_count`).
-var builtinConvertHints = map[string]func(s string) string{}
+// checkBuiltinModuleEnumName panics unless name is a builtin module's enum's, `module.own` with module a builtin
+// module (builtinenum's registration path).
+func checkBuiltinModuleEnumName(name string) {
+	module, _, dotted := strings.Cut(name, ".")
+	if !dotted || !value.IsBuiltinModuleName(module) {
+		panic(fmt.Sprintf("enum %q: a builtin module's enum is named after its builtin module", name))
+	}
+}
 
-// registerEnum checks and registers an enum declared in Go.
-func registerEnum(name string, names []string) (*Enum, error) {
+// registerEnum checks and registers an enum declared in Go, keeping a frozen deep copy of each element's value.
+func registerEnum(name string, elems []EnumElementDecl) (*Enum, error) {
 	if err := checkTypeName(value.Enum, name); err != nil {
 		return nil, fmt.Errorf("enum %q: %w", name, err)
 	}
@@ -751,11 +937,14 @@ func registerEnum(name string, names []string) (*Enum, error) {
 	if _, ok := typeNames[name]; ok {
 		return nil, fmt.Errorf("enum %q: the name is a type's already", name)
 	}
-	if len(names) == 0 || len(names) > MaxEnumElements {
-		return nil, fmt.Errorf("enum %q: %d elements (an enum has 1 to %d)", name, len(names), MaxEnumElements)
+	if len(elems) == 0 || len(elems) > MaxEnumElements {
+		return nil, fmt.Errorf("enum %q: %d elements (an enum has 1 to %d)", name, len(elems), MaxEnumElements)
 	}
-	seen := make(map[string]bool, len(names))
-	for _, n := range names {
+	seen := make(map[string]bool, len(elems))
+	named := make(map[string]string, len(elems)) // name → the identifier of the element it names
+	decls := make([]EnumElementDecl, len(elems))
+	for i, d := range elems {
+		n := d.Identifier
 		switch {
 		case n == "_" || !writableTypeName(n) || strings.Contains(n, "."):
 			return nil, fmt.Errorf("enum %q: element %q is no element name (a lowercase snake_case identifier, not _)", name, n)
@@ -763,14 +952,70 @@ func registerEnum(name string, names []string) (*Enum, error) {
 			return nil, fmt.Errorf("enum %q: element %q is declared twice", name, n)
 		}
 		seen[n] = true
+		text := d.Name
+		if text == "" {
+			text = n
+		}
+		if other, dup := named[text]; dup {
+			return nil, fmt.Errorf("enum %q: elements %s and %s are both named %q (a name names one element)", name, other, n, text)
+		}
+		named[text] = n
+		v, err := registeredEnumValue(name, n, d.Value)
+		if err != nil {
+			return nil, err
+		}
+		decls[i] = EnumElementDecl{Identifier: n, Name: d.Name, Value: v}
 	}
-	e := NewEnum(name, names)
+	e := NewEnumOf(name, Loc{}, nil, decls)
 	e.registered = true
 	enumRegistrations++
 	e.serial = enumRegistrations
 	registeredEnums[name] = e
 	typeNames[name] = TypeIDsOf(value.Enum)
 	return e, nil
+}
+
+// registeredEnumValue answers the value v of the element id of the registered enum name as the enum keeps it: a deep
+// copy (NewEnumOf freezes it, and the caller's own value must stay as it is), refusing what is no constant data —
+// the values a script enum's element may hold (undefined, a bool, a number, text, a date, a time, an array or a
+// record of such values).
+func registeredEnumValue(name, id string, v Value) (Value, error) {
+	if v.Type == value.Undefined {
+		return Undefined, nil
+	}
+	if bad, ok := nonConstantPart(v); ok {
+		return Undefined, fmt.Errorf("enum %q: element %s: a value is constant data (undefined, a bool, a number, text, a date, a time, an array or a record of such values), not a %s", name, id, bad)
+	}
+	c, err := v.Copy(true)
+	if err != nil {
+		return Undefined, fmt.Errorf("enum %q: element %s: %w", name, id, err)
+	}
+	return c, nil
+}
+
+// nonConstantPart answers the type name of the first part of v that is no constant data (registeredEnumValue), false
+// when every part is.
+func nonConstantPart(v Value) (string, bool) {
+	switch v.Type {
+	case value.Undefined, value.Bool, value.Int, value.Float, value.Decimal, value.String, value.Rune, value.Byte,
+		value.Runes, value.Bytes, value.Date, value.Time:
+		return "", false
+	case value.Array:
+		for _, x := range (*Array)(v.Ptr).Elements {
+			if bad, ok := nonConstantPart(x); ok {
+				return bad, true
+			}
+		}
+		return "", false
+	case value.Record:
+		for _, k := range slices.Sorted(maps.Keys((*Record)(v.Ptr).Elements)) {
+			if bad, ok := nonConstantPart((*Record)(v.Ptr).Elements[k]); ok {
+				return bad, true
+			}
+		}
+		return "", false
+	}
+	return DeclaredTypeName(v), true
 }
 
 // checkModuleEnumName reports why the dotted enum name, `module.own`, cannot be registered: a module's enum is
@@ -834,6 +1079,10 @@ func RegisteredEnums() []*Enum {
 // reference.
 func (e *Enum) IsRegistered() bool { return e.registered }
 
+// IsBuiltin reports whether the enum is one of Kavun's own (rounding, calendar.month, fin.day_count …), not a
+// script's or an embedder's: each has a parse function (`parse_rounding`, `calendar.parse_month`).
+func (e *Enum) IsBuiltin() bool { return e.registered && !e.embedder }
+
 // resolveRegistered answers the registered descriptor a decoded pool entry refers to (GobDecode's placeholder),
 // refusing a name this process has not registered and elements that differ from the registered ones: an element is
 // loaded by its position, so the two lists must agree.
@@ -842,9 +1091,165 @@ func resolveRegistered(e *Enum) (*Enum, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w %q: this application registers none of that name", ErrUnknownEnum, e.name)
 	}
-	if !slices.Equal(reg.names, e.names) {
+	if !slices.Equal(reg.ids, e.ids) {
 		return nil, fmt.Errorf("%w %q: its elements are %s here, %s in the bytecode", ErrUnknownEnum, e.name,
-			strings.Join(reg.names, ", "), strings.Join(e.names, ", "))
+			strings.Join(reg.ids, ", "), strings.Join(e.ids, ", "))
 	}
 	return reg, nil
+}
+
+// EnumParser is the lenient reader of a builtin enum's elements from text: the body of its parse function
+// (`calendar.parse_month(s[, default])`, `parse_rounding`). It normalises — lower-cases ASCII letters, then removes
+// space (and tab), `_`, `-`, `/` and `.` — the text it reads, per call, and its candidates, once when it is built: each
+// element's identifier, every text field of the element's value (a record's string fields: `short`, `long`,
+// `market`) and the aliases its builder gives. No two elements share a normalised candidate (NewEnumParser refuses
+// the table), so a text reads as one element or none. The exact inverse of string(e) is the enum's conversion,
+// `T(s)`; a parse function is the lenient form.
+type EnumParser struct {
+	fn       string            // the parse function's name, as a script calls it: "calendar.parse_month"
+	enum     *Enum             // the enum it reads
+	dflt     TypeSet           // the default's declared type: the enum, or undefined (`T ?default`)
+	index    map[string]int    // normalised candidate → the element's position
+	nearOnes []string          // the identifiers normalised, compared with the normalised text by the miss's hint
+	idOf     map[string]string // normalised identifier → the identifier, which the hint offers
+}
+
+// NewEnumParser builds the parse function named fn of the enum e, with the extra candidates aliases (by element
+// identifier; nil for none). It refuses an alias of an identifier e does not declare, a candidate that normalises to
+// nothing, and two elements that share a normalised candidate. The first parser built over one of Kavun's builtin
+// enums is that enum's parse function, fn its name as a script calls it: the conversion `T(s)` hints it for text it
+// reads. Build it at init.
+func NewEnumParser(fn string, e *Enum, aliases map[string][]string) (*EnumParser, error) {
+	p := &EnumParser{fn: fn, enum: e, index: map[string]int{}, idOf: map[string]string{}}
+	ts, err := NewTypeSet(true, e.name)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fn, err)
+	}
+	p.dflt = ts
+	add := func(i int, c string) error {
+		k := normaliseEnumText(c)
+		if k == "" {
+			return fmt.Errorf("%s: candidate %q of %s.%s normalises to nothing", fn, c, e.name, e.ids[i])
+		}
+		if j, dup := p.index[k]; dup && j != i {
+			return fmt.Errorf("%s: candidate %q reads as both %s.%s and %s.%s", fn, c, e.name, e.ids[j], e.name, e.ids[i])
+		}
+		p.index[k] = i
+		return nil
+	}
+	for i := range e.ids {
+		if err := add(i, e.ids[i]); err != nil {
+			return nil, err
+		}
+		k := normaliseEnumText(e.ids[i])
+		p.nearOnes, p.idOf[k] = append(p.nearOnes, k), e.ids[i]
+		if r, ok := e.values[i].Ptr, e.values[i].Type == value.Record; ok && r != nil {
+			fields := (*Record)(r).Elements
+			for _, k := range slices.Sorted(maps.Keys(fields)) {
+				if f := fields[k]; f.Type == value.String {
+					if err := add(i, *(*string)(f.Ptr)); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(aliases)) {
+		i, ok := e.index[id]
+		if !ok {
+			return nil, fmt.Errorf("%s: aliases of %q, which %s does not declare", fn, id, e.name)
+		}
+		for _, a := range aliases[id] {
+			if err := add(i, a); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if e.registered && !e.embedder && e.parser == nil {
+		e.parser = p
+	}
+	return p, nil
+}
+
+// callSpelling is the call of the parse function on the text s as a script can write it anywhere: a module's function
+// through its import (`import("calendar").parse_month("Sep")`), a builtin by its name (`parse_rounding("up")`).
+func (p *EnumParser) callSpelling(s string) string {
+	call := p.fn
+	if module, name, ok := strings.Cut(p.fn, "."); ok {
+		call = "import(" + strconv.Quote(module) + ")." + name
+	}
+	return call + "(" + strconv.Quote(s) + ")"
+}
+
+// MustEnumParser is NewEnumParser that panics on a refusal: for a parse function's table, built once.
+func MustEnumParser(fn string, e *Enum, aliases map[string][]string) *EnumParser {
+	p, err := NewEnumParser(fn, e, aliases)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+// normaliseEnumText is the parse functions' normal form of text: ASCII letters lower-cased, space (and tab), `_`, `-`,
+// `/` and `.` removed; every other symbol kept as it is.
+func normaliseEnumText(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '_' || c == '-' || c == '/' || c == '.':
+			continue
+		case 'A' <= c && c <= 'Z':
+			c += 'a' - 'A'
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// Lookup answers the element the text s reads as, false when it reads as none.
+func (p *EnumParser) Lookup(s string) (Value, bool) {
+	i, ok := p.Position(s)
+	if !ok {
+		return Undefined, false
+	}
+	return p.enum.elems[i], true
+}
+
+// Position answers the position in the enum of the element the text s reads as, false when it reads as none.
+func (p *EnumParser) Position(s string) (int, bool) {
+	i, ok := p.index[normaliseEnumText(s)]
+	return i, ok
+}
+
+// Call is the parse function, declared `func(string s[, T ?default]) T ?value`: the element s reads as; on a miss
+// the default when one is passed (undefined included), else a conversion error, hinted with the identifiers close to
+// s. s is text (TextArg); the default, an element of the enum or undefined, is checked whether s reads or not.
+//
+// PURE by contract.
+func (p *EnumParser) Call(args []Value) (Value, error) {
+	var s string
+	args, err := withDefault(args, 1, func(a Value) (Value, error) {
+		return p.dflt.Store(a, StoreSite{Form: StoreArgument, Func: p.fn, Name: "default"})
+	}, func() (err error) {
+		s, err = TextArg(p.fn, "s", args[0])
+		return err
+	})
+	if err != nil {
+		return Undefined, err
+	}
+	if v, ok := p.Lookup(s); ok {
+		return v, nil
+	}
+	if len(args) == 2 {
+		return args[1], nil
+	}
+	e := errs.NewConversionError(DeclaredTypeName(args[0]), p.enum.name, fmt.Sprintf("(%s) %s reads as no element", p.fn, NewStringValue(s).String()))
+	if hint.Quotable(s) {
+		if near := hint.DidYouMeanQuoted(normaliseEnumText(s), p.nearOnes, func(k string) string { return NewStringValue(p.idOf[k]).String() }); near != "" {
+			e.Hint = func() string { return near }
+		}
+	}
+	return Undefined, e
 }

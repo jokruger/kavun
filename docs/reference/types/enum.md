@@ -14,16 +14,16 @@ variable, parameter, result, for-in name), as a type alias does, and is the name
 element is written `status.pending`. Each declaration is its own type — two enums never share elements, also
 when their names and elements agree — and every element is a value of that type: `type_name(status.pending)` is
 `"status"`. This page is about all of them. The name `enum` stands for every enum's elements in the declarations
-of the builtin functions and members (a dict key is `string | enum`); a script never writes it — it names the
-enum it declares.
+of the builtin functions and members (an element's `copy()` answers an `enum`); a script never writes it — it
+names the enum it declares.
 
 A builtin enum — Kavun's [`rounding`](rounding.md), one the host registers — is declared once per
 process and named globally, with no declaration in the script; it is the same kind and answers everything this
 page says ([Builtin enums](../../language.md#builtin-enums)).
 
-The elements are identifiers, separated by commas; a trailing comma and line breaks are allowed. An enum has at
-least one element and at most 65536, each named once, `_` never. An element is immutable and has no zero value:
-a variable that may have no element is declared `status ?s`.
+The elements are separated by commas; a trailing comma and line breaks are allowed. An enum has at least one
+element and at most 65536, each identifier declared once, `_` never. An element is immutable and has no zero
+value: a variable that may have no element is declared `status ?s`.
 
 ```go
 type status = enum {
@@ -38,18 +38,41 @@ s == status.shipped            // => true
 string(s)                      // => "shipped"
 ```
 
+Each element has three faces: its literal (`status.shipped`, the source spelling and the element's identity),
+its name (the one text it is, what `string(e)` answers) and its value (one constant, [`value()`](#value)). The
+declaration writes them `identifier [as "name"] [= constant]`, and `type name = enum T { … }` declares the value
+type `T`:
+
+| part | written | when left out |
+| --- | --- | --- |
+| name | `as "Low"`: a non-empty string literal, unique in the enum (declared and defaulted names together); it need not be an identifier | the identifier |
+| value | `= constant`: a scalar or text literal, an array or record literal of constants, unary `-` on a number; evaluated when the script compiles, deeply frozen, need not be unique | `undefined` |
+| value type | `enum T { … }`, any type expression: every element needs a value, which is checked and converted as a typed slot's (`enum decimal { low = 5 }` holds `5d`), and `value()` is of type `T` | none: any constant per element, `value()` of type `any` |
+
+A variable, a call, an operator, another element, a function literal, a range or a regex literal as a value is a
+compile error. The name and the value take no part in `==`, order or `is`: the element is its identity.
+
+```go
+type level = enum { low as "Low" = 1, high as "High" = 2 }
+type http = enum int { ok = 200, not_found = 404 }
+string(level.high)             // => "High"
+level("High")                  // => level.high
+level.high.value()             // => 2
+http.not_found.value()         // => 404
+[level.low, level.high]        // => [level.low, level.high]
+```
+
 ## The enum's name
 
-The enum's name is no value: it is written only in these forms, each compiled from the declaration.
+The enum's name is no value: it is written only in these four forms, each compiled from the declaration, and in
+every type position (a typed slot, `x is status`).
 
 | form | result |
 | --- | --- |
 | `status.pending` | the element; a name the enum does not declare is a compile error |
 | `status(x)` | the element whose name is exactly the text `x` (`x` an element of `status`: itself); anything else raises `conversion` |
-| `for name, e in status { … }`, `for name in status { … }` | the names and elements in declaration order |
-| `len(status)` | the count of elements |
-| `x in status` | whether the text `x` names an element |
-| `keys(status)`, `values(status)` | the names, the elements, in declaration order |
+| `for e in status { … }` | the elements in declaration order, one name |
+| `array(status)` | the elements in declaration order, a new mutable array each time |
 
 ```go
 type status = enum { pending, shipped, delivered }
@@ -57,14 +80,17 @@ status("shipped")              // => status.shipped
 status(u"pending")             // => status.pending
 status("Shipped")              // Error: conversion
 status(1)                      // Error: conversion
-len(status)                    // => 3
-"pending" in status            // => true
-"lost" in status               // => false
-keys(status)                   // => ["pending", "shipped", "delivered"]
-values(status)                 // => [status.pending, status.shipped, status.delivered]
+array(status)                  // => [status.pending, status.shipped, status.delivered]
+array(status).len()            // => 3
+array(status).map(e => e.string())                    // => ["pending", "shipped", "delivered"]
+array(status).map(e => e.string()).contains("lost")   // => false
 ```
 
-Anywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — the name is a compile error.
+Anywhere else the name is a compile error, and an enum is no dictionary: `x in status`, `len(status)`,
+`keys(status)`, `values(status)`, `for name, e in status`, `status[0]`, `x := status`, `f(status)`,
+`status.len()`, `status = …`, `status == x`, `string(status)` and the like are refused. Where a form above
+answers what was written — `in`, `len`, `keys`, `values`, the two-name `for`, an index, the name stored, returned,
+passed to a function or listed in a literal — the error's hint writes it; elsewhere there is no hint.
 
 ## Operators
 
@@ -78,7 +104,7 @@ Anywhere else — `x := status`, `f(status)`, `status[0]`, `status = …` — th
 | `-e`, `+e`, `^e` | raises | |
 | `!e`, `if e`, `e && x`, `e \|\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |
 | `x in e` | raises | an element is no container |
-| `e in d` (`d` a dict or a record) | `bool` | whether `d` has the key named by the element: `d.contains(e)` |
+| `e in d` (`d` a dict or a record), `e in s` (`s` text) | raises | an element is no key and no text: its name is, `e.string() in d` (the hint: add `.string()` to the element) |
 
 ```go
 type status = enum { pending, shipped, delivered }
@@ -102,34 +128,36 @@ when the text names an element) or `undefined` (`s == undefined`: a `status s` a
 
 ## Text and keys
 
-An element's text is its name — `string(e)`, an f-string `{e}`, `format(e)`, `e.format(spec)` (the string
-specs, `T` the enum's name), `join`, `json.encode` and `io.print` — and never anything implicit: no operator, no
-declared `string` slot converts it.
-
-An element is a key of a dict or a record wherever a key is read, and the key it is is its name: `d[e]`,
-`d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a member or a builtin (`contains`,
-`count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …, declared `string | enum`), the keys a `group_by` /
-`count_by` function answers and `dict(pairs)`. The map holds the name, so its keys come back as strings.
+An element becomes text only by rendering: its name is what `string(e)`, `e.string()`, an f-string `{e}`,
+`format(e)`, `e.format(spec)` (the string specs, `T` the enum's name), `join`, `json.encode` and `io.print` write.
+Every position that uses text refuses an element, and the hint asks for its name — add `.string()` to the
+element (`status.pending.string()`, `e.string()`; a `group_by` / `count_by` key through the function,
+`count_by(x => fn(x).string())`): a key of a dict or
+a record in every form — `d[e]`, `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a
+member or a builtin (`contains`, `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …), the keys a
+`group_by` / `count_by` function answers and `dict(pairs)` —, `+` and `concat` with text, and every text slot or
+parameter.
 
 ```go
 type status = enum { pending, shipped }
 f"{status.shipped}"            // => "shipped"
 f"{status.shipped:>9}"         // => "  shipped"
 f"{status.shipped:T}"          // => "status"
-d := dict()
-d[status.pending] = 1
-d["pending"]                   // => 1
-keys(d)                        // => ["pending"]
-status.pending in d            // => true
-d.contains(status.shipped)     // => false
 [status.pending, status.shipped].join("/")   // => "pending/shipped"
+d := dict()
+d[status.pending] = 1          // Error: invalid_index_type
+d[status.pending.string()] = 1
+d                              // => dict({"pending": 1})
+status.pending in d            // Error: invalid_argument_type
+status.pending.string() in d   // => true
+"x" + status.pending           // Error: invalid_binary_operator
 ```
 
 The binary value codec refuses every element — of a script's enum, a builtin one or a host's — as it refuses a
 function: an element's position in its enum is internal, so stored bytes never depend on it, and an enum crosses
 the boundary as text, its name. Encode `string(e)` and convert it back with `status(name)`.
 
-The members are the universal ones only: `string`, `format`, `array`, `copy`, `freeze` and `is_true`.
+The members are the universal ones — `string`, `format`, `array`, `copy`, `freeze` and `is_true` — and `value`.
 
 ## Typed slots
 
@@ -151,7 +179,9 @@ next("pending")                // Error: invalid_argument_type
 ## For hosts
 
 A host reads an element's name with `core.EnumElementName(v)`, or `v.Interface()`, which answers the same name
-as a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements).
+as a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements). A host declares an enum of its own
+with `core.RegisterEnum` or, each element with its identifier, name and value, `core.RegisterEnumOf`
+([embedding](../../embedding.md#enums)).
 
 ## Members
 
@@ -161,6 +191,7 @@ as a Go string; `core.EnumOf(v)` answers the enum type (its name, its elements).
 - [`freeze() enum`](#freeze)
 - [`is_true() bool`](#is_true)
 - [`string([string ?default]) string ?value`](#string)
+- [`value() any`](#value)
 
 <a id="array"></a>
 ### `array([array ?default]) array ?value`
@@ -232,4 +263,30 @@ Total, so the default — a `string`, or `undefined` — is never used.
 type status = enum { pending, shipped }
 status.shipped.string()        // => "shipped"
 string(status.pending)         // => "pending"
+```
+
+<a id="value"></a>
+### `value() any`
+
+Answer the element's value: the constant its declaration writes after `=`, `undefined` when it writes none.
+
+The value is the one shared value of the declaration, deeply frozen: `value()` answers it without a copy, so
+changing it raises, and a copy (`copy(v)`, `v.copy()`) is a mutable one. A typed enum's value has the declared value
+type (`enum decimal { low = 5 }` holds `5d`). An element's name and value take no part in `==`, order or `is`: two
+elements with one value are two elements.
+
+```go
+type http = enum int { ok = 200, not_found = 404 }
+type level = enum { low as "Low" = 1, high as "High" = 2 }
+type planet = enum { earth = {moons: ["moon"]}, mars = {moons: []} }
+type color = enum { red, green }
+http.not_found.value()             // => 404
+level.high.value()                 // => 2
+string(level.high)                 // => "High"
+color.red.value()                  // => undefined
+planet.earth.value().moons         // => ["moon"]
+planet.earth.value().moons.push_in_place("x")  // Error: not_mutable
+m := copy(planet.earth.value())
+m.moons.push_in_place("x")
+m.moons                            // => ["moon", "x"]
 ```

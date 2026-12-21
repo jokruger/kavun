@@ -23,8 +23,9 @@ scripts and queries written by AI agents.
   argument and result, is checked: at compile time where the value is known (`int n = "5"` is a compile error),
   at run time otherwise.
 - **Type aliases, enums and the type test**: `type number = int | float | decimal` names a type expression,
-  `type status = enum { pending, shipped }` declares a fixed set of names (equal only to themselves, ordered by
-  declaration, text only when asked: `string(s)`), and `x is int | undefined` tests a value's exact type.
+  `type level = enum { low as "Low" = 1, high as "High" = 2 }` declares a closed set of elements (equal only to
+  themselves, ordered by declaration, each with a name that is its text only when asked, `string(e)`, and an
+  optional constant value, `e.value()`), and `x is int | undefined` tests a value's exact type.
 - **Source modules**: a `.kvn` file exports names (`export rate := 0.2d`, `export type shape = …`) and is imported
   by its path, `rules := import("rules/vat")`. A module is a namespace checked at compile time, initialises once
   per run, holds nothing that changes, and has no world effects while it initialises; the host mounts the sources

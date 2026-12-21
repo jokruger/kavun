@@ -131,6 +131,10 @@ func buildModel(ctx *Context, p *scannedPackage, names runNames) (*packageModel,
 					errs.add(d.Pos, "type %q is declared twice", d.Name)
 					continue
 				}
+				if d.Values != "" && !p.vars[d.Values] {
+					errs.add(d.Pos, "enum %q: values=%s is not a variable of the package (a package-level var holding a []core.Value, one value per element)", d.Name, d.Values)
+					continue
+				}
 				typeNames[d.Name] = true
 				m.types = append(m.types, &typeModel{decl: *d})
 			case KindBuiltins:

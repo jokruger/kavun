@@ -984,10 +984,11 @@ type color = enum { red, pending }
 f := func(status s) status { return s }
 g := func() { type local = enum { a, b }; return local.b }
 names := []
-for n, e in status { names.push_in_place([n, string(e)]) }
+for e in status { names.push_in_place([string(e), type_name(e)]) }
 p := status.pending // untyped: the comparison with another enum's element is decided at run time
 out = [status("shipped") == status.shipped, f(status.delivered) == status.delivered, status.pending < status.shipped,
-	p == color.pending, g() == g(), type_name(g()), names, keys(status), len(status), "red" in color, format(values(color))]
+	p == color.pending, g() == g(), type_name(g()), names, array(status).map(e => e.string()), array(status).len(),
+	array(color).contains(color.red), format(array(color))]
 el = status.shipped
 if mode == 1 { f(color.red) }
 if mode == 2 { status("Shipped") }
@@ -1015,7 +1016,7 @@ if mode == 2 { status("Shipped") }
 				continue
 			}
 			require.NoError(t, err)
-			require.Equal(t, `[true, true, true, false, true, "local", [["pending", "pending"], ["shipped", "shipped"], ["delivered", "delivered"]], `+
+			require.Equal(t, `[true, true, true, false, true, "local", [["pending", "status"], ["shipped", "status"], ["delivered", "status"]], `+
 				`["pending", "shipped", "delivered"], 3, true, "[color.red, color.pending]"]`, d.MustGet("out").String())
 			name, ok := core.EnumElementName(d.MustGet("el"))
 			require.True(t, ok)
@@ -1023,6 +1024,50 @@ if mode == 2 { status("Shipped") }
 			e, ok := core.EnumOf(d.MustGet("el"))
 			require.True(t, ok)
 			require.Equal(t, "status", e.Name())
+		}
+	}
+
+	// names, the value type and the values travel in the pool entry; a decoded value is frozen as the declared one
+	src = `
+type level = enum { low as "Low" = 1, high as "High" = [2, {k: u"x"}] }
+type st = enum { a }
+type money = enum decimal | st { low = 5, high = -2.5d }
+p := level.high.value()
+out = [string(level.low), level("High") == level.high, level.low.value(), format(p), money.low.value(), format([level.low]),
+	is_immutable(p), is_immutable(p[1]), copy(p)[1].k]
+el = money.low
+if mode == 1 { p[1].k = 1 }
+if mode == 2 { level("high") }
+`
+	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+		s := kavun.NewScript([]byte(src), "out", "mode", "el")
+		s.SetOptimizationConfig(level)
+		c, err := s.Compile()
+		require.NoError(t, err)
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		data := buf.Bytes()
+		for mode, want := range []string{"", "not_assignable: type immutable-record", `conversion: cannot convert string to level: no element named "high"`} {
+			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+			require.NoError(t, err)
+			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
+			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			if want != "" {
+				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
+				continue
+			}
+			require.NoError(t, err)
+			require.Equal(t, `["Low", true, 1, "[2, {\"k\": u\"x\"}]", 5d, "[level.low]", true, true, u"x"]`, d.MustGet("out").String())
+			e, ok := core.EnumOf(d.MustGet("el"))
+			require.True(t, ok)
+			vt, typed := e.ValueType()
+			require.True(t, typed)
+			require.Equal(t, "decimal | st", vt.String())
+			require.Equal(t, "st", vt.Members[1].Enum().Name()) // linked to the decoded pool's own enum
+			require.True(t, slices.Equal([]string{"low", "high"}, e.Identifiers()))
+			require.True(t, slices.Equal([]string{"low", "high"}, e.Names()))
+			require.Equal(t, "-2.5d", e.Value(1).String())
+			require.True(t, e.Value(1).Immutable)
 		}
 	}
 }
@@ -1033,7 +1078,7 @@ if mode == 2 { status("Shipped") }
 func TestCompiledEncodeRegisteredEnums(t *testing.T) {
 	src := `
 f := func(rounding m) rounding { return m }
-out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, rounding.half_up).format("v"), keys(host_level)]
+out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, rounding.half_up).format("v"), array(host_level).map(e => e.string())]
 `
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		s := kavun.NewScript([]byte(src), "out")
@@ -1065,7 +1110,7 @@ out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, 
 	calSrc := `
 cal := import("calendar")
 f := func(calendar.month m) calendar.weekday { return d"2026-12-01".add_months(cal.month_number(m) - 12, cal.month_step.clamp).weekday() }
-out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.monthly, cal.month_step.keep_month_end, len(cal.weekday)]
+out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.monthly, cal.month_step.keep_month_end, array(cal.weekday).len()]
 `
 	for _, level := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
 		s := kavun.NewScript([]byte(calSrc), "out")
@@ -1245,6 +1290,33 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	// Kavun's own enums are not the host's to remove
 	require.Error(t, core.UnregisterEnum("rounding"))
 	require.Error(t, core.UnregisterEnum("no_such_enum"))
+
+	// the element form: carried by name and identifiers; the names and values come from the registration of the
+	// process that decodes, so a re-registration with other names and values is what a decoded program sees
+	elems := func(low, high string, lv, hv core.Value) []core.EnumElementDecl {
+		return []core.EnumElementDecl{{Identifier: "low", Name: low, Value: lv}, {Identifier: "high", Name: high, Value: hv}}
+	}
+	_, err = core.RegisterEnumOf("tier_probe", elems("Low", "High", core.IntValue(1), core.IntValue(9))...)
+	require.NoError(t, err)
+	c, err = kavun.NewScript([]byte(`out = format([tier_probe.high, tier_probe.high.string(), tier_probe.high.value(), tier_probe.low < tier_probe.high])`), "out").Compile()
+	require.NoError(t, err)
+	buf.Reset()
+	require.NoError(t, c.Encode(&buf, nil))
+	data = slices.Clone(buf.Bytes())
+	d, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
+	require.NoError(t, err)
+	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	out, _ := d.MustGet("out").AsString()
+	require.Equal(t, `[tier_probe.high, "High", 9, true]`, out)
+	require.NoError(t, core.UnregisterEnum("tier_probe"))
+	_, err = core.RegisterEnumOf("tier_probe", elems("lo", "hi", core.IntValue(2), core.Undefined)...)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, core.UnregisterEnum("tier_probe")) })
+	d, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
+	require.NoError(t, err)
+	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	out, _ = d.MustGet("out").AsString()
+	require.Equal(t, `[tier_probe.high, "hi", undefined, true]`, out)
 }
 
 // The bytecode carries each function's descriptor: after an Encode/DecodeCompiled round trip, the script and

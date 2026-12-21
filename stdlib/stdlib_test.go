@@ -1058,12 +1058,13 @@ f.close(); g.close()
 
 	// read fills its buffer in place: a bytes slot takes text as a new value nobody would see (invalid_value), a
 	// frozen bytes cannot be filled (not_mutable), an array would be converted to a copy as well (invalid_value, no
-	// bytes(xs) hint), a number is no bytes (invalid_argument_type)
+	// bytes(xs) hint), a number or an enum element is no bytes (invalid_argument_type, no hint)
 	for _, tc := range []struct{ buf, kind, msg string }{
 		{`"hello"`, "invalid_value", "(fs.file.read) argument buffer is filled in place, so it must be bytes, got string"},
 		{`b"hello"`, "not_mutable", "(fs.file.read) type immutable-bytes is immutable"},
 		{`[0, 0]`, "invalid_value", "(fs.file.read) argument buffer is filled in place, so it must be bytes, got array"},
 		{`5`, "invalid_argument_type", "(fs.file.read) argument buffer expects type bytes, got int"},
+		{`rounding.up`, "invalid_argument_type", "(fs.file.read) argument buffer expects type bytes, got rounding"}, // no e.string() hint: text fills no buffer
 	} {
 		c, err := compileGranted(fmt.Sprintf(`f := import("fs").open(%q); defer f.close(); f.read(%s)`, name, tc.buf))
 		require.NoError(t, err)

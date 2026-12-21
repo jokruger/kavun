@@ -245,7 +245,7 @@ little-endian:
   as it did —, a new field of `Bytecode`/`core.CompiledFunction` — its
   `core.FunctionProto` and `core.FuncInfo` included — or a change to an existing field of any of them or of
   `core.Static`, the envelope or gob format). A behaviour fix bumps nothing.
-  This engine's core version is 17.0.
+  This engine's core version is 18.0.
 - **host version** — `core.SetHostVersion`, the embedder's, by the same two rules for its own types, modules and
   grant policy. `0.0` means unset, which is legal only while no embedder type, module or enum is registered.
 
@@ -371,24 +371,27 @@ entry itself, so every evaluation of one literal answers the same shared value, 
 carries each entry as its source; decoding compiles it again, and a source that does not compile is a decode error
 (`vm.ErrNotBytecode`).
 
-`Enums` holds one descriptor (`*core.Enum`: its name, where it is declared, and its element names in declaration
-order) per enum
-declaration of the program — a declaration in a function body included, however often the function runs — so an
-element's identity is its entry. An element is a value of the one type id `enum` (38) whose `Data` is its position
-and whose pointer is the entry. The bytecode carries each entry as its name, its location and its element names; decoding builds it once, and every
-value the decoded program makes points at that one entry, so its elements compare equal among themselves (and never
-with another decode's). A **registered enum** — one declared in Go, `rounding` or an embedder's `core.RegisterEnum` —
-is an entry by reference: the bytecode carries its name and element names with a mark, and decoding resolves the
-entry to the one descriptor this process registered under that name, so its elements keep their identity across an
-encode and a decode (`==`, `x is rounding`, a typed slot). A name this process does not register, or element names
-that differ from the registered ones (an element is loaded by its position), is refused as `vm.ErrIncompatible`
-(`core.ErrUnknownEnum` in the chain). A `TypeChecks` member naming an enum records its `Enums` index
+`Enums` holds one descriptor (`*core.Enum`: its name, where it is declared, and per element in declaration order its
+identifier, its name and its value, plus the value type of a typed enum) per enum declaration of the program — a
+declaration in a function body included, however often the function runs — so an element's identity is its entry.
+An element is a value of the one type id `enum` (38) whose `Data` is its position and whose pointer is the entry. The
+bytecode carries each entry as its name, its location, its identifiers, its names, its value type and its values —
+the values through the binary value codec (`Value.EncodeBinary`); decoding builds it once, and every value the
+decoded program makes points at that one entry, so its elements compare equal among themselves (and never with
+another decode's). A value type naming an enum records that enum's `Enums` index (`core.TypeMember.EnumIndex`, the
+enum added to the pool with it); decoding points it at the entry again, and an index outside the pool is a decode
+error (`vm.ErrNotBytecode`). A **registered enum** — one declared in Go, `rounding` or an embedder's
+`core.RegisterEnum` — is an entry by reference: the bytecode carries its name and identifiers with a mark, and
+decoding resolves the entry to the one descriptor this process registered under that name, so its elements keep their
+identity across an encode and a decode (`==`, `x is rounding`, a typed slot). A name this process does not register,
+or identifiers that differ from the registered ones (an element is loaded by its position), is refused as
+`vm.ErrIncompatible` (`core.ErrUnknownEnum` in the chain). A `TypeChecks` member naming an enum records its `Enums` index
 (`core.TypeMember.EnumIndex`); decoding points it at the entry again, and an index outside the pool is a decode
 error (`vm.ErrNotBytecode`). Two opcodes read the pool:
 
 | opcode | `Op1` | `Op2` | `Op3` | does |
 | --- | --- | --- | --- | --- |
-| `LoadStaticEnum` (76) | `bytecode.EnumType` (bit 0) | the element's position | the `Enums` index | pushes the element; with `EnumType`, the enum's namespace value instead — the operand `for … in status`, `x in status`, `len(status)`, `keys(status)` and `values(status)` take, which no other form produces |
+| `LoadStaticEnum` (76) | `bytecode.EnumType` (bit 0) | the element's position | the `Enums` index | pushes the element; with `EnumType`, the enum's namespace value instead — the operand `for e in status` and `array(status)` take, which no other form produces |
 | `EnumConvert` (77) | — | — | the `Enums` index | replaces the top of the stack with the element its text names (`status(x)`), or raises `conversion` |
 
 A source module's exported enum is one declaration, so one entry, however often the module is imported: every

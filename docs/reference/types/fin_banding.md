@@ -23,13 +23,14 @@ enum). The amount-banded tables' members take one, required, as their `rule`: a
 | `fin.banding.marginal` | each slice of the amount at its own band's rate (a tax bracket) |
 
 Its name stands in every type position as written, with no import (`fin.banding b`, `x is fin.banding`); its
-elements and namespace forms are reached through the module:
+elements and namespace forms are reached through the module; they hold no value.
+[`fin.parse_banding(s)`](../modules/fin.md#parse_banding) reads an element's name leniently:
 
 ```go
 fin := import("fin")
 fin.banding b = fin.banding("marginal")
 b                                                                          // => fin.banding.marginal
-keys(fin.banding)                                                          // => ["whole", "marginal"]
+array(fin.banding)                                                         // => [fin.banding.whole, fin.banding.marginal]
 fin.tiered_rates("0:0.01").charge(100, "whole", 2, rounding.half_even)     // Error: invalid_argument_type
 ```
 
@@ -38,5 +39,5 @@ fin.tiered_rates("0:0.01").charge(100, "whole", 2, rounding.half_even)     // Er
 - <a id="whole"></a>`fin.banding.whole`
 - <a id="marginal"></a>`fin.banding.marginal`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

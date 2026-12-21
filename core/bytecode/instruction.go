@@ -38,7 +38,7 @@ const UnpackDeclared uint16 = 1
 const UnpackTypeMax = 1<<15 - 1
 
 // EnumType is the Op1 flag of LoadStaticEnum that pushes the enum's namespace value (core.Enum.TypeValue) instead of
-// an element: what the compiled forms `x in status` and `for name, e in status` read.
+// an element: what the compiled forms `for e in status` and `array(status)` read.
 const EnumType uint8 = 1
 
 // CheckElements is the Op2 flag of CheckType for a typed rest target (`int ...tail = xs`): the value is the rest's

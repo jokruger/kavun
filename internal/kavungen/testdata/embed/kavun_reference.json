@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "example.com/kavunembed",
-  "core_version": "17.0",
+  "core_version": "18.0",
   "types": [
     {
       "name": "gadget",
@@ -90,14 +90,18 @@
       "summary": "How much of a [gadget](kavun:type/gadget) a host lets a script use: an embedder's enum, named globally like a builtin type.",
       "doc": [
         {
+          "kind": "text",
+          "markdown": "Each element's value is its quota.\n"
+        },
+        {
           "kind": "example",
-          "code": "level.high > level.low   // => true\nlevel(\"low\")             // => level.low\ntype_name(level.high)    // => \"level\"",
-          "line": 9
+          "code": "level.high > level.low   // => true\nlevel(\"low\")             // => level.low\ntype_name(level.high)    // => \"level\"\nlevel.high.value()       // => 10",
+          "line": 11
         }
       ],
       "pos": {
         "file": "gadget/level.go",
-        "line": 14
+        "line": 17
       },
       "members": [],
       "elements": [

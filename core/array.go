@@ -2087,7 +2087,11 @@ func joinSeqWithSep(elems []Value, sep Value, name string) (Value, error) {
 		return NewBytesValue([]byte(s), false), nil
 
 	default:
-		return Undefined, paramTypeError(name, "sep", "string | runes | bytes", sep)
+		e := paramTypeError(name, "sep", "string | runes | bytes", sep)
+		if sep.Type == value.Enum {
+			e.Hint = enumNameHint() // an element is no text: its name is
+		}
+		return Undefined, e
 	}
 }
 

@@ -7,8 +7,8 @@ The calendar's closed sets of names — months, weekdays, frequencies, the end-o
 
 The module exports four builtin enums. Their names stand in every type position as written, with no import
 (`calendar.month m`, `x is calendar.weekday`); their elements and the other forms that name an enum — the
-conversion `calendar.month(s)`, `for name, m in calendar.month`, `len`, `keys`, `values`, `s in calendar.month` —
-are reached through the module:
+conversion `calendar.month(s)`, `for m in calendar.month` and `array(calendar.month)`, the elements in
+declaration order — are reached through the module:
 
 | enum | elements | answered or taken by |
 | --- | --- | --- |
@@ -41,14 +41,31 @@ month_name(cal.month.june)                     // => "june"
 import("calendar").weekday.friday              // => calendar.weekday.friday
 ```
 
+**Text.** `calendar.month(s)` and its siblings are the enums' exact conversions: the element whose name is `s`.
+The parse functions — [`parse_month`](#parse_month), [`parse_weekday`](#parse_weekday),
+[`parse_frequency`](#parse_frequency), [`parse_month_step`](#parse_month_step) — read text leniently, ignoring case,
+spaces, `_`, `-`, `/` and `.`, and also read the `short` and `long` fields of a month's or a weekday's value; with
+a default they answer it for text that names no element.
+
+```go
+calendar := import("calendar")
+calendar.parse_month("Dec")                              // => calendar.month.december
+calendar.parse_weekday("sat", undefined) != undefined    // => true
+```
+
 **Failures.** A parameter declared an enum takes an element of it only: text raises `invalid_argument_type`, with a
 hint writing the element when the text names one (`calendar.frequency(s)` converts text read at run time). A number
-outside a helper's range raises `invalid_value`.
+outside a helper's range raises `invalid_value`; text a parse function cannot read without a default raises
+`conversion`.
 
 ## Functions
 
 - [`month_number(calendar.month m) int`](#month_number)
 - [`month_of(int n) calendar.month`](#month_of)
+- [`parse_frequency(string s[, calendar.frequency ?default]) calendar.frequency ?value`](#parse_frequency)
+- [`parse_month(string s[, calendar.month ?default]) calendar.month ?value`](#parse_month)
+- [`parse_month_step(string s[, calendar.month_step ?default]) calendar.month_step ?value`](#parse_month_step)
+- [`parse_weekday(string s[, calendar.weekday ?default]) calendar.weekday ?value`](#parse_weekday)
 - [`per_year(calendar.frequency f) int`](#per_year)
 - [`weekday_number(calendar.weekday w) int`](#weekday_number)
 - [`weekday_of(int n) calendar.weekday`](#weekday_of)
@@ -76,6 +93,79 @@ calendar.month_of(1)     // => calendar.month.january
 calendar.month_of(12)    // => calendar.month.december
 calendar.month_of(13)    // Error: invalid_value
 calendar.month_of("1")   // Error: invalid_argument_type
+```
+
+<a id="parse_frequency"></a>
+### `parse_frequency(string s[, calendar.frequency ?default]) calendar.frequency ?value`
+
+Answer the frequency the text `s` names, read leniently: the reader of a frequency stored as text.
+
+The text is compared with each frequency's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no
+frequency answers `default` when one is passed — a `calendar.frequency`, or `undefined` —, else raises
+`conversion`.
+
+```go
+calendar := import("calendar")
+calendar.parse_frequency("Semi-Annual")                    // => calendar.frequency.semiannual
+calendar.parse_frequency("QUARTERLY")                      // => calendar.frequency.quarterly
+calendar.parse_frequency("fortnightly", undefined)         // => undefined
+calendar.parse_frequency("fortnightly")                    // Error: conversion
+```
+
+<a id="parse_month"></a>
+### `parse_month(string s[, calendar.month ?default]) calendar.month ?value`
+
+Answer the month the text `s` names, read leniently: the reader of a month stored as text.
+
+The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each month's name (`"september"`) and the
+`short` and `long` fields of its value (`"Sep"`, `"September"`). Text that names no month answers `default` when one
+is passed — a `calendar.month`, or `undefined` —, else raises `conversion`. `calendar.month(s)` is the enum's exact
+conversion.
+
+```go
+calendar := import("calendar")
+calendar.parse_month("Mar")                                  // => calendar.month.march
+calendar.parse_month("march")                                // => calendar.month.march
+calendar.parse_month("MARCH")                                // => calendar.month.march
+calendar.parse_month("sep.")                                 // => calendar.month.september
+calendar.parse_month("Marz", undefined)                      // => undefined
+calendar.parse_month("Marz", calendar.month.january)         // => calendar.month.january
+calendar.parse_month("Marz")                                 // Error: conversion
+calendar.parse_month(3)                                      // Error: invalid_argument_type
+```
+
+<a id="parse_month_step"></a>
+### `parse_month_step(string s[, calendar.month_step ?default]) calendar.month_step ?value`
+
+Answer the end-of-month rule the text `s` names, read leniently: the reader of a rule stored as text.
+
+The text is compared with each rule's name ignoring case, spaces, `_`, `-`, `/` and `.`. Text that names no rule
+answers `default` when one is passed — a `calendar.month_step`, or `undefined` —, else raises `conversion`.
+
+```go
+calendar := import("calendar")
+calendar.parse_month_step("Keep Month-End")                 // => calendar.month_step.keep_month_end
+calendar.parse_month_step("CLAMP")                          // => calendar.month_step.clamp
+calendar.parse_month_step("last_day", undefined)            // => undefined
+calendar.parse_month_step("last_day")                       // Error: conversion
+```
+
+<a id="parse_weekday"></a>
+### `parse_weekday(string s[, calendar.weekday ?default]) calendar.weekday ?value`
+
+Answer the weekday the text `s` names, read leniently: the reader of a weekday stored as text.
+
+The text is compared, ignoring case, spaces, `_`, `-`, `/` and `.`, with each weekday's name (`"thursday"`) and the
+`short` and `long` fields of its value (`"Thu"`, `"Thursday"`). Text that names no weekday answers `default` when
+one is passed — a `calendar.weekday`, or `undefined` —, else raises `conversion`.
+
+```go
+calendar := import("calendar")
+calendar.parse_weekday("Thu")                    // => calendar.weekday.thursday
+calendar.parse_weekday("THURSDAY")               // => calendar.weekday.thursday
+calendar.parse_weekday("thu.")                   // => calendar.weekday.thursday
+calendar.parse_weekday("Thurs", undefined)       // => undefined
+calendar.parse_weekday("Thurs")                  // Error: conversion
 ```
 
 <a id="per_year"></a>

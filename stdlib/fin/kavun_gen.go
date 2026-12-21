@@ -12,8 +12,9 @@ import (
 // init registers the enums declared by the //kavun:enum directives.
 func init() {
 	Banding = builtinenum.Register("fin.banding", "whole", "marginal").(*core.Enum)
-	DayCount = builtinenum.Register(
+	DayCount = builtinenum.RegisterValues(
 		"fin.day_count",
+		dayCountValues,
 		"act_360",
 		"act_365",
 		"act_366",
@@ -461,8 +462,12 @@ func init() {
 	m.Returns(members.Brackets, "bool")
 	m.PureFn(members.DayCountName, 58, "(fin.day_count c)", finDayCountName)
 	m.Returns(members.DayCountName, "string")
-	m.PureFn(members.ParseDayCount, 59, "(string s)", finParseDayCount)
-	m.Returns(members.ParseDayCount, "fin.day_count")
+	m.PureFn(members.ParseDayCount, 59, "(string s[, fin.day_count ?default])", finParseDayCount)
+	m.Returns(members.ParseDayCount, "fin.day_count ?value")
+	m.PureFn(members.ParseTiming, 60, "(string s[, fin.timing ?default])", finParseTiming)
+	m.Returns(members.ParseTiming, "fin.timing ?value")
+	m.PureFn(members.ParseBanding, 61, "(string s[, fin.banding ?default])", finParseBanding)
+	m.Returns(members.ParseBanding, "fin.banding ?value")
 	moduleExtras(m)
 	if err := m.Register(); err != nil {
 		panic(err)

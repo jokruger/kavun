@@ -87,6 +87,9 @@ type Directive struct {
 	Names []NameDecl
 	// Elements is what a //kavun:enum declares: its element names, in declaration order.
 	Elements []string
+	// Values is a //kavun:enum's values= field: the package-level Go variable holding the elements' values, a
+	// []core.Value with one value per element in declaration order; "" when the elements hold none.
+	Values string
 
 	Doc Doc
 
@@ -260,12 +263,13 @@ func (d *Directive) setConst(decl string) error {
 	return nil
 }
 
-// setEnum fills and checks an enum's name and elements from decl, `<name> <element> <element> …`: a name and
-// element names ([a-z_][a-z0-9_]*, no keyword, `_` never), at least one element, each once. A dotted name,
+// setEnum fills and checks an enum's name and elements from decl, `<name> [values=<GoVar>] <element> <element> …`: a
+// name and element names ([a-z_][a-z0-9_]*, no keyword, `_` never), at least one element, each once. A dotted name,
 // `module.name`, is a module's enum: each part is such a name, and the module must be one the run or a loaded
-// reference declares (checkEnumNames).
+// reference declares (checkEnumNames). values= names the package-level Go variable holding the elements' values (a
+// []core.Value, one per element in declaration order), which the generated registration passes.
 func (d *Directive) setEnum(decl string) error {
-	const want = "want `//kavun:enum <name> <element> <element> …` (the element names in declaration order)"
+	const want = "want `//kavun:enum <name> [values=<GoVar>] <element> <element> …` (the element names in declaration order)"
 	fields := strings.Fields(decl)
 	if len(fields) == 0 {
 		return fmt.Errorf("malformed directive: %s", want)
@@ -285,11 +289,23 @@ func (d *Directive) setEnum(decl string) error {
 		}
 	}
 	d.Name = fields[0]
-	if len(fields) == 1 {
+	fields = fields[1:]
+	if len(fields) > 0 && strings.Contains(fields[0], "=") {
+		key, v, _ := strings.Cut(fields[0], "=")
+		if key != "values" || !token.IsIdentifier(v) || v == "_" {
+			return fmt.Errorf("malformed directive: //kavun:enum %s: %q: %s", d.Name, fields[0], want)
+		}
+		d.Values = v
+		fields = fields[1:]
+	}
+	if len(fields) == 0 {
 		return fmt.Errorf("malformed directive: //kavun:enum %s declares no element: %s", d.Name, want)
 	}
 	seen := map[string]bool{}
-	for _, e := range fields[1:] {
+	for _, e := range fields {
+		if strings.Contains(e, "=") {
+			return fmt.Errorf("malformed directive: //kavun:enum %s: %q: %s", d.Name, e, want)
+		}
 		switch {
 		case e == "_" || !namePattern.MatchString(e) || isKeyword(e):
 			return fmt.Errorf("malformed directive: //kavun:enum %s: %q is no element name ([a-z_][a-z0-9_]*, no keyword, not _)", d.Name, e)

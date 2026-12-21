@@ -66,6 +66,17 @@ func DidYouMean(name string, candidates []string) string {
 	return Fit(sentence(nearest(name, candidates)))
 }
 
+// DidYouMeanQuoted is DidYouMean for candidates that are text, not names: the same candidates, each written by
+// quote as the literal to write (`did you mean "Low"?`) — for a name that need not be an identifier, an enum
+// element's name read by a conversion.
+func DidYouMeanQuoted(name string, candidates []string, quote func(string) string) string {
+	near := nearest(name, candidates)
+	for i, c := range near {
+		near[i] = quote(c)
+	}
+	return Fit(sentence(near))
+}
+
 // Fit answers h when it keeps the hint style (CheckStyle), else "" — a hint that would break the style is no hint.
 func Fit(h string) string {
 	if h == "" || CheckStyle(h) != nil {

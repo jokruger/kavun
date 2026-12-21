@@ -1888,6 +1888,9 @@ func bytesTypeContains(v Value, e Value) (bool, error) {
 	if e.Type == value.Int {
 		return false, intInBytesError(e)
 	}
+	if e.Type == value.Enum {
+		return false, enumInTextError(octetArgKind, e)
+	}
 	if !isTextValue(e) {
 		return false, errs.NewInvalidArgumentTypeError("in", "argument", octetArgKind, e.TypeName())
 	}

@@ -28,7 +28,8 @@ type TypeSet struct {
 // every module type, read from the module registry when a value is stored, so a module registered after the set
 // was built is a member too, or — for a script enum — the enum by identity: its ids are the kind's, {value.Enum},
 // and a value is of the member's type when it is an element of that very enum (EnumTypeMember). The name `enum`
-// itself (a native's declaration: a dict key is `string | enum`) is the member of the kind: every enum's elements.
+// itself (a native's declaration: an element's copy() answers an `enum`) is the member of the kind: every enum's
+// elements.
 type TypeMember struct {
 	IDs    TypeIDSet
 	Module bool
@@ -301,10 +302,24 @@ func EnumStoreRefused(s, src TypeSet) bool {
 	return true
 }
 
-// EnumStoreError is the refusal, with no hint, of a source of the enum type src by the slot declared s
-// (EnumStoreRefused): an enum of the other side's name but another declaration is named with where each is declared,
-// as NewStoreError names it; a source that may have no value is spelled `T | undefined`.
-func EnumStoreError(at StoreSite, s, src TypeSet) *errs.Error {
+// EnumStoreError is the refusal of a source of the enum type src by the slot declared s (EnumStoreRefused): an enum
+// of the other side's name but another declaration is named with where each is declared, as NewStoreError names it;
+// a source that may have no value is spelled `T | undefined`. A slot that takes text is hinted with the element's
+// name, the source expression as written (source, the compiler's spelling of it as a receiver) with .string()
+// (enumNameSpelled: `string s = status.pending` → status.pending.string(); the run-time store, which cannot see
+// the source, asks to add .string() to the element) — not for a source that may have no value, whose name there is none.
+func EnumStoreError(at StoreSite, s, src TypeSet, source string) *errs.Error {
+	e := enumStoreError(at, s, src)
+	if !src.Soft && slices.ContainsFunc(s.Members, func(m TypeMember) bool {
+		return m.IDs.Has(value.String) || m.IDs.Has(value.Runes) || m.IDs.Has(value.Bytes)
+	}) {
+		e.Hint = enumNameSpelled(source + ".string()")
+	}
+	return e
+}
+
+// enumStoreError is EnumStoreError's refusal, without its hint.
+func enumStoreError(at StoreSite, s, src TypeSet) *errs.Error {
 	soft := src.Soft
 	src.Soft = false
 	expected, got := s.String(), src.String()
@@ -362,7 +377,7 @@ func storeHint(s TypeSet, v Value) func() string {
 		case m.IDs.Has(value.Time):
 			h = timeParamHint(v)
 		case m.IDs.Has(value.String), m.IDs.Has(value.Runes), m.IDs.Has(value.Bytes):
-			h = textParamHint(v.Type)
+			h = textParamHint(v)
 		}
 		if h != nil {
 			return h

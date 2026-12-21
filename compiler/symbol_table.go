@@ -56,7 +56,7 @@ type Symbol struct {
 	EnumPos core.Pos
 
 	// Enum is the enum type an enum declaration defines (ScopeAlias, `type status = enum { … }`): the symbol's name is
-	// the enum's namespace — status.pending, status(x), for-in, x in status, len / keys / values — and no value.
+	// the enum's namespace — status.pending, status(x), for e in status, array(status) — and no value.
 	Enum *core.Enum
 
 	// Module marks a module name (`m := import("calendar")`, module.go): the module it names, used only in reads of

@@ -1000,12 +1000,13 @@ pair, enums by identity), `TestTypeTest` (the type test's refusals and what stay
 **Rule.** Three kinds of name stand for something the compiler resolves, not for a value a script holds: a type
 alias (`type number = …`), an enum type (`type status = enum { … }`, also a builtin or a module's enum) and a module
 name (`m := import("x")`). Each is used only in the forms written for it — an alias in type positions; an enum type
-in type positions and in its namespace forms (`status.pending`, `status(s)`, `for name, e in status`,
-`len(status)`, `"x" in status`, `keys(status)`, `values(status)`); a module name in reads of literal names (`m.x`,
+in type positions and in its namespace forms (`status.pending`, `status(s)`, `for e in status`,
+`array(status)`); a module name in reads of literal names (`m.x`,
 `m.(a, b)`, `a, b := m`, `m@("a", "b")`). Anything else written with the name — passing, storing, returning,
 comparing, rendering, iterating it, a name computed at run time, a soft read — is a compile error, decided on the
 source as written. Where a value is wanted, a form answers one explicitly: `m@("a", "b")` a record of the exports,
-`values(status)` an array of the elements, a dict keyed by element for any other mapping.
+`array(status)` an array of the elements; any other mapping is a declared value (`e.value()`) or a dict keyed by
+the elements' names.
 
 **Check.** Can the new form be resolved from the source alone? Does a new use of such a name answer a value only
 through a form that builds one, never the name itself?
@@ -1021,7 +1022,7 @@ type number = int | float
 x := number(2)                      // compile error: 'number' is a type alias: … and is no value
 type status = enum { a, b }
 y := status                         // compile error: 'status' is an enum type: … and is no value
-values(status)                      // [status.a, status.b] — the value form
+array(status)                       // [status.a, status.b] — the value form
 m := import("math")
 f(m)                                // compile error: module 'm' used outside a read
 m.pii                               // compile error: module 'math' has no member 'pii'; hint: did you mean pi?

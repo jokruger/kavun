@@ -615,7 +615,7 @@ func recordTypeDelete(v Value, key Value, mutate bool) (Value, error) {
 	s, ok := keyText(key) // a key converts per type only, as r[k] does
 	if !ok {
 		e := errs.NewInvalidIndexTypeError("delete key", "string", key.TypeName())
-		e.Hint = keyParamHint(key.Type)
+		e.Hint = keyParamHint(key)
 		return Undefined, e
 	}
 

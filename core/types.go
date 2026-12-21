@@ -91,7 +91,7 @@ type Static struct {
 	Enums             []*Enum     // one type per enum declaration (the LoadStaticEnum / EnumConvert instructions' Op3, a TypeChecks member's EnumIndex); decoded once per decode, so a program's elements keep their identity
 }
 
-// LinkEnums points every enum member of the TypeChecks at its Static.Enums entry (TypeMember.EnumIndex): gob carries
+// LinkEnums points every enum member of the TypeChecks and of a script enum's value type at its Static.Enums entry (TypeMember.EnumIndex): gob carries
 // a member's enum as that index, and a decoded program's checks must hold the very types its elements are of. It
 // must run at every point a Static is decoded; idempotent. A member naming no entry is an error: the bytecode is
 // not this engine's output.
@@ -106,6 +106,22 @@ func (s *Static) LinkEnums() error {
 				return err
 			}
 			s.Enums[i] = reg
+		}
+	}
+	for i, e := range s.Enums {
+		if e == nil || e.registered || e.valueType == nil {
+			continue
+		}
+		ms := e.valueType.Members
+		for j := range ms {
+			if !ms[j].IDs.Has(value.Enum) {
+				continue
+			}
+			k := ms[j].EnumIndex
+			if k < 0 || int(k) >= len(s.Enums) {
+				return fmt.Errorf("enum %d value type: enum %d of %d", i, k, len(s.Enums))
+			}
+			ms[j].enum = s.Enums[k]
 		}
 	}
 	for i := range s.TypeChecks {

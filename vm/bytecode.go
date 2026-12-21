@@ -12,6 +12,7 @@ import (
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/text"
 )
 
@@ -37,7 +38,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 17
+	coreVersionMajor = 18
 	coreVersionMinor = 0
 )
 
@@ -340,7 +341,21 @@ func (b *Bytecode) FormatStatics() (output []string, err error) {
 	}
 
 	for i, e := range b.Static.Enums {
-		output = append(output, fmt.Sprintf("[% 3d] %s = enum { %s } (enum)", i, e.Name(), strings.Join(e.Names(), ", ")))
+		elems := make([]string, e.Len())
+		for j := range elems {
+			elems[j] = e.Identifier(j)
+			if name := e.ElementName(j); name != elems[j] {
+				elems[j] += " as " + strconv.Quote(name)
+			}
+			if v := e.Value(j); v.Type != value.Undefined {
+				elems[j] += " = " + v.String()
+			}
+		}
+		head := "enum "
+		if vt, ok := e.ValueType(); ok {
+			head += vt.String() + " "
+		}
+		output = append(output, fmt.Sprintf("[% 3d] %s = %s{ %s } (enum)", i, e.Name(), head, strings.Join(elems, ", ")))
 	}
 
 	for i, v := range b.Static.TypeChecks {

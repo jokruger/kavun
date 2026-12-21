@@ -25,8 +25,11 @@ Notes:
   host (`docs/embedding.md` § The module grant); the `kavun` CLI grants every module. A world module's function never
   runs while a source module initialises (`module_not_allowed`; `docs/language.md` § What a module holds).
 - A module may own enums, named by it (`calendar.month`, `fin.day_count`): the type name is written as it is, and
-  the elements are read through the module (`cal := import("calendar"); cal.month.may`) — see
-  [language.md § Module enums](language.md#module-enums).
+  the elements are read through the module (`cal := import("calendar"); cal.month.may`). Each has a parse function
+  in its module, `parse_x(string s[, T ?default])` (`cal.parse_month("Sep")`, `fin.parse_day_count("ACT/360")`; for
+  the builtin enum `rounding`, the builtin `parse_rounding`): the lenient reader of text, ignoring case, spaces, `_`,
+  `-`, `/` and `.`, where the conversion `T(s)` is exact — see
+  [language.md § Builtin enums](language.md#builtin-enums) and [§ Module enums](language.md#module-enums).
 - Signatures on the module pages use Kavun-facing names and argument order.
 - A module function either answers the documented value or **raises** — nothing answers an error value, and
   nothing answers a `true` that means "it worked". A function whose success has no result answers `undefined`.
@@ -69,7 +72,7 @@ for operators, parameters and declarations; the table below adds the refusals an
 | text match (`contains`, `count`, `index`, `replace`, `split`, the `trim` set, the pad fill, … on `string` and `runes`) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for an `int` (not every int is a code point: `rune(n)`), `bool`, `float`, `decimal` and every other type |
 | a key (`contains`, `count`, `keep`, `remove`, … on a `dict`; the `remove` builtins on a `dict` or `record`) | text, `rune`, `byte` — as `d[k]` reads a key | `invalid_argument_type` (`invalid_index_type` for the builtins and for `get` / `pick`, which read as the index does) for a number or a `bool` (`string(k)`) and every other type |
 | text (a path, a name, a command argument, an environment entry, a pattern, encoded text: `fs`, `os`, `exec`, `path`, `regex.escape`, `hex` / `base64` decoding, `json.indent`'s prefix and indent) | text (`string`, `runes`, `bytes`), `rune`, `byte` | `invalid_argument_type` for a number or a `bool` (`string(x)`, except where a number's text is no reading of the argument: encoded text, an indent) and every other type |
-| an enum (`rounding` — every rounding mode: the `round` / `_round` members, `fin`'s `(scale, mode)`; `calendar.month_step` — the end-of-month rule of `add_months` / `add_years` / `months_since`; `calendar.month`, `calendar.weekday`, `calendar.frequency` — the `calendar` functions; `fin.timing`, `fin.banding`, `fin.day_count` — `fin`'s annuity timing, tiered banding rule and day-count convention) | that enum's elements (`rounding.half_even`, `cal.month_step.clamp`, `fin.day_count.act_365`) | `invalid_argument_type` for the element's name as text (`rounding(s)` / `cal.month_step(s)` converts it, `fin.parse_day_count(s)` reads a day count's market name; the hint writes the element when the text names one), another enum's element and every other type |
+| an enum (`rounding` — every rounding mode: the `round` / `_round` members, `fin`'s `(scale, mode)`; `calendar.month_step` — the end-of-month rule of `add_months` / `add_years` / `months_since`; `calendar.month`, `calendar.weekday`, `calendar.frequency` — the `calendar` functions; `fin.timing`, `fin.banding`, `fin.day_count` — `fin`'s annuity timing, tiered banding rule and day-count convention) | that enum's elements (`rounding.half_even`, `cal.month_step.clamp`, `fin.day_count.act_365`) | `invalid_argument_type` for the element's name as text (`rounding(s)` / `cal.month_step(s)` converts it exactly, `parse_rounding(s)` / `cal.parse_month_step(s)` / `fin.parse_day_count(s)` read it leniently — a day count's market name too; the hint writes the element when the text names one), another enum's element and every other type |
 | octets (data: `hex` / `base64` encoding, `json.decode` / `indent` / `html_escape`, `fs.file`'s `write`) | `bytes`, `string`, `runes` (the octets of the text), `rune`, `byte` | `invalid_argument_type` for an `array` (`bytes(xs)` converts an array of octets), a number, a `bool` and every other type |
 
 An argument of the declared type whose parts are not what the parameter takes — an `array` or a record whose parts

@@ -16,5 +16,5 @@ type_name(s)                     // => "mymod.shade"
 - <a id="light"></a>`mymod.shade.light`
 - <a id="dark"></a>`mymod.shade.dark`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](https://github.com/jokruger/kavun/blob/main/docs/language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](https://github.com/jokruger/kavun/blob/main/docs/language.md#enums).

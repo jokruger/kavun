@@ -33,7 +33,7 @@ type regexSubject struct {
 // declared slot's refusal, with the text parameters' hint.
 func regexSubjectError(name, pos string, a Value) error {
 	e := paramTypeError(name, pos, "string | runes | bytes", a)
-	e.Hint = textParamHint(a.Type)
+	e.Hint = textParamHint(a)
 	return e
 }
 

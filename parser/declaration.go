@@ -5,6 +5,7 @@ import (
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
+	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
@@ -59,11 +60,20 @@ const (
 	exportNoNameMsg = "the declaration exports no name: '_' declares nothing"
 	// enumPlaceMsg refuses `enum { … }` anywhere but as the whole right side of a type statement
 	enumPlaceMsg = "an enum is declared by a type statement of its own: type name = enum { … }"
+	// enumSoftTypeMsg refuses a '?' before an enum's value type (`enum ?int { … }`): every element of a typed enum has
+	// a value
+	enumSoftTypeMsg = "an enum's value type takes no '?': every element of a typed enum has a value"
+	// enumNameLitMsg refuses an element's declared name that is no string literal (`a as b`)
+	enumNameLitMsg = "an element's name is a string literal: a as \"name\""
 )
 
 // enumWord begins the right side of an enum declaration, `type status = enum { pending, shipped }`; anywhere else it
 // is an ordinary identifier.
 const enumWord = "enum"
+
+// asWord declares an enum element's name, `low as "Low"`; it is a word only in an enum's braces, an ordinary
+// identifier everywhere else.
+const asWord = "as"
 
 // typeWord begins a type alias statement, `type number = int | float`; anywhere else it is an ordinary identifier.
 const typeWord = "type"
@@ -231,6 +241,20 @@ func ParseTypedName(src string) (te *ast.TypeExpr, name *expression.Identifier, 
 		return nil, nil, err
 	}
 	return te, name, nil
+}
+
+// ParseExpr parses src as one expression and nothing else (`-1.5`, `"ab"`). The compiler reads a literal it is about
+// to advise back through it, so a hint never writes text that does not parse. A malformed expression answers the
+// parser's errors (an ErrorList; positions are 1-based columns of src).
+func ParseExpr(src string) (x ast.Expression, err error) {
+	err = parseWhole(src, func(p *Parser) bool {
+		x = p.parseExpr()
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return x, nil
 }
 
 // The refusals of ParseBinding: each is the one error of its ErrorList.
@@ -419,7 +443,7 @@ func (p *Parser) parseTypeAliasStmt() ast.Statement {
 	if p.token == tokens.Assign {
 		s.Assign = p.pos
 		p.next()
-		if p.atEnumSpec() {
+		if p.atEnumDecl() {
 			s.Enum = p.parseEnumSpec()
 			s.Type = &ast.TypeExpr{Names: []ast.TypeName{{Name: s.Name, NamePos: s.NamePos, NameEnd: s.NamePos + pos.Pos(len(s.Name))}}}
 			if p.token == tokens.Or {
@@ -456,14 +480,36 @@ func (p *Parser) atEnumSpec() bool {
 	return p.token == tokens.Ident && p.tokenLit == enumWord && p.peekToken() == tokens.LBrace
 }
 
-// parseEnumSpec parses the right side of an enum declaration (atEnumSpec): `enum {` the element names, separated by
-// commas — a trailing comma and line breaks allowed — `}`. The compiler checks the names (checkEnum).
+// atEnumDecl reports whether the right side of a type statement declares an enum: `enum {`, or `enum` followed by
+// the value type (`enum int {`; a '?' there is refused by parseEnumSpec).
+func (p *Parser) atEnumDecl() bool {
+	if p.token != tokens.Ident || p.tokenLit != enumWord {
+		return false
+	}
+	switch p.peekToken() {
+	case tokens.LBrace, tokens.Ident, tokens.Undefined, tokens.Question:
+		return true
+	}
+	return false
+}
+
+// parseEnumSpec parses the right side of an enum declaration (atEnumDecl): `enum`, the value type if one is written,
+// `{`, the elements, separated by commas — a trailing comma and line breaks allowed — `}`. An element is
+// `identifier [as "name"] [= value]`: `as` is a word only here, the name a string literal, the value an expression
+// the compiler holds to a constant. The compiler checks the elements (checkEnum).
 func (p *Parser) parseEnumSpec() *statement.EnumSpec {
 	if p.trace {
 		defer untracep(tracep(p, "EnumSpec"))
 	}
 	spec := &statement.EnumSpec{EnumPos: p.pos}
 	p.next() // enum
+	if p.token == tokens.Question {
+		p.error(p.pos, enumSoftTypeMsg)
+		p.next()
+	}
+	if p.token != tokens.LBrace {
+		spec.ValueType = p.parseTypeExpr()
+	}
 	spec.LBrace = p.expect(tokens.LBrace)
 	p.exprLevel++
 	for p.token != tokens.RBrace && p.token != tokens.EOF {
@@ -471,8 +517,23 @@ func (p *Parser) parseEnumSpec() *statement.EnumSpec {
 			p.errorExpected(p.pos, "an element name")
 			break
 		}
-		spec.Elements = append(spec.Elements, ast.TypeName{Name: p.tokenLit, NamePos: p.pos, NameEnd: p.pos + pos.Pos(len(p.tokenLit))})
+		el := &statement.EnumElement{Ident: ast.TypeName{Name: p.tokenLit, NamePos: p.pos, NameEnd: p.pos + pos.Pos(len(p.tokenLit))}}
 		p.next()
+		if p.token == tokens.Ident && p.tokenLit == asWord {
+			el.As = p.pos
+			p.next()
+			if p.token != tokens.String && p.token != tokens.RawString {
+				p.error(p.pos, enumNameLitMsg)
+				break
+			}
+			el.Name, _ = p.parseOperand().(*scalar.String)
+		}
+		if p.token == tokens.Assign {
+			el.Assign = p.pos
+			p.next()
+			el.Value = p.parseExpr()
+		}
+		spec.Elements = append(spec.Elements, el)
 		if p.token == tokens.Comma {
 			p.next()
 			continue
@@ -504,24 +565,6 @@ func (p *Parser) skipEnumSpec() {
 			return
 		}
 	}
-}
-
-// isEnumDeclHead reports whether the type statement starting at the current token (isTypeAliasHead) declares an
-// enum: `type name = enum {`.
-func (p *Parser) isEnumDeclHead() bool {
-	restore := p.lookahead()
-	defer restore()
-	if t, _, _ := p.scanner.Scan(); t != tokens.Ident {
-		return false
-	}
-	if t, _, _ := p.scanner.Scan(); t != tokens.Assign {
-		return false
-	}
-	if t, lit, _ := p.scanner.Scan(); t != tokens.Ident || lit != enumWord {
-		return false
-	}
-	t, _, _ := p.scanner.Scan()
-	return t == tokens.LBrace
 }
 
 // parseDeclTarget parses a declared target of a target list (isDeclHead): `T name`, `T ?name`, `T ...name`.

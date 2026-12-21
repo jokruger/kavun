@@ -213,7 +213,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 			return c.compileEnumElement(node, sym) // status.pending
 		}
 		if sym := c.enumNamed(node); sym != nil {
-			return c.enumValueError(node, sym) // `x := calendar.month`: a module's enum is no value either
+			return c.enumValueError(node, sym, asValue) // `x := calendar.month`: a module's enum is no value either
 		}
 		if err := c.checkModuleRead(node.Sel, node.Expr, node.Sel.(*scalar.String).Value, node.Soft, false, ""); err != nil {
 			return err // m.fooo: a name the module does not export; m.?x: no soft read of a module
@@ -230,6 +230,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 
 	case *expression.Index:
 		c.markOperandCalls(node.Expr)
+		if sym := c.enumNamed(node.Expr); sym != nil {
+			return c.enumIndexError(node, sym) // status[k]: an enum has no index
+		}
 		if err = c.checkModuleIndex(node.Index, node.Expr, []ast.Expression{node.Index}); err != nil {
 			return err // m[k]: a module has no run-time names
 		}
@@ -299,10 +302,19 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 				}
 			}
 		}
+		fn, enumSym := c.enumBuiltinCall(node) // array(status); len, keys, values(status) refused
+		if enumSym != nil && fn != "array" {
+			return c.enumBuiltinError(node, fn, enumSym)
+		}
+		enumArg := enumSym != nil
+		if n := len(node.Args); !enumArg && node.Ellipsis.IsValid() && n > 0 {
+			if sym := c.enumNamed(unparen(node.Args[n-1])); sym != nil {
+				return c.enumValueError(unparen(node.Args[n-1]), sym, false) // f(status...): no elements to spread
+			}
+		}
 		if err = c.CompileNode(node.Func); err != nil {
 			return err
 		}
-		enumArg := c.enumBuiltinCall(node) // len(status), keys(status), values(status)
 		for _, arg := range node.Args {
 			if enumArg {
 				if _, err = c.compileEnumOperand(arg); err != nil {
@@ -333,6 +345,12 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 		}
 		if node.Soft {
 			return c.compileSoftMethodCall(node)
+		}
+		if sym := c.enumNamed(unparen(node.Object)); sym != nil {
+			// status.len(), status.format(): the elements' count and rendering, so the hint writes the elements;
+			// any other member (status.string(), status.value(), …) means something array(status) does not answer
+			asks := node.MethodName == "len" || node.MethodName == "format"
+			return c.enumValueError(unparen(node.Object), sym, asks)
 		}
 		c.moduleRead = true // m.f(…): a call of a module's export
 		if err = c.CompileNode(node.Object); err != nil {
@@ -488,24 +506,14 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 
 	if node.Token == tokens.In {
 		if sym := c.enumNamed(node.RHS); sym != nil {
-			if err := c.enumInElement(node, sym); err != nil {
-				return err
-			}
+			return c.enumInError(node, sym) // x in status: an enum is no container
 		}
 	}
 
 	if err = c.CompileNode(node.LHS); err != nil {
 		return err
 	}
-	if node.Token != tokens.In {
-		err = c.CompileNode(node.RHS)
-	} else if ok, eerr := c.compileEnumOperand(node.RHS); !ok || eerr != nil { // x in status
-		err = eerr
-		if !ok {
-			err = c.CompileNode(node.RHS)
-		}
-	}
-	if err != nil {
+	if err = c.CompileNode(node.RHS); err != nil {
 		return err
 	}
 
@@ -673,9 +681,12 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier, read, asValue 
 	symbol, _, ok := c.symbolTable.Resolve(node.Name, false)
 	if !ok {
 		if sym := c.enumSymbol(node.Name); sym != nil {
-			return c.enumValueError(node, sym) // `x := rounding`: a registered enum's name is no value
+			return c.enumValueError(node, sym, asValue) // `x := rounding`: a registered enum's name is no value
 		}
 		return c.unresolvedError(node, node.Name)
+	}
+	if symbol.Scope == ScopeAlias && symbol.Enum != nil {
+		return c.enumValueError(node, symbol, asValue) // `x := status`: an enum's name is no value
 	}
 	if symbol.Scope == ScopeAlias {
 		return c.aliasValueError(node, symbol, false)
@@ -1551,8 +1562,11 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 
 	// init
 	//   :it = iterator(iterable)
+	if sym := c.enumNamed(stmt.Iterable); sym != nil && !stmt.Solo {
+		return c.enumForInError(stmt, sym) // for name, e in status: one name, the element
+	}
 	itSymbol := c.symbolTable.Define(":it")
-	if ok, err := c.compileEnumOperand(stmt.Iterable); err != nil { // for name, e in status
+	if ok, err := c.compileEnumOperand(stmt.Iterable); err != nil { // for e in status
 		return err
 	} else if !ok {
 		if err := c.CompileNode(stmt.Iterable); err != nil {
@@ -1964,6 +1978,9 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 		if err := c.checkModuleCall(call.Func); err != nil { // defer m(1): as m(1)
 			return err
 		}
+		if sym := c.enumNamed(call.Func); sym != nil { // defer status(s): a conversion is no deferred call
+			return c.enumValueError(call.Func, sym, false)
+		}
 		if err := c.worldNameCallError(call.Func); err != nil { // defer print("x"), print bound to io.print
 			return err
 		}
@@ -2007,7 +2024,7 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			return err
 		}
 		if _, sym := c.enumMethodCall(call); sym != nil {
-			return c.enumValueError(enumMethodSelector(call), sym) // defer cal.month(s): as defer status(s)
+			return c.enumValueError(enumMethodSelector(call), sym, false) // defer cal.month(s): as defer status(s)
 		}
 		if err := c.checkModuleRead(&expression.Identifier{Name: call.MethodName, NamePos: call.MethodPos}, call.Object, call.MethodName, false, true, ""); err != nil {
 			return err // defer m.fooo(): a name the module does not export
@@ -2763,6 +2780,9 @@ func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Tok
 		depth = 0
 	}
 	if exists && symbol.Scope == ScopeAlias && op != tokens.Define {
+		if symbol.Enum != nil {
+			return nil, c.enumValueError(node, symbol, false) // `status = 1`: no value to assign to
+		}
 		return nil, c.aliasValueError(node, symbol, false) // `number = 1`, `number.x = 1`: an alias holds no value
 	}
 	if op == tokens.Define {

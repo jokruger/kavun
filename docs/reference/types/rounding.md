@@ -9,9 +9,9 @@ The rule that brings a number to fewer digits: the mode every rounding member, a
 
 ## Overview
 
-`rounding` is a builtin enum: a fixed set of names, declared by Kavun itself, as a script declares its own with
-`type name = enum { … }` ([enum](enum.md) describes every enum: its text, its order, its operators, its
-keys). Its name stands in every type position and is the namespace of its elements in every script, as a builtin
+`rounding` is a builtin enum: a closed set of named elements holding no value, declared by Kavun itself, as a
+script declares its own with `type name = enum { … }` ([enum](enum.md) describes every enum: its faces,
+its text, its order, its operators). Its name stands in every type position and is the namespace of its elements in every script, as a builtin
 type's name is. A rounding parameter takes an element only — never the element's name as a string, so a misspelled
 mode is a compile error, not a run-time one:
 
@@ -41,14 +41,18 @@ The seven elements are Python's `decimal` modes, lowercased and without the `ROU
 
 Where the rule is configuration — text read from a file or a request — convert it with `rounding(s)`: the element
 whose name is exactly `s`, and a `conversion` error for any other text, so a misconfigured mode fails loudly and
-never falls back to a default. `s in rounding` tests a name first.
+never falls back to a default. [`parse_rounding(s)`](../builtins.md#parse_rounding) is the lenient reader: it
+ignores case, spaces, `_`, `-`, `/` and `.` (`"HALF-EVEN"` reads as `half_even`), and with a default it answers the
+default for text that names no mode — `parse_rounding(s, undefined) != undefined` tests whether a text names one.
+The elements are `array(rounding)`, in the order above; they hold no value.
 
 ```go
 rule := "half_even"                       // typically read from configuration
 (2.345d).round(2, rounding(rule))         // => 2.34d
 rounding("bank")                          // Error: conversion
-"half_up" in rounding                     // => true
-keys(rounding)                            // => ["ceiling", "floor", "down", "up", "half_down", "half_up", "half_even"]
+parse_rounding("Half Even")               // => rounding.half_even
+parse_rounding("bank", undefined) != undefined   // => false
+array(rounding).map(e => e.string())      // => ["ceiling", "floor", "down", "up", "half_down", "half_up", "half_even"]
 ```
 
 A script variable named `rounding` hides the enum's namespace in its scope (`rounding.half_even` then reads the
@@ -64,5 +68,5 @@ variable); the type position is never hidden.
 - <a id="half_up"></a>`rounding.half_up`
 - <a id="half_even"></a>`rounding.half_even`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

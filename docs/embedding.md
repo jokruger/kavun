@@ -384,12 +384,12 @@ way, one package each under `stdlib/` — `stdlib/fs` is a compact example of a 
 
 ### Enums
 
-A host declares an enum of its own with `core.RegisterEnum(name, elements...)` (or `core.MustRegisterEnum`, which
-panics on a refusal), in an `init()` before the first script is compiled. It is a builtin enum, as Kavun's
+A host declares an enum of its own with `core.RegisterEnum(name, identifiers...)` (or `core.MustRegisterEnum`,
+which panics on a refusal), in an `init()` before the first script is compiled. It is a builtin enum, as Kavun's
 `rounding` is ([language.md § Builtin enums](language.md#builtin-enums)): named globally in every script, in every
-type position and every namespace form (`level.high`, `level(s)`, `keys(level)`, `for name, e in level`), its
-elements ordered by declaration, its text and dict key the element's name. One descriptor exists per process, so
-an element is the same value in every script, every VM and every decoded program:
+type position and in the four forms of an enum's name (`level.high`, `level(s)`, `for e in level`,
+`array(level)`), its elements ordered by declaration. One descriptor exists per process, so an element is the same
+value in every script, every VM and every decoded program:
 
 ```go
 var Level *core.Enum
@@ -400,20 +400,58 @@ func init() {
 }
 ```
 
+**Elements in full.** Each element has an identifier (how a script writes it, `level.low`), a name (the text it
+renders as — `string(e)`, f-strings, `format`, `json.encode`, `e.string()` — and the text `level(s)` converts
+from) and a value (what `e.value()` answers). `RegisterEnum` names each element by its identifier and gives it no
+value; `core.RegisterEnumOf(name, elems...)` (`core.MustRegisterEnumOf`) declares each with a
+`core.EnumElementDecl{Identifier, Name, Value}`:
+
+```go
+var Tier = core.MustRegisterEnumOf("tier",
+    core.EnumElementDecl{Identifier: "basic", Name: "Basic", Value: core.IntValue(1)},
+    core.EnumElementDecl{Identifier: "gold", Name: "Gold plan", Value: core.NewRecordValue(map[string]core.Value{
+        "quota": core.IntValue(100), "code": core.NewStringValue("G"),
+    }, false)},
+    core.EnumElementDecl{Identifier: "trial"}, // named "trial", no value
+)
+```
+
+```go norun — a script of the host above
+string(tier.gold)          // "Gold plan"
+tier("Gold plan")          // tier.gold — the conversion reads names, never identifiers
+tier.gold.value().quota    // 100
+tier.trial.value()         // undefined
+```
+
+A name is any non-empty text (`""` stands for the identifier), unique among the enum's names — declared and
+defaulted together, so `{Identifier: "a", Name: "b"}` beside an element `b` is refused. Kavun's own enums always use
+the identifier as the name and keep everything else in the value; a host may declare names of its own (a display
+name, a code a file stores). A value is constant data: `undefined`, a bool, a number, text, a date, a time, or an
+array or a record of such values; a function, a dict, a host type or an enum element is refused. The enum keeps a
+**deep copy** of each value, **frozen**: the value passed stays the host's own — neither frozen nor shared — and a
+later change to it changes nothing a script sees. `e.value()` answers the one frozen copy; a script that needs a
+mutable one writes `copy(e.value())`. A Go host reads an element with `core.EnumElementName(v)` (its name) and
+`core.EnumOf(v)` (the enum: `Identifier(i)`, `ElementName(i)`, `Value(i)`, `Identifiers()`, `Names()`,
+`Elements()`).
+
 The name must be free — no type, module-owned type, other enum, builtin function (`len`, `keys`, …) or module (`fin`,
 `json`, an embedder's) has it, and it is not `type` (a module or builtin registered after the enum refuses its name
-in turn); the elements are distinct
-lowercase snake_case names, not `_`. A native reads a parameter of the enum with `core.EnumOf(v)` (the enum, by
-identity: `e == Level`) and `core.EnumElementName(v)`, refusing anything else with
-`errs.NewParameterTypeError(fn, param, "level", core.DeclaredTypeName(v))`, and declares the parameter `level` in its `//kavun:fn` /
-`//kavun:member` header. `core.LookupEnum(name)` answers a registered enum, `core.RegisteredEnums()` all of them,
-`(*core.Enum).Elements()` / `Names()` an enum's elements and their names; `core.UnregisterEnum(name)` removes a host's (teardown, tests). Like the type registry, the enum registry is not
-synchronized: register and unregister only while no script compiles, decodes or runs.
+in turn); the identifiers are distinct lowercase snake_case names, not `_`. A native reads a parameter of the enum
+with `core.EnumOf(v)` (the enum, by identity: `e == Level`) and `core.EnumElementName(v)`, refusing anything else
+with `errs.NewParameterTypeError(fn, param, "level", core.DeclaredTypeName(v))`, and declares the parameter `level`
+in its `//kavun:fn` / `//kavun:member` header. `core.LookupEnum(name)` answers a registered enum,
+`core.RegisteredEnums()` all of them; `core.UnregisterEnum(name)` removes a host's (teardown, tests). Like the type
+registry, the enum registry is not synchronized: register and unregister only while no script compiles, decodes or
+runs.
 
 The same registration can be generated: `//kavun:enum level low high`, ending the doc comment of a package-level
 `var Level *core.Enum` with no value, makes `kavun-gen` write the `MustRegisterEnum` call into the package's
 `kavun_gen.go` and a reference page for the type, its elements listed
 ([conventions.md § Declaring native functions](conventions.md#declaring-native-functions-directives-and-kavun-gen)).
+`//kavun:enum level values=levelValues low high` gives the elements values: `levelValues` is a package-level
+`[]core.Value` with one value per element in declaration order (`core.Undefined` for none), and the generated call is
+`core.MustRegisterEnumValues("level", levelValues, "low", "high")`. An enum with names distinct from its identifiers
+is registered by hand, with `RegisterEnumOf`.
 
 An enum that belongs to a module is named by it: `mymod.shade`, one dot, the part before it a module's name (no
 type's or builtin function's), neither part a builtin type's name or reserved, the part after it no function the
@@ -428,10 +466,12 @@ A native reads a parameter of the enum with `core.EnumArg(fn, param, Shade, v)`,
 and refuses anything else with the typed-parameter error, its hint writing the element when the value is the
 element's name as text.
 
-Bytecode names a registered enum and its elements instead of carrying it: decoding resolves the name to this
-process's descriptor, and a blob naming an enum the process does not register, or registers with other elements,
-is refused with `vm.ErrIncompatible` (wrapping `core.ErrUnknownEnum`). Removing an enum or changing its elements
-is a host **major** bump; adding one, a minor.
+Bytecode carries a registered enum by its name and its identifiers, never its names or values: decoding resolves
+the name to this process's descriptor, so a decoded program sees the names and values of this process's
+registration. A blob naming an enum the process does not register, or registers with other identifiers, is refused
+with `vm.ErrIncompatible` (wrapping `core.ErrUnknownEnum`). Removing an enum or changing its identifiers is a host
+**major** bump; adding one, a minor; a changed name or value changes what scripts see — `tier(s)` reads the new
+names, `e.value()` answers the new value — so bump as that change deserves.
 
 ### Checking your doc examples
 

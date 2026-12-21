@@ -23,9 +23,9 @@ import (
 //
 // ## Overview
 //
-// `calendar.month` is a builtin enum of the module [calendar](kavun:module/calendar): a fixed set of names in
-// calendar order, January first ([enum](kavun:type/enum) describes every enum: its text, its order, its operators,
-// its keys). Its name stands in every type position as written, with no import (`calendar.month m`,
+// `calendar.month` is a builtin enum of the module [calendar](kavun:module/calendar): a closed set of named
+// elements in calendar order, January first, each carrying a value — its number, quarter and names, below
+// ([enum](kavun:type/enum) describes every enum: its text, its order, its operators). Its name stands in every type position as written, with no import (`calendar.month m`,
 // `x is calendar.month`); its elements, its conversion and its other namespace forms are reached through the module:
 //
 // ```go
@@ -37,15 +37,63 @@ import (
 // calendar.month_number(m)                   // => 3
 // calendar.month_of(12)                      // => calendar.month.december
 // d"2026-03-05".month() is calendar.month    // => true
-// len(calendar.month)                        // => 12
+// array(calendar.month).len()                // => 12
 // ```
 //
 // The number of a month is [`calendar.month_number(m)`](kavun:module/calendar/month_number) (1–12) and the month of a
 // number [`calendar.month_of(n)`](kavun:module/calendar/month_of); the English name, capitalised, is a date's
 // [`month_name()`](kavun:type/date/month_name).
 //
-//kavun:enum calendar.month january february march april may june july august september october november december
+// ## The value
+//
+// Each element's [`value()`](kavun:type/enum/value) is a frozen record:
+//
+// | field | type | holds |
+// | --- | --- | --- |
+// | `number` | `int` | 1 (January) … 12 (December), as `calendar.month_number` answers |
+// | `short` | `string` | the English abbreviation, as the layout directive `%b` writes it: `"Mar"` |
+// | `long` | `string` | the English name, as `%B` writes it: `"March"` |
+// | `quarter` | `int` | the calendar quarter, 1 (January to March) … 4 (October to December) |
+//
+// ```go
+// calendar := import("calendar")
+// calendar.month.march.value()                       // => {"long": "March", "number": 3, "quarter": 1, "short": "Mar"}
+// calendar.month.march.value().long                  // => "March"
+// d"2026-11-02".month().value().quarter              // => 4
+// array(calendar.month).map(m => m.value().short)[:3]   // => ["Jan", "Feb", "Mar"]
+// ```
+//
+// ## A month from text
+//
+// [`calendar.parse_month(s)`](kavun:module/calendar/parse_month) reads a month written as text: its element's name,
+// its `short` or its `long` form, ignoring case, spaces, `_`, `-`, `/` and `.`. `calendar.month(s)` is the enum's
+// exact conversion, the element named `s`.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_month("Sep.")                       // => calendar.month.september
+// calendar.parse_month("SEPTEMBER")                  // => calendar.month.september
+// calendar.month("September")                        // Error: conversion
+// ```
+//
+//kavun:enum calendar.month values=calendarMonthValues january february march april may june july august september october november december
 var CalendarMonth *Enum
+
+// calendarMonthValues are calendar.month's values, in calendar order: `{number, short, long, quarter}`, the names as
+// the layout directives %b and %B write them.
+var calendarMonthValues = func() []Value {
+	out := make([]Value, 12)
+	for i := range out {
+		long := time.Month(i + 1).String()
+		out[i] = NewRecordValue(map[string]Value{
+			"number":  IntValue(int64(i + 1)),
+			"short":   NewStringValue(long[:3]),
+			"long":    NewStringValue(long),
+			"quarter": IntValue(int64(i/3 + 1)),
+		}, true)
+	}
+	return out
+}()
 
 // A day of the week, Monday to Sunday (ISO 8601 order): what a date's and a time's `weekday()` answers.
 //
@@ -73,8 +121,50 @@ var CalendarMonth *Enum
 // Sunday = 7) and the weekday of a number [`calendar.weekday_of(n)`](kavun:module/calendar/weekday_of); the English
 // name, capitalised, is a date's [`weekday_name()`](kavun:type/date/weekday_name).
 //
-//kavun:enum calendar.weekday monday tuesday wednesday thursday friday saturday sunday
+// ## The value
+//
+// Each element's [`value()`](kavun:type/enum/value) is a frozen record:
+//
+// | field | type | holds |
+// | --- | --- | --- |
+// | `number` | `int` | the ISO 8601 number, 1 (Monday) … 7 (Sunday), as `calendar.weekday_number` answers |
+// | `short` | `string` | the English abbreviation, as the layout directive `%a` writes it: `"Mon"` |
+// | `long` | `string` | the English name, as `%A` writes it: `"Monday"` |
+//
+// ```go
+// calendar := import("calendar")
+// calendar.weekday.monday.value()                    // => {"long": "Monday", "number": 1, "short": "Mon"}
+// d"2026-12-20".weekday().value().short              // => "Sun"
+// ```
+//
+// ## A weekday from text
+//
+// [`calendar.parse_weekday(s)`](kavun:module/calendar/parse_weekday) reads a weekday written as text: its element's
+// name, its `short` or its `long` form, ignoring case, spaces, `_`, `-`, `/` and `.`.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.parse_weekday("Thu")                      // => calendar.weekday.thursday
+// calendar.parse_weekday("someday", undefined)       // => undefined
+// ```
+//
+//kavun:enum calendar.weekday values=calendarWeekdayValues monday tuesday wednesday thursday friday saturday sunday
 var CalendarWeekday *Enum
+
+// calendarWeekdayValues are calendar.weekday's values, in ISO order: `{number, short, long}`, the names as the
+// layout directives %a and %A write them.
+var calendarWeekdayValues = func() []Value {
+	out := make([]Value, 7)
+	for i := range out {
+		long := time.Weekday((i + 1) % 7).String() // ISO order: Monday first, Go's Sunday (0) last
+		out[i] = NewRecordValue(map[string]Value{
+			"number": IntValue(int64(i + 1)),
+			"short":  NewStringValue(long[:3]),
+			"long":   NewStringValue(long),
+		}, true)
+	}
+	return out
+}()
 
 // How often an event recurs in a year: a payment, a coupon, a compounding period.
 //
@@ -95,15 +185,39 @@ var CalendarWeekday *Enum
 // calendar.frequency f = calendar.frequency("monthly")
 // calendar.per_year(f)                       // => 12
 // calendar.frequency("fortnightly")          // Error: conversion
-// keys(calendar.frequency)                   // => ["annual", "semiannual", "quarterly", "monthly", "weekly", "daily"]
+// array(calendar.frequency).map(e => e.string())   // => ["annual", "semiannual", "quarterly", "monthly", "weekly", "daily"]
 // ```
 //
 // [`calendar.per_year(f)`](kavun:module/calendar/per_year) is the count of periods a year: exact for `annual` (1),
 // `semiannual` (2), `quarterly` (4) and `monthly` (12); the market's conventional 52 for `weekly` and 365 for `daily`,
 // which is a compounding count and never the length of a period.
 //
-//kavun:enum calendar.frequency annual semiannual quarterly monthly weekly daily
+// ## The value
+//
+// Each element's [`value()`](kavun:type/enum/value) is a frozen record with one field, `per_year` (`int`): the count
+// `calendar.per_year` answers.
+//
+// ```go
+// calendar := import("calendar")
+// calendar.frequency.weekly.value()                  // => {"per_year": 52}
+// array(calendar.frequency).map(f => f.value().per_year)   // => [1, 2, 4, 12, 52, 365]
+// ```
+//
+// [`calendar.parse_frequency(s)`](kavun:module/calendar/parse_frequency) reads a frequency's name leniently,
+// ignoring case, spaces, `_`, `-`, `/` and `.`: `calendar.parse_frequency("Semi-Annual")` is
+// `calendar.frequency.semiannual`.
+//
+//kavun:enum calendar.frequency values=calendarFrequencyValues annual semiannual quarterly monthly weekly daily
 var CalendarFrequency *Enum
+
+// calendarFrequencyValues are calendar.frequency's values, in the enum's order (civil's, from Annual): `{per_year}`.
+var calendarFrequencyValues = func() []Value {
+	out := make([]Value, 6)
+	for i := range out {
+		out[i] = NewRecordValue(map[string]Value{"per_year": IntValue(int64(civil.Frequency(i + 1).PerYear()))}, true)
+	}
+	return out
+}()
 
 // The end-of-month rule of a step by whole months or years: what lands where the target month is shorter.
 //
@@ -133,6 +247,9 @@ var CalendarFrequency *Enum
 // d"2026-02-28".add_months(1, calendar.month_step.keep_month_end)   // => date("2026-03-31")
 // d"2026-01-31".add_months(1, "clamp")                              // Error: invalid_argument_type
 // ```
+//
+// Its elements hold no value. [`calendar.parse_month_step(s)`](kavun:module/calendar/parse_month_step) reads an
+// element's name leniently (`"Keep Month-End"` is `keep_month_end`).
 //
 //kavun:enum calendar.month_step clamp keep_month_end
 var CalendarMonthStep *Enum

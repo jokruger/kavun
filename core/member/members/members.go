@@ -532,7 +532,9 @@ const (
 	// IsDatedCharges = 830 — retired
 	DayCountName  = 831
 	ParseDayCount = 832
-	// 833…848 reserved
+	ParseTiming   = 833
+	ParseBanding  = 834
+	// 835…848 reserved
 
 	// module os — functions
 	Args     = 849
@@ -664,9 +666,13 @@ const (
 	// 990…1000 reserved
 
 	// module calendar (per_year: the fin block's)
-	MonthNumber   = 1001
-	MonthOf       = 1002
-	WeekdayNumber = 1003
-	WeekdayOf     = 1004
-	// 1005…1016 reserved
+	MonthNumber    = 1001
+	MonthOf        = 1002
+	WeekdayNumber  = 1003
+	WeekdayOf      = 1004
+	ParseMonth     = 1005
+	ParseWeekday   = 1006
+	ParseFrequency = 1007
+	ParseMonthStep = 1008
+	// 1009…1016 reserved
 )

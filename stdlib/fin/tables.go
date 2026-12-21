@@ -130,20 +130,47 @@ func dayCountIndex(ctx, pos string, v core.Value) (int, error) {
 	return i, nil
 }
 
-// parseDayCount answers the position in fin.day_count of the convention the text s names through fin128's frozen
-// name table (daycount.ByName: a canonical name or an alias, ignoring case, spaces, hyphens and underscores), false
-// for any other text.
+// parseDayCount answers the position in fin.day_count of the convention the text s names as fin.parse_day_count
+// reads it (dayCountParser: an element's name, its market name or an alias, normalised), false for any other text.
 func parseDayCount(s string) (int, bool) {
-	c, ok := daycount.ByName(s)
-	if !ok {
-		return 0, false
+	return dayCountParser.Position(s)
+}
+
+// dayCountAliases are the market's other names of fin.day_count's elements, by identifier: the aliases fin128's
+// frozen name table (daycount.ByName) reads, each read by fin.parse_day_count as the same element (the doc comment
+// of parse_day_count lists them).
+var dayCountAliases = map[string][]string{
+	"act_360":             {"A/360", "ACTUAL/360", "a360"},
+	"act_365":             {"ACT/365F", "ACT365F", "ACTUAL/365F", "ACTUAL/365 FIXED", "a365"},
+	"act_366":             {"A/366", "ACTUAL/366"},
+	"act_act":             {"ACT/ACT ISDA", "ACTUAL/ACTUAL ISDA", "aa"},
+	"nl_365":              {"NL365"},
+	"thirty_360_us":       {"30/360 US", "30US/360", "nasd"},
+	"thirty_360_bond":     {"BOND BASIS", "30/360 BOND BASIS"},
+	"thirty_360_eurobond": {"EUROBOND", "EUROBOND BASIS", "european"},
+	"thirty_360_german":   {"30G/360"},
+	"thirty_360_isda":     {"30E/360 ISDA"},
+}
+
+// dayCountValues are fin.day_count's values, in the enum's order: `{market}`, the market name day_count_name answers.
+var dayCountValues = func() []core.Value {
+	out := make([]core.Value, len(dayCountNames))
+	for i, name := range dayCountNames {
+		out[i] = core.NewRecordValue(map[string]core.Value{"market": core.NewStringValue(name)}, true)
 	}
-	for i, d := range dayCounts {
-		if d == c {
-			return i, true
-		}
-	}
-	return 0, false
+	return out
+}()
+
+// The parse functions' tables, each enum's candidates normalised once (core.EnumParser). The enums are registered by
+// the package's generated init, after its variables are initialised, so moduleExtras builds them (buildParsers): the
+// generated module init calls it, after the generated enum init of the same file — a broken table panics at init.
+var dayCountParser, timingParser, bandingParser *core.EnumParser
+
+// buildParsers builds the parse functions' tables; called once, from moduleExtras.
+func buildParsers() {
+	dayCountParser = core.MustEnumParser("fin.parse_day_count", DayCount, dayCountAliases)
+	timingParser = core.MustEnumParser("fin.parse_timing", Timing, nil)
+	bandingParser = core.MustEnumParser("fin.parse_banding", Banding, nil)
 }
 
 // timingArg reads an annuity's timing parameter: an element of fin.timing, nothing else (core.EnumArg).

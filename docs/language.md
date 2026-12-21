@@ -187,7 +187,7 @@ against another uuid. `regex` is the same: a regex equals only a regex with the 
 Where the compiler knows the types of both operands of `==` / `!=` and no value of one can ever equal a value of
 the other, the comparison is a compile error, not a constant `false`. It knows the type of a literal (an f-string
 is a `string`, `a..b` a `range`), a typed variable, parameter, named result or rest (an `array`), an enum element (`status.pending`,
-`status(x)`), the result of a builtin function called by its name when one type list declares it (`int(x)`,
+`status(x)`) and the `value()` of a typed enum's element, the result of a builtin function called by its name when one type list declares it (`int(x)`,
 `string(x)`, `len(xs)`), the result of a native member called on an operand whose one type it knows, when one type
 list declares it (`d.month()` on a `date d` or a date literal is a `calendar.month`), `!x`, a comparison, `in`,
 `&&` / `||` (a `bool`), and a conditional value whose branches it knows (either type).
@@ -565,44 +565,91 @@ type opt = ?int           // Compile Error (hint: write type opt = int and decla
 
 ### Enums
 
-`type name = enum { a, b, … }` declares an **enum**: a new type whose values are the named elements, in declaration
-order. The elements are identifiers, separated by commas; a trailing comma and line breaks are allowed.
+`type name = enum { … }` declares an **enum**: a new type whose values are the declared elements, a closed set in
+declaration order. Each element has three faces:
+
+| face | example | what it is | declared by |
+| --- | --- | --- | --- |
+| literal | `level.low` | the source spelling: the element's identity | the identifier |
+| name | `"Low"` | the one text the element is, `string(e)` | `as "…"`, else the identifier |
+| value | `1` | one constant of any type, `e.value()` | `= constant`, else `undefined` |
 
 ```go
-type status = enum {
-    pending,
-    shipped,
-    delivered,
+type color  = enum { red, green, blue }
+type level  = enum { low as "Low" = 1, high as "High" = 2 }
+type http   = enum int { ok = 200, not_found = 404 }
+type planet = enum {
+    earth = {mass: 5.97e24, moons: ["moon"]},
+    mars  = {mass: 6.42e23, moons: []},
 }
 
-status s = status.pending            // the name is a type: a typed slot holds its elements only
-s = status("shipped")                // text → element, by exact name; anything else raises conversion
-for name, e in status { }            // names and elements in declaration order
-len(status)                          // 3
-"pending" in status                  // true
-keys(status)                         // ["pending", "shipped", "delivered"]
-string(s)                            // "shipped"
-s < status.delivered                 // true: declaration order
+level l = level.low                  // the name is a type: a typed slot holds its elements only
+string(l)                            // "Low"
+l.value()                            // 1
+l = level("High")                    // text → element, by exact name; anything else raises conversion
+http.not_found.value()               // 404
+planet.earth.value().moons           // ["moon"]
+color.green.value()                  // undefined
+for e in color { }                   // the elements in declaration order
+array(color)                         // [color.red, color.green, color.blue]
+color.red < color.blue               // true: declaration order
 ```
 
-The enum's name works where a type name does, and is the namespace of its elements. It is never a value: the forms
-above — `status.x`, `status(x)`, `for … in status`, `len(status)`, `x in status`, `keys(status)`,
-`values(status)` — are compiled from the declaration, and anything else written with the name (`x := status`,
-`f(status)`, `status[0]`, `status = …`, `status.format()`) is a compile error. A misspelt element is a compile
-error with a did-you-mean hint; `status()` is a compile error too — an enum has no zero value. The rule is
-[P-34](design_principles.md#p-34-a-type-name-or-a-module-name-is-never-a-value).
+An element is written `identifier [as "name"] [= constant]`; elements are separated by commas, and a trailing comma
+and line breaks are allowed. An enum has at least one element, each identifier declared once, `_` never.
 
-- **An element** is immutable, equal only to itself (never to its name, never to an element of another enum, also
-  one spelled alike — where the types are known, a compile error: `status.pending == color.pending`,
-  `s == "pending"` for a `status s`, hinted `s == status.pending`), ordered by declaration within its enum, and
-  neither true nor false: a boolean context raises, as for a function — compare it (`e == status.pending`), or, for
-  an untyped `e` or a `status ?e`, test presence with `e != undefined` (a `status e` always holds an element, and
-  the test is a compile error). No arithmetic, bitwise or concatenation
-  operator takes one. Its text is its name, and only when asked: `string(e)`, f-strings, `format`, `json.encode`,
-  `io.print`, `join`; it is a dict or record key wherever a key is read (`d[e]`, `d[e] = x`, `e in d`,
-  `d.contains(e)`, `d.remove(e)`, a `group_by` key), and the key it is is its name. `type_name(e)` is the enum's
-  name. The members are the universal ones only — `string`, `format`, `array`, `copy`, `freeze`, `is_true` (the full contract:
-  [reference/types/enum.md](reference/types/enum.md)).
+- **The name** is a string literal, not empty, and need not be an identifier (`as "Half Even"`). Names — declared
+  and defaulted together — are unique within the enum: `{ red, x as "red" }` is a compile error. `as` is a keyword
+  only inside an enum body; everywhere else it is an identifier.
+- **The value** is a constant: a scalar or text literal (`u"…"`, `b"…"`, date and time literals included), an array
+  or record literal whose parts are constants, unary `-` on a number literal. A variable, a call, an operator,
+  another element, a function literal, a range, a regex literal or an f-string with parts is a compile error (an
+  operator on literals is hinted with the constant it computes). The value is evaluated when the script compiles,
+  deeply frozen, and need not be unique: two elements with one value are two elements. `e.value()` answers the one
+  shared value without a copy, so changing it raises; `copy(e.value())` is a mutable copy.
+- **The value type.** `enum T { … }` — any type expression after `enum` — makes every value a typed slot's: each is
+  checked and converted when the script compiles (`enum decimal { low = 5 }` holds `5d`; `enum decimal { low = 7.5 }`
+  is a compile error, as `decimal x = 7.5` is), every element needs a value, and `e.value()` has the static type `T`
+  (so `http.ok.value() == "ok"` is a compile error, as any `==` between an `int` and a `string` is). `enum ?T` is a
+  parse error. Without a type, each element has any constant or none, and `value()` is of type `any`.
+
+The enum's name works where a type name does, and is the namespace of its elements. It is never a value: it is
+written only in four forms, each compiled from the declaration — `status.x`, `status(s)`, `for e in status` and
+`array(status)` (the elements in declaration order, a new mutable array each time) — and in every type position.
+Anything else written with the name is a compile error, and where a form above answers what was written, the hint
+writes it:
+
+| written | hint |
+| --- | --- |
+| `len(status)` | `array(status).len()` |
+| `"x" in status` | `array(status).map(e => e.string()).contains("x")` |
+| `keys(status)` | `array(status).map(e => e.string())` |
+| `values(status)`, `x := status` | `array(status)` |
+| `for name, e in status { }` | `for e in status`; its name is `e.string()` |
+| `status[0]` | `array(status)[0]` |
+
+A misspelt element is a compile error with a did-you-mean hint; `status()` is a compile error too — an enum has no
+zero value. The rule is [P-34](design_principles.md#p-34-a-type-name-or-a-module-name-is-never-a-value).
+
+`status(s)` is the exact inverse of `string(e)`: `status(string(e)) == e` for every element, and any other value
+raises `conversion` (with a did-you-mean hint over the names). There is no non-raising form and no lookup by value —
+values need not be unique; search the elements instead: `array(level).first_if(e => e.value() == 2)`.
+
+- **An element** is immutable, equal only to itself — by identity: never to its name or its value, never to an
+  element of another enum, also one spelled alike (where the types are known, a compile error:
+  `status.pending == color.pending`, `s == "pending"` for a `status s`, hinted `s == status.pending`) — ordered by
+  declaration within its enum (across enums the order operators raise), and neither true nor false: a boolean
+  context raises, as for a function — compare it (`e == status.pending`), or, for an untyped `e` or a `status ?e`,
+  test presence with `e != undefined` (a `status e` always holds an element, and the test is a compile error). No
+  arithmetic, bitwise or concatenation operator takes one. `type_name(e)` is the enum's name and `e is status` tests
+  it. The members are the universal ones — `string`, `format`, `array`, `copy`, `freeze`, `is_true` (which raises)
+  — and `value` (the full contract: [reference/types/enum.md](reference/types/enum.md)).
+- **Text only by rendering.** The name is what `string(e)`, `e.string()`, f-strings, `format`, `io.print`, `join`
+  and `json.encode` write (decoding never produces an element); inside a printed container an element renders as
+  its literal (`[level.low]`), as a string inside one renders with its quotes. Every position that uses text
+  refuses an element, hinted to add `.string()` to the element: a dict or record key in every form (`d[e]`, `d[e] = x`, `e in d`,
+  `d.contains(e)`, `d.remove(e)`, `get`, `pick`, a `count_by` / `group_by` key, `dict(pairs)`), `+` and `concat`
+  with text, a text slot or parameter. The key is the name, written out: `d[e.string()]`.
 - **One declaration, one type.** Each `type … = enum` statement is its own type, also in a function body however
   often it runs, and also when another enum has the same name and elements. A typed slot checks the enum itself:
   `color.red` and the string `"pending"` are refused by `status s`, and where two enums of one name meet, the
@@ -611,51 +658,67 @@ error with a did-you-mean hint; `status()` is a compile error too — an enum ha
 - **Scope** is an alias's ([§ Type aliases](#type-aliases)): declared before use, block scoped, a same-block clash
   with a variable or another type statement is a compile error, an inner block may shadow it, a type name is never
   an enum's name. An alias of an enum (`type st = status`) names the type in type positions only: `st.pending`,
-  `st("x")` and `keys(st)` are compile errors. A source module may export an enum (`export type t = enum { … }`),
+  `st("x")` and `array(st)` are compile errors. A source module may export an enum (`export type t = enum { … }`),
   which its importers reach through the module name as a builtin module's ([Modules](#modules)).
 - **The word `enum`** is a keyword only right after `type name =`; everywhere else it is an identifier.
   `enum { … }` anywhere else — in a type expression beside other types, a parameter's or a result's type — is a
   parse error: an enum is declared by a type statement of its own. `type t = enum` without braces is a compile
   error (an enum lists its elements), and so is `enum` as a type (`enum x`, `func(enum e)`): the builtins'
-  declarations write it for every enum's elements (a dict key is `string | enum`), a script names its own enum.
-- **Encoding.** The binary value codec refuses an element (encode
-  `string(e)`, read it back with `status(name)`); the bytecode carries every enum the program declares, and names
+  declarations write it for every enum's elements (an element's `copy()` answers an `enum`), a script names its own
+  enum.
+- **Encoding.** The binary value codec refuses an element (encode `string(e)`, read it back with `status(name)`);
+  the bytecode carries every enum the program declares — its identifiers, names, value type and values — and names
   each builtin one it uses.
 
 ```go
 type status = enum { pending, shipped }
 type color = enum { red, pending }
-x := status                          // Compile Error: 'status' is an enum type: … and is no value
+x := status                          // Compile Error: 'status' is an enum type: … and is no value (hint: for its elements, write array(status))
 y := status.pendng                   // Compile Error: enum 'status' has no element 'pendng' (hint: did you mean pending?)
+type dup = enum { red, x as "red" }  // Compile Error: the name "red" is declared twice in enum 'dup': elements 'red' and 'x'
 status.pending == color.pending      // Compile Error: '==' compares status with color: …
 e := status.pending
 e == color.pending                   // false -- e is untyped: decided at run time
 status.pending < color.red           // Error: invalid_binary_operator
 if status.pending { }                // Error: invalid_value
+d := dict()
+d[status.pending] = 1                // Error: invalid_index_type (hint: key by the element's name: add .string() to the element)
+d[status.pending.string()] = 1       // d is dict({"pending": 1})
 ```
 
 #### Builtin enums
 
 A few enums are declared by Kavun itself, and a host may declare its own ([embedding.md](embedding.md#enums)). Such an
 enum is named globally, as a builtin type is: no `import` and no declaration, in every type position and with every
-form above (`rounding.half_even`, `rounding(s)`, `for name, e in rounding`, `len(rounding)`, `keys(rounding)`), its
-elements behaving as every enum's do. One exists per process, so its elements are the same in every script and
-every decoded program; the bytecode names it, and a program naming one this process does not declare is refused when
-decoded. Kavun's own:
+form above (`rounding.half_even`, `rounding(s)`, `for e in rounding`, `array(rounding)`), its elements behaving as
+every enum's do. One exists per process, so its elements are the same in every script and every decoded program;
+the bytecode names it, and a program naming one this process does not declare is refused when decoded. A builtin
+enum's name is always its identifier; where an element has a value, it is a frozen record of named fields (the type
+pages list them). Kavun's own:
 
 | enum | elements | what takes it |
 | --- | --- | --- |
-| [`rounding`](reference/types/rounding.md) | `ceiling` `floor` `down` `up` `half_down` `half_up` `half_even` | every rounding-mode parameter: `x.round(n, mode)`, the `_round` members, `fin`'s `(scale, mode)` |
+| [`rounding`](reference/types/rounding.md) | `ceiling` `floor` `down` `up` `half_down` `half_up` `half_even` (no values) | every rounding-mode parameter: `x.round(n, mode)`, the `_round` members, `fin`'s `(scale, mode)`; [`parse_rounding(s)`](reference/builtins.md#parse_rounding) reads one leniently |
 
 A parameter declared with such an enum takes its elements only: its name as a string is refused, and the hint
 writes the element (`rounding.half_even`) or the conversion of text read at run time (`rounding(s)`), which refuses
 a name that is no element.
+
+Every builtin enum has a **parse function**, `parse_x(s[, default])` — `parse_rounding` a builtin, the others in
+their module (`calendar.parse_month`, `fin.parse_day_count`, …): the lenient reader of text from configuration or
+from people. It compares `s` with each element's identifier and every text field of its value (and, for
+`fin.day_count`, the market's other names), ignoring case, spaces, `_`, `-`, `/` and `.`; text that names no
+element answers `default` when one is passed (an element or `undefined`), else raises `conversion`. The conversion
+`T(s)` stays exact, and its hint names the parse call when that call would read the text.
 
 ```go
 (2.345d).round(2, rounding.half_up)          // 2.35d
 (2.345d).round(2, rounding(config_mode))     // a name read at run time, converted where it enters
 (2.345d).round(2, "half_up")                 // Error: invalid_argument_type (hint: pass an element of the enum rounding: …)
 rounding r = rounding.floor                  // a typed slot, as for a script's enum
+parse_rounding("Half Even")                  // rounding.half_even
+rounding("Half Even")                        // Error: conversion (hint: read it leniently: parse_rounding("Half Even"))
+parse_rounding("bank", undefined)            // undefined
 ```
 
 The name is a type's, so no type statement takes it (`type rounding = …` is a compile error). A variable, a
@@ -667,15 +730,15 @@ read of the variable — while the name in a type position (`rounding r`, `func(
 An enum may belong to a builtin module, and then its name is the module's name, a dot and its own:
 `calendar.month`. A host's module may declare its own the same way ([embedding.md](embedding.md#enums)). Kavun's:
 
-| enum | elements | what takes it |
-| --- | --- | --- |
-| [`calendar.month`](reference/types/calendar_month.md) | `january` … `december` | answered by `d.month()` / `t.month()`; `calendar.month_number(m)`, `calendar.month_of(n)` |
-| [`calendar.weekday`](reference/types/calendar_weekday.md) | `monday` … `sunday` (ISO order) | answered by `d.weekday()` / `t.weekday()`; `calendar.weekday_number(w)`, `calendar.weekday_of(n)` |
-| [`calendar.frequency`](reference/types/calendar_frequency.md) | `annual` `semiannual` `quarterly` `monthly` `weekly` `daily` | `calendar.per_year(f)` |
-| [`calendar.month_step`](reference/types/calendar_month_step.md) | `clamp` `keep_month_end` | the end-of-month rule of `add_months`, `add_years`, `months_since` |
-| [`fin.timing`](reference/types/fin_timing.md) | `arrears` `advance` | the `timing` of `fin.payment`, `present_value`, `future_value`, `periods`, `rate`, `balance`, … |
-| [`fin.banding`](reference/types/fin_banding.md) | `whole` `marginal` | the `rule` of a tiered table's `charge`, `rate`, `charge_parts`, `accrue` |
-| [`fin.day_count`](reference/types/fin_day_count.md) | `act_360` `act_365` `act_366` `act_act` `nl_365` `thirty_360_us` `thirty_360_bond` `thirty_360_eurobond` `thirty_360_german` `thirty_360_isda` | every day-count `convention`: `fin.year_fraction_between`, `days_between`, `xnpv`, `xirr`, … ; `fin.parse_day_count(s)` reads a market name, `fin.day_count_name(c)` writes it |
+| enum | elements | value | what takes it |
+| --- | --- | --- | --- |
+| [`calendar.month`](reference/types/calendar_month.md) | `january` … `december` | `{number, short, long, quarter}` | answered by `d.month()` / `t.month()`; `calendar.month_number(m)`, `calendar.month_of(n)`, `calendar.parse_month(s)` |
+| [`calendar.weekday`](reference/types/calendar_weekday.md) | `monday` … `sunday` (ISO order) | `{number, short, long}` | answered by `d.weekday()` / `t.weekday()`; `calendar.weekday_number(w)`, `calendar.weekday_of(n)`, `calendar.parse_weekday(s)` |
+| [`calendar.frequency`](reference/types/calendar_frequency.md) | `annual` `semiannual` `quarterly` `monthly` `weekly` `daily` | `{per_year}` | `calendar.per_year(f)`, `calendar.parse_frequency(s)` |
+| [`calendar.month_step`](reference/types/calendar_month_step.md) | `clamp` `keep_month_end` | none | the end-of-month rule of `add_months`, `add_years`, `months_since`; `calendar.parse_month_step(s)` |
+| [`fin.timing`](reference/types/fin_timing.md) | `arrears` `advance` | none | the `timing` of `fin.payment`, `present_value`, `future_value`, `periods`, `rate`, `balance`, …; `fin.parse_timing(s)` |
+| [`fin.banding`](reference/types/fin_banding.md) | `whole` `marginal` | none | the `rule` of a tiered table's `charge`, `rate`, `charge_parts`, `accrue`; `fin.parse_banding(s)` |
+| [`fin.day_count`](reference/types/fin_day_count.md) | `act_360` `act_365` `act_366` `act_act` `nl_365` `thirty_360_us` `thirty_360_bond` `thirty_360_eurobond` `thirty_360_german` `thirty_360_isda` | `{market}` | every day-count `convention`: `fin.year_fraction_between`, `days_between`, `xnpv`, `xirr`, …; `fin.parse_day_count(s)` reads a market name, `fin.day_count_name(c)` writes it |
 
 In a type position the name is written as it is, with no import (`calendar.month m`, `func(calendar.weekday w)`,
 `x is calendar.month`). Its elements and the other forms above are reached through the module: a module name
@@ -686,12 +749,14 @@ place ([Modules](#modules)). A declaration of the same name elsewhere (a paramet
 ```go
 cal := import("calendar")
 cal.month.may                                // its text is `may`; a container's render names the enum: calendar.month.may
-cal.month("may")                             // text -> element, as rounding(s)
-len(cal.weekday)                             // 7
-for name, f in cal.frequency { }             // every form of an enum
+cal.month("may")                             // text -> element, exact, as rounding(s)
+cal.parse_month("Sep.")                      // cal.month.september: the lenient reader
+cal.month.may.value().quarter                // 2
+array(cal.weekday).len()                     // 7
+for f in cal.frequency { }                   // every form of an enum
 import("calendar").month_step.clamp          // the import in place
 calendar.month m = d"2026-05-01".month()     // a type position: no import needed
-calendar.weekday_number(d"2026-12-19".weekday())   // 6, with calendar := import("calendar")
+cal.weekday_number(d"2026-12-19".weekday())  // 6
 ```
 
 The enum as a value is a compile error (`x := cal.month`, as `x := rounding`), and so is an assignment into an
@@ -2540,13 +2605,13 @@ geo.shape x = 3                       // the alias: int | float
 s := geo.status("done")               // text -> element; its text is `done`
 s is geo.status                       // true
 s == geo.status.done                  // true
-len(geo.status)                       // 2
+array(geo.status).len()               // 2
 f := func(geo.shape r) geo.status { return if r > 1 then geo.status.done else geo.status.pending }
 ```
 
 An alias is compile time only: `x := geo.shape` is a compile error, and so is a destructuring target naming an
 exported type (`shape, area := import("geometry")`). An exported enum is one type however often its module is
-imported, by one importer or by several, so `==`, `is` and a dict key agree across them; an element's text is its
+imported, by one importer or by several, so `==` and `is` agree across them; an element's text is its
 name, and a container's render names the enum with its module (`[geometry.status.done]`). Inside the module, its
 own types are written by their plain names.
 

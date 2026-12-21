@@ -153,14 +153,15 @@ about a value that are no type: `is_callable`, `is_iterable`, `is_immutable`, `i
 - [`len(string | runes | bytes | array | dict | record | range x) int`](#len)
 - [`max(string | runes | bytes | array | range xs) any` / `max(any a, any b, any ...rest) any`](#max)
 - [`min(string | runes | bytes | array | range xs) any` / `min(any a, any b, any ...rest) any`](#min)
+- [`parse_rounding(string s[, rounding ?default]) rounding ?value`](#parse_rounding)
 - [`raise(any err[, bool fatal]) undefined`](#raise)
 - [`range() range` / `range(any x) range` / `range(int start, int stop, int step = 1) range`](#range)
 - [`record([any x]) record`](#record)
 - [`record_view([dict | record x]) record`](#record_view)
 - [`recover() any`](#recover)
 - [`regex([any x]) regex`](#regex)
-- [`remove(dict | record obj, string | enum key) dict | record`](#remove)
-- [`remove_in_place(dict | record obj, string | enum key) dict | record`](#remove_in_place)
+- [`remove(dict | record obj, string key) dict | record`](#remove)
+- [`remove_in_place(dict | record obj, string key) dict | record`](#remove_in_place)
 - [`require(any cond, any payload) undefined`](#require)
 - [`rune([any x]) rune`](#rune)
 - [`runes([any x[, int count]]) runes`](#runes)
@@ -177,6 +178,19 @@ Convert `x` to an `array`, or build `count` copies of it as elements; with no ar
 
 ```go
 array([1, 2])         // => [1, 2] — a NEW array: writing into it never touches the argument
+```
+
+Given the name of an enum type, `array(T)` answers the enum's elements in declaration order, a new mutable array
+at every evaluation. The name is no value, so this form takes it alone: `array(T, n)` and a spread `array(T...)`
+are compile errors.
+
+```go
+type status = enum { pending, shipped, delivered }
+array(status)                        // => [status.pending, status.shipped, status.delivered]
+array(status).map(e => e.string())   // => ["pending", "shipped", "delivered"]
+a := array(status)
+a.push_in_place(status.pending)
+[a.len(), array(status).len()]       // => [4, 3]
 ```
 
 <a id="bool"></a>
@@ -397,17 +411,15 @@ view.
 <a id="keys"></a>
 ### `keys(dict | record x) array`
 
-Answer the keys of a `dict` or a `record` as a new array, sorted — or the element names of an enum.
+Answer the keys of a `dict` or a `record` as a new array, sorted.
 
-For a dict it is [`d.keys()`](types/dict.md#keys); a record, which has no members, has its keys here. The name of
-an [enum](types/enum.md) is no value, but `keys(status)` is written with it: the names of its elements, in
-declaration order. Any other value raises.
+For a dict it is [`d.keys()`](types/dict.md#keys); a record, which has no members, has its keys here. Any other
+value raises. The name of an [enum](types/enum.md) is no value: the names of its elements are
+`array(status).map(e => e.string())`.
 
 ```go
 keys({b: 2, a: 1})                // => ["a", "b"]
 keys(dict({z: 1, y: 2}))          // => ["y", "z"]
-type status = enum { pending, shipped }
-keys(status)                      // => ["pending", "shipped"]
 keys([1, 2])                      // Error: invalid_argument_type
 ```
 
@@ -421,15 +433,15 @@ len(x)                                       // length of a collection/text/rang
 ```
 
 `len(x)` raises on a type with no length — it never answers a made-up number. A rune and a byte are one-symbol
-text, as a `string` parameter takes them: their length is 1. The name of an [enum](types/enum.md) is no value,
-but `len(status)` is written with it: the count of its elements.
+text, as a `string` parameter takes them: their length is 1. The name of an [enum](types/enum.md) is no value:
+the count of its elements is `array(status).len()`.
 
 ```go
 len("héllo")       // => 5
 len(5)             // Error: invalid_argument_type
 len('a')           // => 1
 type status = enum { pending, shipped }
-len(status)        // => 2
+array(status).len()   // => 2
 ```
 
 <a id="max"></a>
@@ -476,6 +488,27 @@ min([])                  // Error: not_found
 min(5)                   // Error: invalid_argument_type
 min([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing
 min()                    // Error: wrong_num_arguments
+```
+
+<a id="parse_rounding"></a>
+### `parse_rounding(string s[, rounding ?default]) rounding ?value`
+
+Answer the [`rounding`](types/rounding.md) mode the text `s` names, read leniently: the reader of a mode stored as text.
+
+The text is compared with each mode's name ignoring case, spaces, `_`, `-`, `/` and `.`, so `"HALF_EVEN"`,
+`"half-even"` and `"Half Even"` all read as `rounding.half_even`. Text that names no mode answers `default` when one
+is passed — an element of `rounding`, or `undefined` —, else raises `conversion`. `rounding(s)` is the enum's exact
+conversion: the element whose name is `s`, as `string(e)` writes it.
+
+```go
+parse_rounding("HALF_EVEN")                  // => rounding.half_even
+parse_rounding("half-up")                    // => rounding.half_up
+parse_rounding(" Ceiling ")                  // => rounding.ceiling
+parse_rounding("bank", rounding.half_even)   // => rounding.half_even
+parse_rounding("bank", undefined)            // => undefined
+parse_rounding("bank")                       // Error: conversion
+parse_rounding(2)                            // Error: invalid_argument_type
+parse_rounding("bank", "half_up")            // Error: invalid_argument_type
 ```
 
 <a id="raise"></a>
@@ -558,7 +591,7 @@ regex(1)                 // Error: conversion
 ```
 
 <a id="remove"></a>
-### `remove(dict | record obj, string | enum key) dict | record`
+### `remove(dict | record obj, string key) dict | record`
 
 Answer a `dict` or `record` without `key`, leaving `obj` untouched.
 
@@ -567,7 +600,7 @@ remove(obj, "key")                           // returns obj without "key"; does 
 ```
 
 <a id="remove_in_place"></a>
-### `remove_in_place(dict | record obj, string | enum key) dict | record`
+### `remove_in_place(dict | record obj, string key) dict | record`
 
 Remove `key` from a `dict` or `record` in place; see [`remove`](#remove).
 
@@ -657,14 +690,12 @@ uuid(1)                                        // Error: conversion
 <a id="values"></a>
 ### `values(dict | record x) array`
 
-Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order — or the elements of an enum.
+Answer the values of a `dict` or a `record` as a new array, in `keys(x)` order.
 
-For a dict it is [`d.values()`](types/dict.md#values). The name of an [enum](types/enum.md) is no value, but
-`values(status)` is written with it: its elements, in declaration order. Any other value raises.
+For a dict it is [`d.values()`](types/dict.md#values). Any other value raises. The name of an
+[enum](types/enum.md) is no value: its elements, in declaration order, are `array(status)`.
 
 ```go
 values({b: 2, a: 1})              // => [1, 2]
-type status = enum { pending, shipped }
-values(status)                    // => [status.pending, status.shipped]
 values("ab")                      // Error: invalid_argument_type
 ```

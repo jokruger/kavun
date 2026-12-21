@@ -247,11 +247,11 @@ func (b *StaticBuilder) AddRegex(src string, compiled *regexp.Regexp) (int, erro
 // DeclareEnum answers the enum type of the declaration whose `type` word is at pos, making it the first time: one
 // type per declaration, whichever compile of the program (a function's body, every lowering of the tree) asks. at
 // is where its name is written (a refusal naming two enums of one name says where each is declared).
-func (b *StaticBuilder) DeclareEnum(pos core.Pos, name string, at core.Loc, names []string) *core.Enum {
+func (b *StaticBuilder) DeclareEnum(pos core.Pos, name string, at core.Loc, valueType *core.TypeSet, elems []core.EnumElementDecl) *core.Enum {
 	if e, ok := b.enumDecls[pos]; ok {
 		return e
 	}
-	e := core.NewEnumAt(name, at, names)
+	e := core.NewEnumOf(name, at, valueType, elems)
 	b.enumDecls[pos] = e
 	return e
 }
@@ -261,7 +261,7 @@ func (b *StaticBuilder) EnumAt(pos core.Pos) *core.Enum {
 	return b.enumDecls[pos]
 }
 
-// AddEnum adds an enum type to the pool, once.
+// AddEnum adds an enum type to the pool, once, with the enums its value type names.
 func (b *StaticBuilder) AddEnum(e *core.Enum) int {
 	if i, ok := b.enums[e]; ok {
 		return i
@@ -269,6 +269,7 @@ func (b *StaticBuilder) AddEnum(e *core.Enum) int {
 	i := len(b.static.Enums)
 	b.enums[e] = i
 	b.static.Enums = append(b.static.Enums, e)
+	e.IndexValueType(b.AddEnum) // an enum its value type names travels in the pool too
 	return i
 }
 

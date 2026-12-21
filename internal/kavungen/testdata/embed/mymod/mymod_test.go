@@ -82,7 +82,7 @@ func TestDeclaredResults(t *testing.T) {
 func TestModuleEnum(t *testing.T) {
 	src := `m := import("mymod")
 mymod.shade s = m.reverse(m.shade.light)
-out = [s, s is mymod.shade, string(s), len(m.shade), m.shade("light")]`
+out = [s, s is mymod.shade, string(s), array(m.shade).len(), m.shade("light")]`
 	c, err := kavun.NewScript([]byte(src), "out").Compile()
 	if err != nil {
 		t.Fatal(err)

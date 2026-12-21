@@ -221,7 +221,7 @@ func TextArg(name, pos string, a Value) (string, error) {
 		return s, nil
 	}
 	e := paramTypeError(name, pos, "string", a)
-	e.Hint = textParamHint(a.Type)
+	e.Hint = textParamHint(a)
 	return "", e
 }
 
@@ -230,7 +230,8 @@ func TextArg(name, pos string, a Value) (string, error) {
 // array is refused (no widening makes an array bytes) with the hint bytes(xs) where every element is an octet, so
 // following it works; every other type — a host type too, whatever its AsBytes hook answers — is refused
 // (invalid_argument_type).
-// No hint for a number: a number's text is no reading of data.
+// No hint for a number: a number's text is no reading of data; an enum element's name is text,
+// e.string() (enumNameHint).
 //
 // PURE by contract.
 func OctetsArg(name, pos string, a Value) ([]byte, error) {
@@ -248,12 +249,16 @@ func OctetsArg(name, pos string, a Value) ([]byte, error) {
 		s, _ := a.AsString() // its one symbol's text, as a bytes slot stores it
 		return []byte(s), nil
 	}
-	return nil, paramTypeError(name, pos, "bytes", a)
+	e := paramTypeError(name, pos, "bytes", a)
+	if a.Type == value.Enum {
+		e.Hint = enumNameHint()
+	}
+	return nil, e
 }
 
-// KeyArg reads a key parameter of a dict or a record (the remove builtins), declared `string | enum`: text, a rune
-// or a byte as its text, an enum element as its name (keyText, as d[k] reads a key). Every other type is refused worded as the typed parameter's, a
-// number or a bool with the hint string(k) (keyArgError).
+// KeyArg reads a key parameter of a dict or a record (the remove builtins), declared `string`: text, a rune or a
+// byte as its text (keyText, as d[k] reads a key). Every other type is refused worded as the typed parameter's, a
+// number or a bool with the hint string(k), an enum element with its name, e.string() (keyArgError).
 //
 // PURE by contract.
 func KeyArg(name, pos string, a Value) (string, error) {

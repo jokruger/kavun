@@ -542,9 +542,10 @@ breaks that rule, a builtin type's name (`int`, `function`, `module`, …), a re
 an iterator's), a name another type holds, and — through `SetValueType` — an id that is a module's type or a type
 a module owns. The descriptor's `Name` hook still renders each value.
 
-A type whose values are a fixed set of names needs no descriptor: register an **enum**
-(`core.RegisterEnum("level", "low", "high")`, or the `//kavun:enum` directive), which takes a name from the same
-registry and behaves in scripts as Kavun's own `rounding` does ([embedding.md § Enums](embedding.md#enums)).
+A type whose values are a closed set of named elements needs no descriptor: register an **enum**
+(`core.RegisterEnum("level", "low", "high")`; `core.RegisterEnumOf` when each element also has a name of its own or a
+value; or the `//kavun:enum` directive), which takes a name from the same registry and behaves in scripts as Kavun's
+own `rounding` does ([embedding.md § Enums](embedding.md#enums)).
 
 The registered name is also the type's name **in a declaration**: a script declares a variable, a parameter or a
 result of your type with it (`money price = cost(order)`, `func(acme.list ?xs) money { … }`). The compiler resolves

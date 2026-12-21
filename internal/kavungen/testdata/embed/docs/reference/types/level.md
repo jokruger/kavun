@@ -3,10 +3,13 @@
 
 How much of a [gadget](gadget.md) a host lets a script use: an embedder's enum, named globally like a builtin type.
 
+Each element's value is its quota.
+
 ```go
 level.high > level.low   // => true
 level("low")             // => level.low
 type_name(level.high)    // => "level"
+level.high.value()       // => 10
 ```
 
 ## Elements
@@ -14,5 +17,5 @@ type_name(level.high)    // => "level"
 - <a id="low"></a>`level.low`
 - <a id="high"></a>`level.high`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](https://github.com/jokruger/kavun/blob/main/docs/language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](https://github.com/jokruger/kavun/blob/main/docs/language.md#enums).

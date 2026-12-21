@@ -30,10 +30,13 @@ d"2026-02-28".add_months(1, calendar.month_step.keep_month_end)   // => date("20
 d"2026-01-31".add_months(1, "clamp")                              // Error: invalid_argument_type
 ```
 
+Its elements hold no value. [`calendar.parse_month_step(s)`](../modules/calendar.md#parse_month_step) reads an
+element's name leniently (`"Keep Month-End"` is `keep_month_end`).
+
 ## Elements
 
 - <a id="clamp"></a>`calendar.month_step.clamp`
 - <a id="keep_month_end"></a>`calendar.month_step.keep_month_end`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

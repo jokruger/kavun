@@ -497,10 +497,10 @@ func (c *ElemCallback) TestEntry(k Value, val Value) (bool, error) {
 // What one argument of a match member is on a receiver that is not an array — the expected type of
 // refuseArrayArgs's refusal.
 const (
-	textArgKind  = "text content (symbols, octets, or text)"  // string, runes: the in operator
-	octetArgKind = "text content (octets, symbols, or text)"  // bytes: the in operator
-	rangeArgKind = "int (the element type)"                   // range
-	keyArgKind   = "a key (text, rune, byte or enum element)" // dict
+	textArgKind  = "text content (symbols, octets, or text)" // string, runes: the in operator
+	octetArgKind = "text content (octets, symbols, or text)" // bytes: the in operator
+	rangeArgKind = "int (the element type)"                  // range
+	keyArgKind   = "a key (text, rune or byte)"              // dict
 )
 
 // refuseArrayArgs is the refusal of an array argument on a receiver whose argument is one thing an array is not
@@ -670,7 +670,8 @@ func isTextValue(a Value) bool {
 // (paramTypeError), with the hint that follows the value: a function names the test form test (none when ""), an
 // array the call that spreads it on the receiver recv (`s` → s.contains(xs...); "" for a slot that takes one value:
 // pass one value), an int that is a code point its rune (`rune(n)`) — on bytes (typ `bytes`), an int that is an
-// octet its byte (`byte(n)`). Nothing is built unless a is refused.
+// octet its byte (`byte(n)`), an enum element its name (`e.string()`: enumNameHint). Nothing is built
+// unless a is refused.
 func textParam(name, param, typ, test, recv string, a Value) error {
 	if isTextValue(a) {
 		return nil
@@ -693,6 +694,8 @@ func textParam(name, param, typ, test, recv string, a Value) error {
 		}
 	case IsFunctionValue(a) && test != "":
 		e.Hint = func() string { return "a function is a test: use " + test }
+	case a.Type == value.Enum:
+		e.Hint = enumNameHint()
 	}
 	return e
 }
@@ -798,7 +801,7 @@ func textRunSet(name string, args []Value) ([][]rune, error) {
 // typ), declared `typ ...xs`: an argument is what the + operator accepts — text or a symbol (isTextValue); a refused
 // one is worded as the declared slot's, an array with the hint to spread it, an int — a number to +, never text —
 // with the hint to write the symbol as a rune or add it by code point with push (the element verb of the member
-// called).
+// called), an enum element with its name (e.string(): enumNameHint).
 func textConcatParams(name, typ, push string, args []Value) error {
 	for i, a := range args {
 		if isTextValue(a) {
@@ -810,6 +813,8 @@ func textConcatParams(name, typ, push string, args []Value) error {
 			e.Hint = errs.AsError(seq.ErrArrayArgument(name, typ, "s."+name)).Hint
 		case value.Int:
 			e.Hint = errs.AsError(seq.ErrConcatInt(name, typ, push)).Hint
+		case value.Enum:
+			e.Hint = enumNameHint()
 		}
 		return e
 	}
@@ -1297,7 +1302,7 @@ func ElementsToEntries(name string, elems []Value) (map[string]Value, error) {
 		k, ok := keyText(entry[0])
 		if !ok {
 			err := errs.NewConversionError(arrayTypeName, name, fmt.Sprintf("the key of entry %d is %s, not text", i, entry[0].TypeName()))
-			err.Hint = entryKeyHint(entry[0].Type)
+			err.Hint = entryKeyHint(entry[0])
 			return nil, err
 		}
 		m[k] = entry[1]
@@ -1713,7 +1718,7 @@ func mapContainsKey(t uint8, m map[string]Value, e Value, tests bool) (bool, err
 	s, ok := keyText(e)
 	if !ok {
 		err := errs.NewInvalidArgumentTypeError("in", "operand", keyArgKind, e.TypeName())
-		err.Hint = keyHint(t, e.Type, true)
+		err.Hint = keyHint(t, e, true)
 		return false, err
 	}
 	_, hit := m[s]
@@ -1721,11 +1726,11 @@ func mapContainsKey(t uint8, m map[string]Value, e Value, tests bool) (bool, err
 }
 
 // keyText reads a key of a keyed value (dict, record) — the one reader of every key, written in syntax (d[k],
-// d[k] = x, k in d, a key list, a subset access), passed to a key parameter (`string | enum`: contains, remove,
-// get, …) or answered for one (a group_by / count_by key, a dict(pairs) entry's): text (string, runes, bytes) as
-// its text, a rune or a byte as its one-symbol text, an enum element as its name — a key is a name, and an element
-// is one. A number, a bool and every other type are no key (false): the keys are text, and a number's text depends
-// on its format, so a key converts only per type.
+// d[k] = x, k in d, a key list, a subset access), passed to a key parameter (`string`: contains, remove, get, …)
+// or answered for one (a group_by / count_by key, a dict(pairs) entry's): text (string, runes, bytes) as its text,
+// a rune or a byte as its one-symbol text. A number, a bool, an enum element and every other type are no key
+// (false): the keys are text, a number's text depends on its format, so a key converts only per type, and an
+// element becomes text only by rendering — its name is e.string() (the refusals' hint, enumKeyHint).
 //
 // PURE by contract.
 func keyText(k Value) (string, bool) {
@@ -1734,8 +1739,6 @@ func keyText(k Value) (string, bool) {
 		return *(*string)(k.Ptr), true
 	case value.Runes, value.Bytes, value.Rune, value.Byte:
 		return k.AsString()
-	case value.Enum:
-		return EnumElementName(k)
 	}
 	return "", false
 }
@@ -1746,7 +1749,7 @@ func keyText(k Value) (string, bool) {
 // PURE by contract.
 func keyTypeError(name string, recv Value, k Value) error {
 	e := errs.NewInvalidIndexTypeError(name, "string", k.TypeName())
-	e.Hint = keyHint(recv.Type, k.Type, false)
+	e.Hint = keyHint(recv.Type, k, false)
 	return e
 }
 

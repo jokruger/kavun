@@ -5,6 +5,7 @@ import (
 	gojson "encoding/json"
 
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 )
 
@@ -37,7 +38,7 @@ import (
 //kavun:fn decode slot=0 pure func(bytes data) any
 func jsonDecode(vm core.VM, args []core.Value) (core.Value, error) {
 
-	b, err := core.OctetsArg("json.decode", "data", args[0])
+	b, err := jsonDataArg("json.decode", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -53,6 +54,16 @@ func jsonDecode(vm core.VM, args []core.Value) (core.Value, error) {
 	}
 
 	return v, nil
+}
+
+// jsonDataArg reads the JSON text parameter data of name (core.OctetsArg), without the hint of an enum element's
+// name (e.string()): an element's name is rarely JSON text, so following it would not decode.
+func jsonDataArg(name string, a core.Value) ([]byte, error) {
+	b, err := core.OctetsArg(name, "data", a)
+	if err != nil && a.Type == value.Enum {
+		return nil, core.WithoutHint(err)
+	}
+	return b, err
 }
 
 // Encode a Kavun value as JSON bytes.
@@ -79,7 +90,7 @@ func jsonEncode(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:fn indent slot=2 pure func(bytes data, string prefix, string indent) bytes
 func jsonIndent(vm core.VM, args []core.Value) (core.Value, error) {
 
-	b, err := core.OctetsArg("json.indent", "data", args[0])
+	b, err := jsonDataArg("json.indent", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
@@ -113,7 +124,7 @@ func jsonIndent(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:fn html_escape slot=3 pure func(bytes data) bytes
 func jsonHTMLEscape(vm core.VM, args []core.Value) (core.Value, error) {
 
-	b, err := core.OctetsArg("json.html_escape", "data", args[0])
+	b, err := jsonDataArg("json.html_escape", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}

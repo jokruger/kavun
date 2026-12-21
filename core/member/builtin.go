@@ -433,6 +433,8 @@ var builtinNames = [...]string{
 	members.Brackets:                 "brackets",
 	members.DayCountName:             "day_count_name",
 	members.ParseDayCount:            "parse_day_count",
+	members.ParseTiming:              "parse_timing",
+	members.ParseBanding:             "parse_banding",
 	members.Args:                     "args",
 	members.Exit:                     "exit",
 	members.Environ:                  "environ",
@@ -547,6 +549,10 @@ var builtinNames = [...]string{
 	members.MonthOf:                  "month_of",
 	members.WeekdayNumber:            "weekday_number",
 	members.WeekdayOf:                "weekday_of",
+	members.ParseMonth:               "parse_month",
+	members.ParseWeekday:             "parse_weekday",
+	members.ParseFrequency:           "parse_frequency",
+	members.ParseMonthStep:           "parse_month_step",
 }
 
 // IsConversion reports whether id names a conversion: a member the free conversion `T(x)` of the same name calls

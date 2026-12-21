@@ -137,8 +137,8 @@ func (p *page) elements(name string, elems []string) {
 }
 
 // enumElementsNote follows a registered enum's elements on its page.
-const enumElementsNote = "An element answers what every enum's element answers — its name as its text, declaration order, the\n" +
-	"universal members, its name as a dict key: see [Enums](kavun:doc/language#enums)."
+const enumElementsNote = "An element answers what every enum's element answers — its name as its text when rendered,\n" +
+	"declaration order, the universal members plus `value`, and no use as a key: see [Enums](kavun:doc/language#enums)."
 
 // enums adds a module's enums under EnumsHeading: one line each, in name order, linking to the enum's page, with
 // its elements and summary. An enum may be declared outside the module's package (core declares calendar's), so its

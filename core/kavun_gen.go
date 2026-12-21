@@ -6,8 +6,9 @@ import "github.com/jokruger/kavun/core/member/members"
 
 // init registers the enums declared by the //kavun:enum directives.
 func init() {
-	CalendarFrequency = mustRegisterBuiltinEnum(
+	CalendarFrequency = mustRegisterBuiltinEnumValues(
 		"calendar.frequency",
+		calendarFrequencyValues,
 		"annual",
 		"semiannual",
 		"quarterly",
@@ -15,8 +16,9 @@ func init() {
 		"weekly",
 		"daily",
 	)
-	CalendarMonth = mustRegisterBuiltinEnum(
+	CalendarMonth = mustRegisterBuiltinEnumValues(
 		"calendar.month",
+		calendarMonthValues,
 		"january",
 		"february",
 		"march",
@@ -31,8 +33,9 @@ func init() {
 		"december",
 	)
 	CalendarMonthStep = mustRegisterBuiltinEnum("calendar.month_step", "clamp", "keep_month_end")
-	CalendarWeekday = mustRegisterBuiltinEnum(
+	CalendarWeekday = mustRegisterBuiltinEnumValues(
 		"calendar.weekday",
+		calendarWeekdayValues,
 		"monday",
 		"tuesday",
 		"wednesday",
@@ -709,45 +712,30 @@ var decimalMethods = []Method{
 // dictMethods is the dict type's member table,
 // generated from the directives in dict_members.go.
 var dictMethods = []Method{
-	members.IsTrue:  NewPureMethod("()", dictIsTrue).WithResult("bool"),
-	members.Format:  NewPureMethod("([string spec])", dictFormat).WithResult("string"),
-	members.Copy:    NewPureMethod("()", dictCopy).WithResult("dict"),
-	members.Freeze:  NewPureMethod("()", dictFreeze).WithResult("dict"),
-	members.Time:    NewPureMethod("([time ?default])", dictTime).WithResult("time ?value"),
-	members.Date:    NewPureMethod("([date ?default])", dictDate).WithResult("date ?value"),
-	members.Array:   NewPureMethod("([array ?default])", dictArray).WithResult("array ?value"),
-	members.Dict:    NewPureMethod("([dict ?default])", dictDict).WithResult("dict ?value"),
-	members.Record:  NewPureMethod("([record ?default])", dictRecord).WithResult("record ?value"),
-	members.Range:   NewPureMethod("([range ?default])", dictRange).WithResult("range ?value"),
-	members.Len:     NewPureMethod("()", dictLen).WithResult("int"),
-	members.IsEmpty: NewPureMethod("()", dictIsEmpty).WithResult("bool"),
-	members.Contains: NewPureMethod(
-		"(string | enum x, string | enum ...more)",
-		dictContains,
-	).WithResult("bool"),
-	members.Count: NewPureMethod(
-		"(string | enum x, string | enum ...more)",
-		dictCount,
-	).WithResult("int"),
-	members.All:     NewPureMethod("(function pred)", dictAll).WithResult("bool"),
-	members.Any:     NewPureMethod("(function pred)", dictAny).WithResult("bool"),
-	members.ForEach: NewPureMethod("(function fn)", dictForEach).WithResult("dict"),
-	members.Reduce:  NewPureMethod("(any init, function fn)", dictReduce).WithResult("any"),
-	members.Keep: NewPureMethod(
-		"(string | enum x, string | enum ...more)",
-		dictKeep,
-	).WithResult("dict"),
-	members.Map: NewPureMethod("(function fn)", dictMap).WithResult("dict"),
-	members.Remove: NewPureMethod(
-		"(string | enum x, string | enum ...more)",
-		dictRemove,
-	).WithResult("dict"),
-	members.Get: NewPureMethod(
-		"(string | enum | array key[, any default])",
-		dictGet,
-	).WithResult("any"),
+	members.IsTrue:   NewPureMethod("()", dictIsTrue).WithResult("bool"),
+	members.Format:   NewPureMethod("([string spec])", dictFormat).WithResult("string"),
+	members.Copy:     NewPureMethod("()", dictCopy).WithResult("dict"),
+	members.Freeze:   NewPureMethod("()", dictFreeze).WithResult("dict"),
+	members.Time:     NewPureMethod("([time ?default])", dictTime).WithResult("time ?value"),
+	members.Date:     NewPureMethod("([date ?default])", dictDate).WithResult("date ?value"),
+	members.Array:    NewPureMethod("([array ?default])", dictArray).WithResult("array ?value"),
+	members.Dict:     NewPureMethod("([dict ?default])", dictDict).WithResult("dict ?value"),
+	members.Record:   NewPureMethod("([record ?default])", dictRecord).WithResult("record ?value"),
+	members.Range:    NewPureMethod("([range ?default])", dictRange).WithResult("range ?value"),
+	members.Len:      NewPureMethod("()", dictLen).WithResult("int"),
+	members.IsEmpty:  NewPureMethod("()", dictIsEmpty).WithResult("bool"),
+	members.Contains: NewPureMethod("(string x, string ...more)", dictContains).WithResult("bool"),
+	members.Count:    NewPureMethod("(string x, string ...more)", dictCount).WithResult("int"),
+	members.All:      NewPureMethod("(function pred)", dictAll).WithResult("bool"),
+	members.Any:      NewPureMethod("(function pred)", dictAny).WithResult("bool"),
+	members.ForEach:  NewPureMethod("(function fn)", dictForEach).WithResult("dict"),
+	members.Reduce:   NewPureMethod("(any init, function fn)", dictReduce).WithResult("any"),
+	members.Keep:     NewPureMethod("(string x, string ...more)", dictKeep).WithResult("dict"),
+	members.Map:      NewPureMethod("(function fn)", dictMap).WithResult("dict"),
+	members.Remove:   NewPureMethod("(string x, string ...more)", dictRemove).WithResult("dict"),
+	members.Get:      NewPureMethod("(string | array key[, any default])", dictGet).WithResult("any"),
 	members.Pick: NewPureMethod(
-		"(string | enum | array keys[, any default])",
+		"(string | array keys[, any default])",
 		dictPick,
 	).WithResult("dict"),
 	members.KeepIf:     NewPureMethod("(function pred)", dictKeepIf).WithResult("dict"),
@@ -759,7 +747,7 @@ var dictMethods = []Method{
 		dictIndexIf,
 	).WithResult("string ?key"),
 	members.ContainsOnly: NewPureMethod(
-		"(string | enum x, string | enum ...more)",
+		"(string x, string ...more)",
 		dictContainsOnly,
 	).WithResult("bool"),
 	members.ContainsOnlyIf: NewPureMethod("(function pred)", dictContainsOnlyIf).WithResult("bool"),
@@ -772,11 +760,11 @@ var dictMethods = []Method{
 	members.MergeInPlace:   NewMethod("(dict | record ...maps)", dictMergeInPlace).WithResult("dict"),
 	members.RecordView:     NewPureMethod("()", dictRecordView).WithResult("record"),
 	members.KeepInPlace: NewMethod(
-		"(string | enum x, string | enum ...more)",
+		"(string x, string ...more)",
 		dictKeepInPlace,
 	).WithResult("dict"),
 	members.RemoveInPlace: NewMethod(
-		"(string | enum x, string | enum ...more)",
+		"(string x, string ...more)",
 		dictRemoveInPlace,
 	).WithResult("dict"),
 	members.KeepIfInPlace:   NewMethod("(function pred)", dictKeepIfInPlace).WithResult("dict"),
@@ -792,6 +780,7 @@ var enumMethods = []Method{
 	members.Copy:   NewPureMethod("()", enumCopy).WithResult("enum"),
 	members.Freeze: NewPureMethod("()", enumFreeze).WithResult("enum"),
 	members.Array:  NewPureMethod("([array ?default])", enumArray).WithResult("array ?value"),
+	members.Value:  NewPureMethod("()", enumValue).WithResult("any"),
 }
 
 // errorMethods is the error type's member table,

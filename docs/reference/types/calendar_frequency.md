@@ -20,12 +20,27 @@ calendar := import("calendar")
 calendar.frequency f = calendar.frequency("monthly")
 calendar.per_year(f)                       // => 12
 calendar.frequency("fortnightly")          // Error: conversion
-keys(calendar.frequency)                   // => ["annual", "semiannual", "quarterly", "monthly", "weekly", "daily"]
+array(calendar.frequency).map(e => e.string())   // => ["annual", "semiannual", "quarterly", "monthly", "weekly", "daily"]
 ```
 
 [`calendar.per_year(f)`](../modules/calendar.md#per_year) is the count of periods a year: exact for `annual` (1),
 `semiannual` (2), `quarterly` (4) and `monthly` (12); the market's conventional 52 for `weekly` and 365 for `daily`,
 which is a compounding count and never the length of a period.
+
+## The value
+
+Each element's [`value()`](enum.md#value) is a frozen record with one field, `per_year` (`int`): the count
+`calendar.per_year` answers.
+
+```go
+calendar := import("calendar")
+calendar.frequency.weekly.value()                  // => {"per_year": 52}
+array(calendar.frequency).map(f => f.value().per_year)   // => [1, 2, 4, 12, 52, 365]
+```
+
+[`calendar.parse_frequency(s)`](../modules/calendar.md#parse_frequency) reads a frequency's name leniently,
+ignoring case, spaces, `_`, `-`, `/` and `.`: `calendar.parse_frequency("Semi-Annual")` is
+`calendar.frequency.semiannual`.
 
 ## Elements
 
@@ -36,5 +51,5 @@ which is a compounding count and never the length of a period.
 - <a id="weekly"></a>`calendar.frequency.weekly`
 - <a id="daily"></a>`calendar.frequency.daily`
 
-An element answers what every enum's element answers — its name as its text, declaration order, the
-universal members, its name as a dict key: see [Enums](../../language.md#enums).
+An element answers what every enum's element answers — its name as its text when rendered,
+declaration order, the universal members plus `value`, and no use as a key: see [Enums](../../language.md#enums).

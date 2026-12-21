@@ -610,19 +610,23 @@ func memberKeyHint(name string, v Value, args []Value, err error) error {
 	if positional {
 		what, recv = "position", "x"
 	}
-	h := "convert the " + what + ": " + conv
+	spelled := conv
 	if !list {
 		dflt := ""
 		if len(args) == 2 {
 			dflt = ", default"
 		}
-		h = "convert the " + what + ": " + recv + "." + name + "(" + conv + dflt + ")"
+		spelled = recv + "." + name + "(" + conv + dflt + ")"
 	}
+	if k.Type == value.Enum {
+		return replaceHint(err, enumKeyHint())
+	}
+	h := "convert the " + what + ": " + spelled
 	return replaceHint(err, func() string { return h })
 }
 
 // keyedRangeRefusal answers get's / pick's (name) refusal of a range k given a keyed receiver v (a dict): a range is
-// a list of int keys, which a key text never is, so the declared keys are `string | enum | array` and a range is refused
+// a list of int keys, which a key text never is, so the declared keys are `string | array` and a range is refused
 // as a type, with the index's kind (invalid_index_type) and the parameter's message; nil otherwise.
 //
 // PURE by contract.
@@ -637,7 +641,7 @@ func keyedRangeRefusal(name string, v Value, k Value) error {
 
 // memberKeyRefusal is the message of get's / pick's (name) refusal of the one key k of v: `(get) argument key expects
 // type int | array | range, got string` — the declared type a positional receiver's key (`int | array | range`) or a
-// keyed receiver's (`string | enum | array`), and k's static type name.
+// keyed receiver's (`string | array`), and k's static type name.
 //
 // PURE by contract.
 func memberKeyRefusal(name string, v Value, k Value) string {
@@ -652,7 +656,8 @@ func memberKeyRefusal(name string, v Value, k Value) string {
 }
 
 // memberKeyConv answers the conversion that makes k a key of a receiver — a position (int(s), int(f), int(n), where
-// k holds an int exactly: readsAsInt) when positional, else a key (string(k) for a number or a bool) — and false
+// k holds an int exactly: readsAsInt) when positional, else a key (string(k) for a number or a bool, the element's
+// name for an enum element, e.string(), which enumKeyHint asks for) — and false
 // where k needs none or no conversion is a reading of it.
 //
 // PURE by contract.
@@ -672,6 +677,8 @@ func memberKeyConv(positional bool, k Value) (string, bool) {
 	switch k.Type {
 	case value.Int, value.Float, value.Decimal, value.Bool:
 		return "string(k)", true
+	case value.Enum:
+		return "e.string()", true // unwritten: memberKeyHint answers enumKeyHint for an element
 	}
 	return "", false
 }

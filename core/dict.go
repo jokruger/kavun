@@ -658,8 +658,7 @@ func dictFnValues(v Value) (Value, error) {
 }
 
 // KeysOf answers the keys of a keyed value as a new array — a dict's or a record's, sorted (the order every map
-// member and for-in walks), an enum namespace's (Enum.TypeValue) element names in declaration order — and false for
-// any other value: the builtin keys(x).
+// member and for-in walks) — and false for any other value: the builtin keys(x).
 //
 // PURE by contract.
 func KeysOf(v Value) (Value, bool) {
@@ -672,19 +671,12 @@ func KeysOf(v Value) (Value, bool) {
 			out[i] = NewStringValue(k)
 		}
 		return NewArrayValue(out, false), true
-	case IsEnumTypeValue(v):
-		e := (*Enum)(v.Ptr)
-		out := make([]Value, len(e.names))
-		for i, n := range e.names {
-			out[i] = NewStringValue(n)
-		}
-		return NewArrayValue(out, false), true
 	}
 	return Undefined, false
 }
 
-// ValuesOf answers the values of a keyed value as a new array, in KeysOf's order — an enum namespace's elements —
-// and false for any other value: the builtin values(x).
+// ValuesOf answers the values of a keyed value as a new array, in KeysOf's order, and false for any other value: the
+// builtin values(x).
 //
 // PURE by contract.
 func ValuesOf(v Value) (Value, bool) {
@@ -697,19 +689,8 @@ func ValuesOf(v Value) (Value, bool) {
 			out[i] = m[k]
 		}
 		return NewArrayValue(out, false), true
-	case IsEnumTypeValue(v):
-		return NewArrayValue((*Enum)(v.Ptr).Elements(), false), true
 	}
 	return Undefined, false
-}
-
-// EnumTypeLen answers the count of elements of an enum namespace value (Enum.TypeValue), false for any other value:
-// len(status).
-func EnumTypeLen(v Value) (int, bool) {
-	if !IsEnumTypeValue(v) {
-		return 0, false
-	}
-	return len((*Enum)(v.Ptr).names), true
 }
 
 // ---------------------------------------------------------------------------
@@ -1024,7 +1005,7 @@ func dictTypeDelete(v Value, key Value, mutate bool) (Value, error) {
 	s, ok := keyText(key) // a key converts per type only, as d[k] does
 	if !ok {
 		e := errs.NewInvalidIndexTypeError("delete key", "string", key.TypeName())
-		e.Hint = keyParamHint(key.Type)
+		e.Hint = keyParamHint(key)
 		return Undefined, e
 	}
 

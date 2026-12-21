@@ -27,7 +27,7 @@ install: build
     @cp ./build/kavun $HOME/bin/
 
 test: generate
-    @go test -race -timeout 60s ./...
+    @go test -race -timeout 120s ./...
     @go run ./cmd/kavun ./testdata/cli/test.kvn
 
 # the harness scripts again at an optimization level (default O3): the optimizer must not change a result

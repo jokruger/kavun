@@ -110,6 +110,9 @@ func fileRead(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Va
 		return inPlace()
 	}
 	if _, err := core.OctetsArg(fileContext(id), "buffer", a); err != nil {
+		if e, ok := err.(*errs.Error); ok && a.Type == value.Enum {
+			e.Hint = nil // its e.string() would fill no buffer
+		}
 		return core.Undefined, err
 	}
 	if a.Type != value.Bytes {

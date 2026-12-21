@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/jokruger/kavun/ast"
+	"github.com/jokruger/kavun/ast/expression/scalar"
 	"github.com/jokruger/kavun/internal/ast/pos"
 )
 
@@ -48,23 +49,50 @@ func (s *TypeAlias) String() string {
 	return "type " + s.Name + " = " + s.Type.String()
 }
 
-// EnumSpec is the right side of an enum declaration, `enum { pending, shipped }`: its elements' names as written,
-// in declaration order. The parser keeps what it reads; the compiler refuses an empty list, a name written twice and
-// `_` (checkEnum).
+// EnumSpec is the right side of an enum declaration, `enum [T] { element, … }`: its value type as written (nil for
+// none) and its elements in declaration order. The parser keeps what it reads; the compiler checks the elements and
+// evaluates their values (checkEnum).
 type EnumSpec struct {
-	EnumPos  pos.Pos // the word `enum`
-	LBrace   pos.Pos
-	Elements []ast.TypeName // each element's name and position (a TypeName for its span; no type)
-	RBrace   pos.Pos
+	EnumPos   pos.Pos       // the word `enum`
+	ValueType *ast.TypeExpr // the value type, `enum decimal { … }`; nil when none is written
+	LBrace    pos.Pos
+	Elements  []*EnumElement
+	RBrace    pos.Pos
 }
 
 func (e *EnumSpec) String() string {
-	names := make([]string, len(e.Elements))
-	for i, n := range e.Elements {
-		names[i] = n.Name
+	head := "enum "
+	if e.ValueType != nil {
+		head += e.ValueType.String() + " "
 	}
-	if len(names) == 0 {
-		return "enum {}"
+	if len(e.Elements) == 0 {
+		return head + "{}"
 	}
-	return "enum { " + strings.Join(names, ", ") + " }"
+	elems := make([]string, len(e.Elements))
+	for i, el := range e.Elements {
+		elems[i] = el.String()
+	}
+	return head + "{ " + strings.Join(elems, ", ") + " }"
+}
+
+// EnumElement is one element of an enum declaration, `identifier [as "name"] [= constant]`: the identifier (a
+// TypeName for its span; no type), the declared name (`as` is a word only here) and the value, each nil when not
+// written.
+type EnumElement struct {
+	Ident  ast.TypeName
+	As     pos.Pos        // the word `as`; NoPos when no name is declared
+	Name   *scalar.String // the declared name; nil when none (the identifier is the name)
+	Assign pos.Pos        // the '='; NoPos when no value is written
+	Value  ast.Expression // the value as written; nil when none
+}
+
+func (e *EnumElement) String() string {
+	s := e.Ident.Name
+	if e.Name != nil {
+		s += " as " + e.Name.String()
+	}
+	if e.Value != nil {
+		s += " = " + e.Value.String()
+	}
+	return s
 }

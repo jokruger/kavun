@@ -2273,6 +2273,15 @@ func TestParseEnum(t *testing.T) {
 		`f := func() { type e = enum { a, b } }`:          `f := func() {type e = enum { a, b }}`,
 		`type t = enum {}`:                                `type t = enum {}`, // the compiler refuses it
 		`type t = enum { a, a }`:                          `type t = enum { a, a }`,
+		// names, values and the value type
+		`type level = enum { low as "Low" = 1, high as "High" = 2 }`:              `type level = enum { low as "Low" = 1, high as "High" = 2 }`,
+		`type http = enum int { ok = 200, not_found = 404 }`:                      `type http = enum int { ok = 200, not_found = 404 }`,
+		`type t = enum int | string { a = 1, b = "x" }`:                           `type t = enum int | string { a = 1, b = "x" }`,
+		`type t = enum geo.shape { a = 1 }`:                                       `type t = enum geo.shape { a = 1 }`,
+		`type p = enum { e = {mass: 1, moons: ["m"]}, m = {mass: 2, moons: []} }`: `type p = enum { e = {mass: 1, moons: ["m"]}, m = {mass: 2, moons: []} }`,
+		"type t = enum {\n\ta as \"A\" = -1,\n\tb = x + 1,\n}":                    `type t = enum { a as "A" = (-1), b = (x + 1) }`, // the compiler refuses b
+		`type t = enum { a as r"A" }`:                                             `type t = enum { a as "A" }`,
+		`type t = enum { as, b as "as" }`:                                         `type t = enum { as, b as "as" }`,
 	} {
 		expectParseString(t, src, want)
 	}
@@ -2283,8 +2292,28 @@ func TestParseEnum(t *testing.T) {
 	require.Equal(t, "status", a.Name)
 	require.True(t, a.Enum != nil)
 	require.Equal(t, 2, len(a.Enum.Elements))
-	require.Equal(t, "shipped", a.Enum.Elements[1].Name)
+	require.Equal(t, "shipped", a.Enum.Elements[1].Ident.Name)
 	require.Equal(t, pos.Pos(f.InputFile.Base+14), a.Enum.EnumPos)
+	require.True(t, a.Enum.ValueType == nil && a.Enum.Elements[0].Name == nil && a.Enum.Elements[0].Value == nil)
+	f, err = parseSource("test", []byte(`type level = enum int { low as "Low" = 1 }`), nil)
+	require.NoError(t, err)
+	a = f.Stmts[0].(*statement.TypeAlias)
+	el := a.Enum.Elements[0]
+	require.Equal(t, "int", a.Enum.ValueType.String())
+	require.Equal(t, "Low", el.Name.Value)
+	require.Equal(t, pos.Pos(f.InputFile.Base+28), el.As)
+	require.Equal(t, "1", el.Value.String())
+
+	// `as` is a word only in an enum's braces: an identifier everywhere else
+	for src, want := range map[string]string{
+		`as := 1`:              `as := 1`,
+		`x := as + 1`:          `x := (as + 1)`,
+		`f := func(as) {}`:     `f := func(as) {}`,
+		`x := {as: 1}.as`:      `x := {as: 1}.as`,
+		`type as = enum { a }`: `type as = enum { a }`,
+	} {
+		expectParseString(t, src, want)
+	}
 
 	// `enum` is a word only after `type name =`: an identifier everywhere else
 	for src, want := range map[string]string{
@@ -2310,6 +2339,12 @@ func TestParseEnum(t *testing.T) {
 		{`type t = enum { a b }`, "expected"},
 		{`type t = enum { a, b`, "expected"},
 		{`type t = enum { a.b }`, "expected"},
+		{`type t = enum { a as b }`, `an element's name is a string literal: a as "name"`},
+		{`type t = enum { a as u"A" }`, `an element's name is a string literal: a as "name"`},
+		{`type t = enum { a as }`, `an element's name is a string literal: a as "name"`},
+		{`type t = enum ?int { a = 1 }`, "an enum's value type takes no '?': every element of a typed enum has a value"},
+		{`type t = enum { a = }`, "expected"},
+		{`type t = enum int }`, "expected"},
 	} {
 		_, err := parseSource("test", []byte(tc.src), nil)
 		var pe *parser.Error
@@ -2319,7 +2354,8 @@ func TestParseEnum(t *testing.T) {
 
 	// every prefix is a parse error or a statement, never a panic
 	for _, src := range []string{"type status = enum {\n\tpending,\n\tshipped,\n}", `export type t = enum { a }`,
-		`type t = int | enum { a, b } | float`, `f := func(enum { a } x) enum { b } {}`} {
+		`type t = int | enum { a, b } | float`, `f := func(enum { a } x) enum { b } {}`,
+		"type p = enum decimal | int {\n\te as \"E\" = {m: [1, -2.5d]},\n\tf = 3,\n}"} {
 		for i := 0; i <= len(src); i++ {
 			_, _ = parseSource("test", []byte(src[:i]), nil)
 		}

@@ -346,7 +346,7 @@ var (
 		{ID: "B9", Where: []string{"os"}, Written: []string{"getenv", "env"}, Targets: []string{"os.get_env"}, Hint: "use os.get_env"},
 		{ID: "B10", Where: []string{"clock"}, Written: []string{"time", "timestamp"}, Targets: []string{"clock.now"}, Hint: "use clock.now()"},
 		{ID: "B10a", Where: []string{"fin"}, Written: []string{"per_year"}, Targets: []string{"calendar.per_year"}, Hint: `use import("calendar").per_year(import("calendar").frequency(name))`},
-		{ID: "B10b", Where: []string{"fin"}, Written: []string{"conventions"}, Targets: []string{BuiltinTarget + "values", "fin.day_count_name"}, Hint: `use values(import("fin").day_count).map(import("fin").day_count_name).sort()`},
+		{ID: "B10b", Where: []string{"fin"}, Written: []string{"conventions"}, Targets: []string{BuiltinTarget + "array", "fin.day_count_name"}, Hint: `use array(import("fin").day_count).map(import("fin").day_count_name).sort()`},
 		{ID: "B11", Where: []string{"regex"}, Written: []string{"compile", "pattern", "new"}, Targets: []string{"string.regex"}, Hint: `use re"…" for a constant pattern, s.regex() for one built from text`},
 		{ID: "B11a", Where: []string{"regex"}, Written: []string{"match", "search", "test", "fullmatch", "findall", "sub", "split"}, Targets: []string{"regex.has_match", "regex.match_first"}, Hint: `call the pattern's member: re"…".has_match(s), .match_first(s), …`},
 		{ID: "B11b", Where: []string{"regex"}, Written: []string{"quote", "quote_meta"}, Targets: []string{"regex.escape"}, Hint: "use the regex module's escape(s)"},

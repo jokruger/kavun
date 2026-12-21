@@ -1045,15 +1045,20 @@ func TestMatrix_Enum(t *testing.T) {
 	matrixUnaryErr(t, "-status -> vm error", tokens.Sub, p)
 	matrixUnaryErr(t, "+status -> vm error", tokens.Add, p)
 	matrixUnaryErr(t, "^status -> vm error", tokens.Xor, p)
-	t.Run("name in status (the namespace) -> its names", func(t *testing.T) {
-		found, err := status.TypeValue().Contains(name)
-		require.NoError(t, err)
-		require.True(t, found)
-		found, err = status.TypeValue().Contains(core.NewStringValue("red"))
-		require.NoError(t, err)
-		require.False(t, found)
+	t.Run("name in status (the namespace) -> vm error: an enum is no container", func(t *testing.T) {
+		// a script never reaches it (`x in status` is a compile error); the namespace answers no `in` either
+		_, err := status.TypeValue().Contains(name)
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 		_, err = status.TypeValue().Contains(p)
-		require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err))
+		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
+	})
+	t.Run("status in dict / record / text -> vm error: an element is no key and no text", func(t *testing.T) {
+		for _, recv := range []core.Value{core.NewDictValue(map[string]core.Value{"pending": core.IntValue(1)}, false),
+			core.NewRecordValue(map[string]core.Value{"pending": core.IntValue(1)}, false), name,
+			core.NewRunesValue([]rune("pending"), false), core.NewBytesValue([]byte("pending"), false)} {
+			_, err := recv.Contains(p)
+			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err), recv.TypeName())
+		}
 	})
 	t.Run("x in status (an element) -> vm error", func(t *testing.T) {
 		_, err := p.Contains(name)
@@ -1395,7 +1400,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			require.Error(t, memberErr)
 			// the refusal names the parameter and its declared type (any on an array: a value to match)
 			want := map[uint8]string{value.Array: "(contains) argument x expects a value to match, got function",
-				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string | enum, got function",
+				value.IntRange: "(contains) argument x expects type int, got function", value.Dict: "(contains) argument x expects type string, got function",
 				value.String: "(contains) argument x expects type string, got function", value.Runes: "(contains) argument x expects type runes, got function",
 				value.Bytes: "(contains) argument x expects type bytes, got function"}[recv.Type]
 			require.True(t, strings.Contains(memberErr.Error(), want), memberErr.Error())
