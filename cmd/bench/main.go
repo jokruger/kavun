@@ -234,7 +234,10 @@ func runBench(t tc) (metrics, error) {
 		compiled = c
 	}
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		return metrics{}, err
+	}
 
 	runDurations := make([]time.Duration, 0, runMeasured)
 	for i := 0; i < runWarmup+runMeasured; i++ {

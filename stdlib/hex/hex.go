@@ -31,6 +31,9 @@ func hexDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) 
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
+	if err := core.Charge(vm, "hex.decode", core.BytesFootprint(hex.DecodedLen(len(s1)))); err != nil {
+		return core.Undefined, err
+	}
 	res, err := hex.DecodeString(s1)
 	if err != nil {
 		return modkit.RaiseGo(errs.KindConversion, "hex.decode", err)
@@ -56,6 +59,9 @@ func hexDecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) 
 func hexEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	y1, err := core.OctetsArg("hex.encode", "data", args[0])
 	if err != nil {
+		return core.Undefined, err
+	}
+	if err := core.Charge(vm, "hex.encode", core.StringFootprint(hex.EncodedLen(len(y1)))); err != nil {
 		return core.Undefined, err
 	}
 	res := hex.EncodeToString(y1)

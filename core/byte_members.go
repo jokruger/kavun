@@ -34,8 +34,8 @@ import (
 // value" (the number). Both exist because they are different questions.
 //
 //kavun:member format pure func([string spec]) string
-func byteFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func byteFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness: the zero octet is falsy (`!!x` ⟺ `x != byte()`).

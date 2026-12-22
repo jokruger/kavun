@@ -49,7 +49,11 @@ import (
 //
 //kavun:fn print slot=0 impure func(any ...values) undefined
 func ioPrint(vm core.VM, args []core.Value) (core.Value, error) {
-	return modkit.Done("io.print", writeOut(vm, fmt.Sprintln(printArgs(args)...)))
+	parts, err := printArgs(vm, "io.print", args)
+	if err != nil {
+		return core.Undefined, err
+	}
+	return modkit.Done("io.print", writeOut(vm, fmt.Sprintln(parts...)))
 }
 
 // Write the values concatenated — no separator, no newline.
@@ -58,7 +62,11 @@ func ioPrint(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:fn write slot=1 impure func(any ...values) undefined
 func ioWrite(vm core.VM, args []core.Value) (core.Value, error) {
-	return modkit.Done("io.write", writeOut(vm, fmt.Sprint(printArgs(args)...)))
+	parts, err := printArgs(vm, "io.write", args)
+	if err != nil {
+		return core.Undefined, err
+	}
+	return modkit.Done("io.write", writeOut(vm, fmt.Sprint(parts...)))
 }
 
 func writeOut(vm core.VM, s string) error {
@@ -79,7 +87,7 @@ func ioReadLine(vm core.VM, args []core.Value) (core.Value, error) {
 	if err != nil {
 		return core.Undefined, err
 	}
-	line, err := stdinReader(vm).ReadString('\n')
+	line, err := readLine(vm, stdinReader(vm)) // a charge's refusal passes RaiseIO unchanged (modkit.Fatal)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return modkit.RaiseIO("io.read_line", err)
 	}
@@ -106,11 +114,11 @@ func ioRead(vm core.VM, args []core.Value) (core.Value, error) {
 	br := stdinReader(vm)
 	switch len(args) {
 	case 0:
-		b, err := io.ReadAll(br)
+		s, err := readAll(vm, br)
 		if err != nil {
 			return modkit.RaiseIO("io.read", err)
 		}
-		return core.NewStringValue(string(b)), nil
+		return core.NewStringValue(s), nil
 	case 1:
 		n, err := core.IntArg("io.read", "n", args[0])
 		if err != nil {
@@ -119,7 +127,7 @@ func ioRead(vm core.VM, args []core.Value) (core.Value, error) {
 		if n < 0 {
 			return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(io.read) count must not be negative, got %d", n))
 		}
-		s, err := readSymbols(br, n)
+		s, err := readSymbols(vm, br, n)
 		if err != nil {
 			return modkit.RaiseIO("io.read", err)
 		}
@@ -131,10 +139,16 @@ func ioRead(vm core.VM, args []core.Value) (core.Value, error) {
 
 // readSymbols reads up to n symbols, fewer only at end of input. It grows with what arrives, so a large n is a
 // bound, not an allocation.
-func readSymbols(br *bufio.Reader, n int64) (string, error) {
+func readSymbols(vm core.VM, br *bufio.Reader, n int64) (string, error) {
 	var b strings.Builder
+	var g core.Growth
 	for i := int64(0); i < n; i++ {
 		r, size, err := br.ReadRune()
+		if err == nil {
+			if err := g.Grow(vm, "io.read", core.StringFootprint(b.Len()+size)); err != nil {
+				return "", err
+			}
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -167,13 +181,25 @@ func stdinReader(vm core.VM) *bufio.Reader {
 }
 
 // printArgs renders each argument the way print shows it: text as its content, an enum element as its name,
-// everything else as its render.
-func printArgs(args []core.Value) []any {
+// everything else as its render. The renders are charged to vm's run for the operation name before they are built
+// (core.RenderBudget: a shared body renders once per occurrence, so a render can be far larger than what the run
+// holds); the text the call writes is transient, the host's writer keeps it.
+func printArgs(vm core.VM, name string, args []core.Value) ([]any, error) {
+	budget := core.NewRenderBudget(vm, name)
+	for _, arg := range args {
+		if err := budget.Add(arg); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]any, 0, len(args))
 	for _, arg := range args {
 		switch arg.Type {
 		case value.Undefined, value.Bytes, value.Array, value.Record, value.Dict, value.IntRange:
-			out = append(out, arg.String())
+			s, err := core.Render(vm, arg, name) // a container nested past core.MaxNestingDepth raises
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, s)
 
 		default:
 			s, ok := arg.AsString()
@@ -186,5 +212,47 @@ func printArgs(args []core.Value) []any {
 			out = append(out, s)
 		}
 	}
-	return out
+	return out, nil
+}
+
+// readLine reads up to and including the next '\n' (ReadString's answer), charging the line to vm's run as it grows
+// (core.Growth) — a line is as long as the input makes it.
+func readLine(vm core.VM, br *bufio.Reader) (string, error) {
+	var b strings.Builder
+	var g core.Growth
+	for {
+		chunk, err := br.ReadSlice('\n')
+		if len(chunk) > 0 {
+			if err := g.Grow(vm, "io.read_line", core.StringFootprint(b.Len()+len(chunk))); err != nil {
+				return "", err
+			}
+			b.Write(chunk)
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return b.String(), err
+	}
+}
+
+// readAll reads to the end of input (io.ReadAll's answer), charging the text to vm's run as it grows (core.Growth).
+func readAll(vm core.VM, r io.Reader) (string, error) {
+	var b strings.Builder
+	var g core.Growth
+	buf := make([]byte, 32*1024) // transient: freed when the call returns
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			if err := g.Grow(vm, "io.read", core.StringFootprint(b.Len()+n)); err != nil {
+				return "", err
+			}
+			b.Write(buf[:n])
+		}
+		if errors.Is(err, io.EOF) {
+			return b.String(), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
 }

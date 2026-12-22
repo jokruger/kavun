@@ -210,8 +210,14 @@ type StoreSite struct {
 //     member, so `300` into `byte | float` raises on byte's range;
 //  4. refused — invalid_type, or invalid_argument_type for an argument (NewStoreError).
 //
-// Any stores every value as is. PURE by contract.
+// Any stores every value as is. PURE by contract. Uncharged: StoreCharged is the form a run's store calls.
 func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
+	return s.StoreCharged(nil, v, at)
+}
+
+// StoreCharged is Store with the converted value — a widening into a text type makes a copy of v's text — charged to
+// vm before it is made (nil: no charge); a non-nil error may be the fatal memory_limit.
+func (s TypeSet) StoreCharged(vm VM, v Value, at StoreSite) (Value, error) {
 	if s.Any {
 		return v, nil
 	}
@@ -231,6 +237,9 @@ func (s TypeSet) Store(v Value, at StoreSite) (Value, error) {
 	}
 	for _, m := range s.Members {
 		if target, ok := memberWidening(m, v.Type); ok {
+			if err := chargeWidening(vm, at, target, v); err != nil {
+				return Undefined, err
+			}
 			return widenValue(target, v, at)
 		}
 	}
@@ -504,6 +513,37 @@ func widenValue(target uint8, v Value, at StoreSite) (Value, error) {
 	}
 }
 
+// chargeWidening charges to vm, before widenValue makes it, the text value a widening into the text type target
+// makes from v (a number's or a rune's widening is a scalar: nothing): v's text, when it is not already a string,
+// and the new value. The operation is named as the store site's form names it.
+func chargeWidening(vm VM, at StoreSite, target uint8, v Value) error {
+	if vm == nil || (target != value.String && target != value.Runes && target != value.Bytes) {
+		return nil
+	}
+	octets := 4 // a rune's or a byte's text
+	switch v.Type {
+	case value.String:
+		octets = len(*(*string)(v.Ptr))
+	case value.Bytes:
+		octets = len((*Bytes)(v.Ptr).Elements)
+	case value.Runes:
+		octets = textEncodedLen((*Runes)(v.Ptr).Elements)
+	}
+	var n int64
+	if v.Type != value.String {
+		n = StringFootprint(octets) // v's text, read first
+	}
+	switch target {
+	case value.String:
+		n += StringHeaderSize
+	case value.Runes:
+		n += RunesFootprint(octets) // a symbol per octet at most
+	default:
+		n += BytesFootprint(octets)
+	}
+	return Charge(vm, "store", n)
+}
+
 // runeOctetDetail is the refusal of a rune that stands for no octet — neither ASCII nor an octet escape — stored
 // into a byte, worded as the conversion's.
 func runeOctetDetail(r Value) string {
@@ -518,26 +558,42 @@ type TypeCheck struct {
 	Site StoreSite
 }
 
-// Check answers what the slot holds after storing v (TypeSet.Store). PURE by contract.
+// Check answers what the slot holds after storing v (TypeSet.Store). PURE by contract. Uncharged: CheckCharged is
+// the form a run's store calls.
 func (c *TypeCheck) Check(v Value) (Value, error) {
 	return c.Set.Store(v, c.Site)
+}
+
+// CheckCharged is Check with a converted value charged to vm before it is made (TypeSet.StoreCharged).
+func (c *TypeCheck) CheckCharged(vm VM, v Value) (Value, error) {
+	return c.Set.StoreCharged(vm, v, c.Site)
 }
 
 // CheckElements answers the array a typed rest holds: each element of xs stored into the set (TypeSet.Store), the
 // first refusal raised. xs itself when every element is stored as is, else a new array of the stored values. A part
 // that is no array is refused: a typed rest takes the elements of an array (restPartError). PURE by contract.
+// Uncharged: CheckElementsCharged is the form a run's store calls.
 func (c *TypeCheck) CheckElements(xs Value) (Value, error) {
+	return c.CheckElementsCharged(nil, xs)
+}
+
+// CheckElementsCharged is CheckElements with the new array and every converted element charged to vm before each
+// is made.
+func (c *TypeCheck) CheckElementsCharged(vm VM, xs Value) (Value, error) {
 	if xs.Type != value.Array {
 		return Undefined, restPartError(c.Site, xs)
 	}
 	elems := (*Array)(xs.Ptr).Elements
 	var out []Value
 	for i, e := range elems {
-		s, err := c.Set.Store(e, c.Site)
+		s, err := c.Set.StoreCharged(vm, e, c.Site)
 		if err != nil {
 			return Undefined, err
 		}
 		if out == nil && (s.Type != e.Type || s.Data != e.Data || s.Ptr != e.Ptr) {
+			if err := Charge(vm, "store", ArrayFootprint(len(elems))); err != nil {
+				return Undefined, err
+			}
 			out = make([]Value, len(elems))
 			copy(out, elems[:i])
 		}

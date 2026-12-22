@@ -257,7 +257,10 @@ func CompileAndRun(data []byte, inputFile string, oc *compiler.OptimizationConfi
 		return
 	}
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		return
+	}
 	machine.AllowAllModules()
 	machine.Reset(bytecode, nil)
 	err = machine.Run()
@@ -273,7 +276,10 @@ func RunCompiled(data []byte, signer vm.Signer) (err error) {
 		return
 	}
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		return
+	}
 	machine.AllowAllModules()
 	machine.Reset(bytecode, nil)
 	err = machine.Run()

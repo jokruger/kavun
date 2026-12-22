@@ -41,8 +41,8 @@ import (
 // [Text: layouts](#text-layouts) for which do).
 //
 //kavun:member format pure func([string spec]) string
-func timeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func timeFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness: the zero time, the unix epoch, is falsy (`!!x` ⟺ `x != time()`).
@@ -176,7 +176,10 @@ func timeFloat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member components pure func() record
-func timeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func timeComponents(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	if err := Charge(vm, id.String(), MapFootprint(9, 0)); err != nil {
+		return Undefined, err
+	}
 	o := (*time.Time)(v.Ptr)
 	// the constitutive parts only — the minimal set the instant can be rebuilt
 	// from; computed accessors (weekday, month_name, zone_name) stay their own

@@ -460,7 +460,7 @@ func intTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func intTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func intTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// bool and byte answer their pairings with int non-reflected (each widens to int), so nothing numeric
 		// delegates into int
@@ -530,7 +530,7 @@ func intTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Valu
 		}
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // intIntBinaryOp is int's arithmetic, bitwise and order operators on two int64 operands; ok is false for an operator
@@ -642,7 +642,7 @@ func IntShlChecked(l, r int64) (int64, bool) {
 	return s, s>>uint64(r) == l
 }
 
-func intTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func intTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	switch op {
 	case tokens.Add: // see also fast track in VM UnaryPlus
 		return v, nil

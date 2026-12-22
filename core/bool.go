@@ -320,7 +320,7 @@ func boolTypeEqual(v Value, other Value, final bool) bool {
 // to an offset's receiver (time, date) the arithmetic and order operators read it as that int, and two bools
 // meet the same way (`true + true` is 2). The bitwise operators `&` `|` `^` are the boolean AND / OR / XOR between two
 // bools only; next to anything else they raise.
-func boolTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func boolTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// bool recognizes every pairing it answers non-reflected, so nothing ever needs to delegate into bool
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
@@ -347,14 +347,14 @@ func boolTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			return BoolValue(l != r), nil
 		}
 		if boolWidensFor(op) {
-			return ValueTypes[value.Int].BinaryOp(boolIntValue(v), boolIntValue(other), op, false)
+			return ValueTypes[value.Int].BinaryOp(vm, boolIntValue(v), boolIntValue(other), op, false)
 		}
 
 	case value.Int, value.Float, value.Decimal, value.Byte, value.Rune, value.Time, value.Date:
 		if !boolWidensFor(op) {
 			return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 		}
-		res, err := ValueTypes[value.Int].BinaryOp(boolIntValue(v), other, op, false)
+		res, err := ValueTypes[value.Int].BinaryOp(vm, boolIntValue(v), other, op, false)
 		if e, ok := err.(*errs.Error); ok && e != nil && e.Kind == errs.KindInvalidBinaryOperator {
 			// the int the bool reads as is refused: the refusal names the operand as written
 			return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
@@ -362,7 +362,7 @@ func boolTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		return res, err
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // boolWidensFor reports whether op reads a bool operand as the int 0 / 1: the arithmetic operators (shifts
@@ -387,7 +387,7 @@ func boolIntValue(v Value) Value {
 }
 
 // PURE by contract.
-func boolTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func boolTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	switch op {
 	case tokens.Xor:
 		return BoolValue(v.Data == 0), nil

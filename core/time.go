@@ -553,7 +553,7 @@ func timeTypeEqual(v Value, other Value, final bool) bool {
 	return ValueTypes[other.Type].Equal(other, v, true)
 }
 
-func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func timeTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		switch other.Type {
 		case value.Int, value.Byte: // n + t: nanoseconds, as t + n (a byte widens to int)
@@ -598,7 +598,7 @@ func timeTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		}
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // timeAddNanos answers t moved by n nanoseconds (back by n when sub) — the operator form of a duration, `t + n` /

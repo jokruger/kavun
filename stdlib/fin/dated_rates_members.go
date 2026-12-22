@@ -25,8 +25,8 @@ func datedRatesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (cor
 // Render the table per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func datedRatesFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func datedRatesFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the table itself — it is immutable.
@@ -63,9 +63,9 @@ func datedRatesArray(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // Answer the text form.
 //
 //kavun:member string pure func([string ?default]) string ?value
-func datedRatesString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedRatesString(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedRatesOf(v)
-	return tableString(v, t.String(), args)
+	return tableString(vm, v, t.String(), args)
 }
 
 // Answer the text form as `runes`; see [`string`](#string).
@@ -75,17 +75,20 @@ func datedRatesString(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 // ```
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func datedRatesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedRatesRunes(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedRatesOf(v)
-	return tableRunes(v, t.String(), args)
+	return tableRunes(vm, v, t.String(), args)
 }
 
 // Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.dated_rates(t.bands()) == t`.
 //
 //kavun:member bands pure func() array
-func datedRatesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedRatesBands(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedRatesOf(v)
 	bs := t.Bands()
+	if err := chargeRecords(vm, id.String(), len(bs), 1, "from", "rate"); err != nil {
+		return core.Undefined, err
+	}
 	out := make([]core.Value, len(bs))
 	for i, b := range bs {
 		out[i] = core.NewRecordValue(map[string]core.Value{"from": core.DateValue(b.From), "rate": core.NewDecimalValue(b.Rate)}, false)
@@ -195,7 +198,7 @@ func datedRatesAccrueBetween(_ core.VM, v core.Value, id member.ID, args []core.
 // Answer each stretch of the accrual, as `[{start, end, rate, amount}]`; see [`accrue_between`](#accrue_between).
 //
 //kavun:member accrue_parts_between pure func(decimal principal, date start, date end, fin.day_count convention, int scale, rounding mode) array
-func datedRatesAccruePartsBetween(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedRatesAccruePartsBetween(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := DatedRatesOf(v)
 	a, err := accrualArgs(name, args)
@@ -205,6 +208,9 @@ func datedRatesAccruePartsBetween(_ core.VM, v core.Value, id member.ID, args []
 	parts, err := t.AccrueParts(a.principal, a.start, a.end, a.conv, a.out)
 	if err != nil {
 		return core.Undefined, Error(name, err)
+	}
+	if err := chargeRecords(vm, name, len(parts), 2, "start", "end", "rate", "amount"); err != nil {
+		return core.Undefined, err
 	}
 	res := make([]core.Value, len(parts))
 	for i, p := range parts {

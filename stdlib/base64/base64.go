@@ -32,6 +32,9 @@ func b64RawURLDecodeString(vm core.VM, args []core.Value) (ret core.Value, err e
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
+	if err := core.Charge(vm, "base64.raw_url_decode", core.BytesFootprint(base64.RawURLEncoding.DecodedLen(len(s1)))); err != nil {
+		return core.Undefined, err
+	}
 	res, err := base64.RawURLEncoding.DecodeString(s1)
 	if err != nil {
 		return modkit.RaiseGo(errs.KindConversion, "base64.raw_url_decode", err)
@@ -48,6 +51,9 @@ func b64URLDecodeString(vm core.VM, args []core.Value) (ret core.Value, err erro
 	s1, err := core.TextArg("base64.url_decode", "s", args[0])
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
+	}
+	if err := core.Charge(vm, "base64.url_decode", core.BytesFootprint(base64.URLEncoding.DecodedLen(len(s1)))); err != nil {
+		return core.Undefined, err
 	}
 	res, err := base64.URLEncoding.DecodeString(s1)
 	if err != nil {
@@ -66,6 +72,9 @@ func b64RawDecodeString(vm core.VM, args []core.Value) (ret core.Value, err erro
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
 	}
+	if err := core.Charge(vm, "base64.raw_decode", core.BytesFootprint(base64.RawStdEncoding.DecodedLen(len(s1)))); err != nil {
+		return core.Undefined, err
+	}
 	res, err := base64.RawStdEncoding.DecodeString(s1)
 	if err != nil {
 		return modkit.RaiseGo(errs.KindConversion, "base64.raw_decode", err)
@@ -82,6 +91,9 @@ func b64DecodeString(vm core.VM, args []core.Value) (ret core.Value, err error) 
 	s1, err := core.TextArg("base64.decode", "s", args[0])
 	if err != nil {
 		return core.Undefined, core.WithoutHint(err) // encoded text: a number's text is no reading of it
+	}
+	if err := core.Charge(vm, "base64.decode", core.BytesFootprint(base64.StdEncoding.DecodedLen(len(s1)))); err != nil {
+		return core.Undefined, err
 	}
 	res, err := base64.StdEncoding.DecodeString(s1)
 	if err != nil {
@@ -102,6 +114,9 @@ func b64RawURLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err
 	if err != nil {
 		return core.Undefined, err
 	}
+	if err := core.Charge(vm, "base64.raw_url_encode", core.StringFootprint(base64.RawURLEncoding.EncodedLen(len(y1)))); err != nil {
+		return core.Undefined, err
+	}
 	res := base64.RawURLEncoding.EncodeToString(y1)
 	return core.NewStringValue(res), nil
 }
@@ -116,6 +131,9 @@ func b64RawURLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err
 func b64URLEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	y1, err := core.OctetsArg("base64.url_encode", "data", args[0])
 	if err != nil {
+		return core.Undefined, err
+	}
+	if err := core.Charge(vm, "base64.url_encode", core.StringFootprint(base64.URLEncoding.EncodedLen(len(y1)))); err != nil {
 		return core.Undefined, err
 	}
 	res := base64.URLEncoding.EncodeToString(y1)
@@ -134,6 +152,9 @@ func b64RawEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err er
 	if err != nil {
 		return core.Undefined, err
 	}
+	if err := core.Charge(vm, "base64.raw_encode", core.StringFootprint(base64.RawStdEncoding.EncodedLen(len(y1)))); err != nil {
+		return core.Undefined, err
+	}
 	res := base64.RawStdEncoding.EncodeToString(y1)
 	return core.NewStringValue(res), nil
 }
@@ -148,6 +169,9 @@ func b64RawEncodeToString(vm core.VM, args []core.Value) (ret core.Value, err er
 func b64EncodeToString(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	y1, err := core.OctetsArg("base64.encode", "data", args[0])
 	if err != nil {
+		return core.Undefined, err
+	}
+	if err := core.Charge(vm, "base64.encode", core.StringFootprint(base64.StdEncoding.EncodedLen(len(y1)))); err != nil {
 		return core.Undefined, err
 	}
 	res := base64.StdEncoding.EncodeToString(y1)

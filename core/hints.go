@@ -109,8 +109,8 @@ func rowTypeName(v Value) string {
 // row through one swapped pair. A removed type-test builtin's name (`y.is_int()`) gets the type test, the receiver
 // written x. None on undefined: its only members are conversions, which raise on it, so no name is advice there.
 func unknownMemberHint(t uint8, typeName, name string) func() string {
-	if t == value.Undefined {
-		return nil
+	if t == value.Undefined || !hint.Quotable(name) {
+		return nil // a name no hint can quote or match (hintText) is not captured
 	}
 	return func() string {
 		if tt, ok := hint.RemovedTypeTest(name); ok {
@@ -125,7 +125,7 @@ func unknownMemberHint(t uint8, typeName, name string) func() string {
 // raise site captures copies only (the type, the slot, the names); every lookup runs in the closure.
 func memberMissHint(v Value, name string) func() string {
 	unknown := unknownMemberHint(v.Type, rowTypeName(v), name)
-	if v.Type != value.BuiltinFunction {
+	if v.Type != value.BuiltinFunction || !hint.Quotable(name) {
 		return unknown
 	}
 	slot := v.Data
@@ -200,6 +200,9 @@ func ModuleEnumHint(e *Enum) string {
 // exports, a row through one swapped pair. A removed type-test function's name (`fin.is_dated_rates`) gets the type
 // test: of the argument, written x, for a call; as a function for a read.
 func moduleMemberHint(t uint8, moduleName, name string, call, index bool) func() string {
+	if !hint.Quotable(name) {
+		return nil // a name no hint can quote or match (hintText) is not captured
+	}
 	return func() string {
 		if e, ok := registeredEnums[moduleName+"."+name]; ok {
 			if index {
@@ -230,6 +233,7 @@ const dictSizeRow = "A11"
 // for the size row (`d.length`, `d.size` → `use len()`). No other row, no spelling fix and no did-you-mean: those are
 // the call form's (d.name(), unknownMemberHint).
 func dictSelectorHint(name string) func() string {
+	name = hintText(name)
 	return func() string {
 		if r := hint.Members.Row(dictSizeRow); r != nil && r.Applies("dict", HintTargetOn(value.Dict)) && slices.Contains(r.Written, name) {
 			return r.Hint
@@ -241,7 +245,7 @@ func dictSelectorHint(name string) func() string {
 // keyReadHint is the advice for d.name on a dict: the selector reads members, a key is read by index — with the name
 // written when it is quotable (hint.Quotable), else generically.
 func keyReadHint(name string) string {
-	if hint.Quotable(name) {
+	if name != "" && hint.Quotable(name) {
 		if h := hint.Fit(`a dict key is read with d[` + NewStringValue(name).String() + `]`); h != "" {
 			return h
 		}
@@ -253,8 +257,9 @@ func keyReadHint(name string) string {
 // absent`). Never a did-you-mean over the record's field names: a record may come from data (json.decode), so its
 // field names may be data too, and a hint never lists them.
 func recordFieldHint(name string) func() string {
+	name = hintText(name)
 	return func() string {
-		if hint.Quotable(name) {
+		if name != "" {
 			if h := hint.Fit("write r.?" + name + " if the field may be absent"); h != "" {
 				return h
 			}
@@ -263,14 +268,30 @@ func recordFieldHint(name string) func() string {
 	}
 }
 
+// hintText answers s when a hint may quote it (hint.Quotable: at most hint.MaxCandidateLen runes, one line), else
+// "": what a hint closure captures of a text that may be data (a key, a field or member name read from data). A
+// closure outlives its raise and the memory walk never sees it, so it holds at most what its line can quote
+// (docs/conventions.md § "Writing hints").
+func hintText(s string) string {
+	if hint.Quotable(s) {
+		return s
+	}
+	return ""
+}
+
 // keyMissHint is the hint of a strict key read k not held by a dict or a record (key_not_found): the soft read,
 // and on a dict its get twin. text is the key (ok: a string key), the script's own spelling, named only when it
 // is a string and quotable (hint.Quotable); any other key — a long or multi-line text, a non-string key — gets the
-// generic form. A dict key may be user data: the hint never lists other keys.
+// generic form, and its text is not captured (hintText). A dict key may be user data: the hint never lists other
+// keys.
 func keyMissHint(t uint8, text string, ok bool) func() string {
+	if !ok {
+		text = ""
+	}
+	text = hintText(text)
 	return func() string {
 		key := "key"
-		if ok && hint.Quotable(text) {
+		if text != "" {
 			key = NewStringValue(text).String()
 		}
 		switch t {
@@ -416,9 +437,12 @@ func CompoundTargetMissError(recv, key Value, selector bool) error {
 // startValueHint is the hint of a compound target whose part is missing: `set a starting value first: <target> ?= 0`,
 // the target spelled prefix + name (a field) or prefix + quoted key + "]" — name "" or not quotable: generic.
 func startValueHint(prefix, name, generic string) func() string {
+	if prefix == "r." {
+		name = hintText(name)
+	}
 	return func() string {
 		const lead, tail = "set a starting value first: ", " ?= 0"
-		if name != "" && (prefix != "r." || hint.Quotable(name)) {
+		if name != "" {
 			if h := hint.Fit(lead + prefix + name + tail); h != "" {
 				return h
 			}
@@ -430,8 +454,9 @@ func startValueHint(prefix, name, generic string) func() string {
 // optionalNameHint is the hint of a by-name destructuring whose strict target name is not a key or a field of the
 // value: mark the name optional (`mark an optional name: ?email`), the name written when it is quotable.
 func optionalNameHint(name string) func() string {
+	name = hintText(name)
 	return func() string {
-		if hint.Quotable(name) {
+		if name != "" {
 			if h := hint.Fit("mark an optional name: ?" + name); h != "" {
 				return h
 			}
@@ -491,25 +516,28 @@ const functionAnonymousHint = "this is a function: call it to use its result"
 // that takes none with `()`. A module function (its name is the module's, not the script's binding) and an
 // anonymous one get the generic hint.
 func functionOperandHint(f Value) func() string {
+	// read at the raise: the closure captures the name and the call's spelling, never f (a bound member holds its
+	// receiver, a closure its captured values — data the hint never quotes)
+	info, ok := f.FuncInfo()
+	if !ok {
+		return func() string { return "" }
+	}
+	call := "()"
+	if info.Sig.Arity() > 0 {
+		call = "(…)"
+	}
+	name, recv := info.Name, ""
+	switch f.Type {
+	case value.BoundMember:
+		name, recv = (*BoundMember)(f.Ptr).Name, "x."
+	case value.BuiltinFunction:
+		if strings.Contains(name, ".") {
+			name = ""
+		}
+	}
+	name = hintText(name)
 	return func() string {
-		info, ok := f.FuncInfo()
-		if !ok {
-			return ""
-		}
-		call := "()"
-		if info.Sig.Arity() > 0 {
-			call = "(…)"
-		}
-		name, recv := info.Name, ""
-		switch f.Type {
-		case value.BoundMember:
-			name, recv = (*BoundMember)(f.Ptr).Name, "x."
-		case value.BuiltinFunction:
-			if strings.Contains(name, ".") {
-				return functionAnonymousHint
-			}
-		}
-		if name == "" || !hint.Quotable(name) {
+		if name == "" {
 			return functionAnonymousHint
 		}
 		if h := hint.Fit(name + " is a function: call it, " + recv + name + call); h != "" {

@@ -28,8 +28,8 @@ func datedChargesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (c
 // Render the table per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func datedChargesFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func datedChargesFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the table itself — it is immutable.
@@ -66,9 +66,9 @@ func datedChargesArray(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // Answer the text form.
 //
 //kavun:member string pure func([string ?default]) string ?value
-func datedChargesString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedChargesString(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedChargesOf(v)
-	return tableString(v, t.String(), args)
+	return tableString(vm, v, t.String(), args)
 }
 
 // Answer the text form as `runes`; see [`string`](#string).
@@ -78,18 +78,21 @@ func datedChargesString(_ core.VM, v core.Value, id member.ID, args []core.Value
 // ```
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func datedChargesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedChargesRunes(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedChargesOf(v)
-	return tableRunes(v, t.String(), args)
+	return tableRunes(vm, v, t.String(), args)
 }
 
 // Answer the bands as records in constructor shape, so the table rebuilds from them: `fin.dated_charges(t.bands()) ==
 // t`.
 //
 //kavun:member bands pure func() array
-func datedChargesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func datedChargesBands(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := DatedChargesOf(v)
 	bs := t.Bands()
+	if err := chargeRecords(vm, id.String(), len(bs), 1, "from", "amount"); err != nil {
+		return core.Undefined, err
+	}
 	out := make([]core.Value, len(bs))
 	for i, b := range bs {
 		out[i] = core.NewRecordValue(map[string]core.Value{"from": core.DateValue(b.From), "amount": core.NewDecimalValue(b.Amount)}, false)

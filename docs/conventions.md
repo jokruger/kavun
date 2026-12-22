@@ -4,8 +4,8 @@
 
 This section outlines coding conventions for Go code, including VM specific guidelines and general best practices.
 Tests run with `t.Parallel()`; a test that registers anything process-global (a module, an enum, a member name, a
-type, the host version), reads a package-level counter, uses `testing.AllocsPerRun` or calls `t.Chdir` / `t.Setenv`
-stays serial, and so does every subtest of it.
+type, the host version), reads a package-level counter, uses `testing.AllocsPerRun`, measures the process heap
+(`runtime.ReadMemStats`) or calls `t.Chdir` / `t.Setenv` stays serial, and so does every subtest of it.
 A test that registers resets the registries first (`internal/registry.Reset`, not safe for concurrent use: the
 first compile, decode or run seals them) and stays serial; a registration several tests share goes in the test
 file's `init()`.
@@ -112,8 +112,8 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   type**, even where it is the same everywhere: `copy`/`freeze` of an always-immutable type (`return v, nil`),
   `is_true` (the type's `IsTrue` hook wrapped in a `bool`), `slice` on the sequence types (`readSliceArgs`, then the
   `Slice` hook). A body with real logic and a clear name is a **helper called from a one-line wrapper**:
-  `format([spec])` is `return FormatWithSpec(v, id, args)` on every type (`core.FormatWithSpec` — exported, since
-  module-owned types call it too), and `undefined`'s conversions each `return undefinedConvert(id.String(), args)`.
+  `format([spec])` is `return FormatWithSpec(vm, v, id, args)` on every type (`core.FormatWithSpec` — exported, since
+  module-owned types call it too; it charges the render to the run before building it), and `undefined`'s conversions each `return undefinedConvert(id.String(), args)`.
   A helper keeps a helper's shape (only what it needs, no `VM` it does not use), not a member's.
 - **Share leaves, not flows.** Shared helpers are small, non-generic leaves: argument parsing (the parameter readers
   `IntArg`/`FloatArg`/`DecimalArg`/`DateArg`/`TimeArg`/`TextArg`/`OctetsArg` in `core/arg_readers.go`,
@@ -135,6 +135,18 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   no `recover()` or `defer` sees it — and `Run` answers it as the abort it is, no error (answered while the run is
   not aborted, it is a fatal `internal` error). A blocking body that
   cannot watch the context (a read inside a host-supplied `io.Reader`) is cancelled only as far as that reader is.
+- **Every allocation is charged before it is made.** A member, builtin, module function or hook that builds
+  something the run can hold calls `core.Charge(vm, name, n)` with its estimated size (`core/footprint.go`) BEFORE
+  the `make` — after the argument's `seq.MaxSequenceLen` check for a count-driven size — and returns a non-nil error
+  unchanged (the fatal `memory_limit`). A result built in steps charges each step's cumulative size with a
+  `core.Growth`; an in-place growth that will reallocate charges the new capacity; a write that adds an entry
+  charges too, however small: every growth of held data must reach the trigger, or a script grows it unmeasured. A
+  piece of a string goes through `core.Substring` / `SubstringOf` (it shares its source only when it is all of it
+  or the source is at most `core.SmallStringShare` octets; else a charged copy). A native that keeps values across
+  its callbacks (map's results, a sort's keys, an accumulator) registers them with `core.PushRoot` /
+  `PushRootFixed` / `PushRootValue` and pops them on every exit. A recursive walk over a value bounds its depth
+  (`core.MaxNestingDepth`) and polls the abort; a render into an error message is capped (`core.MaxMessageLen`).
+  [extending_types.md § Charging the memory budget](extending_types.md#charging-the-memory-budget) has the details.
 - **The message states the fact; advice is a hint.** An error built by a member, a builtin, a module function or an
   operator says what happened and nothing about what to write instead — that belongs in the error's hint
   ([Writing hints](#writing-hints)). A description of what is expected stays in the message (`expects type one
@@ -160,6 +172,11 @@ helper that adds one to an error built elsewhere copies the error instead of wri
   slice is a window on the VM stack, overwritten after the call returns (see [Variadic
   Arguments](#variadic-arguments-immutability-contract)). Read what the hint needs at the raise
   (`firstFunction(args)` answers a `bool` to capture) and capture that.
+- **It captures at most what it can quote.** The closure outlives the raise inside the error, and a run's memory
+  walk never sees it, so text that may be data — a key, a field or member name read from data, a value — is
+  captured only when the hint could quote it (`hint.Quotable`: at most `hint.MaxCandidateLen` runes, one line;
+  `hintText` in `core/hints.go`), else not at all: the hint is then given without the quote, or none. A value
+  (a function, a container) is never captured whole: read the name or the fact the hint needs at the raise.
 - **It runs no script code and has no side effects.** It may read the runtime registries (a type's member tables,
   a module's exports); it never calls a function value, a hook that could, or anything that writes.
 - **It may answer `""`** when there turns out to be no advice. A panic inside it is contained by the caller and

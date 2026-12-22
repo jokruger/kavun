@@ -34,7 +34,6 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/vm"
 )
 
 // srcKind is the shape of the receiver a case starts from (all of length n).
@@ -288,7 +287,7 @@ func twinCoverage(tb testing.TB) {
 
 func TestTwinBenchCoverage(t *testing.T) {
 	twinCoverage(t)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	for _, c := range twinCases() {
 		for _, n := range []int{10, 1000} {
 			compiled := twinCompile(t, twinCheckScript(c), c, n, "a", "b", "same")
@@ -316,7 +315,7 @@ func twinK(n int) int {
 
 func BenchmarkTwins(b *testing.B) {
 	twinCoverage(b)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	for _, c := range twinCases() {
 		sizes := []int{10, 1000}
 		if c.typ == "bytes" || c.typ == "runes" {
@@ -349,7 +348,7 @@ func BenchmarkTwinBuildUp(b *testing.B) {
 		{"runes", `runes("")`, "'z'", `runes("abcdefghij")`},
 	}
 	const n, reps = 1000, 10
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	for _, s := range seqs {
 		type buildOp struct {
 			name, arg string

@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T221**
+Next free ID: **T230**
 
 ## 1. Diagnostics and hints
 
@@ -166,23 +166,43 @@ Places where a mistaken script silently lands in another valid reading instead o
 
 ## 5. Resource budgets
 
-Today: call depth and operand stack (fatal `stack_overflow`), a wall-clock deadline / `Abort`, and
-`MaxSequenceLen` as a panic guard. NOTHING bounds total memory, and Go running out of memory ends the process —
-docs must stay honest about this until it exists.
+Today: call frames and the operand stack (fatal `stack_overflow`), a wall-clock deadline / `Abort`, the memory a
+run holds (`vm.Limits.MaxMemory`, estimated; fatal `memory_limit`, refused before the allocation), the nesting depth
+of an operation over a value (`core.MaxNestingDepth`), and `MaxSequenceLen` as a panic guard on count arguments
+(`docs/embedding.md` § Limiting a run). Output and disk are the host's: its writer, its mounted root.
 
-- **T033** · Per-run sequence ceiling — `MaxSequenceLen` as a setting of the run instead of a constant; stays a
-  recoverable `invalid_value`.
-- **T034** · Memory budget — allocation counted against a per-run limit; the arena is the natural accounting
-  point, what a native allocates outside it needs its own charge.
-- **T035** · Step budget (fuel) — a deterministic work counter. **RULED**: charged at the EXISTING poll points
-  (loop back-edges, script calls, callback elements), not per instruction, plus a per-element charge inside
-  natives whose work grows with input (`sort`, `repeat`, `json.decode`, the `regex` members).
-- **T036** · Budget exhaustion is FATAL, with its own kind — **RULED**: like `stack_overflow`, no `recover()`
-  sees it; adds a kind to the fatal set.
-- **T037** · One `Limits` struct — frames, stack, steps, memory, sequence length, result size in one documented
-  place instead of `vm.NewVM`'s positional arguments (see T030).
-- **T038** · Usage report after a run — steps, allocation, peak stack; equal input → equal step count is an
-  audit property and a determinism test.
+- **T035** · Deterministic work budget (fuel) — a counter of work that stops a run past a host-chosen value, equal
+  input → equal count (an audit and determinism property the deadline cannot give). Worked out so far: the unit is
+  SOURCE-LEVEL work — a loop iteration, a call, an element a native processes (`sort`, `repeat`, `json.decode`, the
+  `regex` members) — never instructions, so the count does not move when the compiler changes; an optimisation
+  (a fused or vectorised opcode, a fold, an inlined call) charges what it replaces; the charge merges with the
+  existing abort poll at the same points (`fuel--; if fuel < 0 { slow() }`, the abort folded into the slow path), so
+  it costs about what the poll costs. Deferred: no clear embedder use case for choosing the number — time and
+  memory are budgets a host simply has, a step count is not; revisit with a host that needs it. Exhaustion would be
+  fatal, its own kind, like `memory_limit`.
+- **T221** · Residual cost of the memory accounting with no limit set — **PENDING the user's decision**: bytes ops
+  that build a new body run +4–7 % (the body grew 32 → 48 B for the walk's mark, the view backing and the `viewed`
+  flag; one interface `Charge` call ≈ 2 ns), string `remove_prefix` / `trim` / `replace` +4–6 % (partly layout,
+  ±3 %; partly the non-inlined substring helper and its charge). Options: (a) bytes / runes drop the mark (the
+  string policy: counted per reference under 1 KB, once by address from 1 KB) and fold the view flag into the
+  backing → 32 B again; (b) devirtualise the charge fast path (no interface call while no limit is set); (c) accept,
+  reading "no benchmark worse than 5 %" beyond the ±3 % layout band.
+- **T222** · Calibrate the regex compile charge — a regex value charges and counts an estimate of its compiled
+  program that measures 5–12× what Go really allocates: safe, but a script holding many patterns reaches its limit
+  early. Fit the estimate to the program's size (instructions, capture groups) with a measured table.
+- **T223** · Abort polls on the paths without a VM — the `Format` / `String` hooks, the `Equal` hooks and the
+  freeze walk (`markImmutableAt`) take no VM, so a long walk through them (a large shared value rendered by a host
+  type's own hook, a deep freeze) does not see the abort until it returns; the run's own paths go through
+  `core.Render` / `core.EqualChecked`, which poll. Decide whether these hooks take the VM or the walk drives them.
+- **T224** · Host-side `Value.String()` / `Interface()` on a shared value — outside a run they have no budget and
+  no abort: a DAG (`[a, a]` nested n deep) renders or converts to 2^n parts. Either document it in
+  `docs/embedding.md` (convert only what the host trusts the size of) or give them a cap (`RenderCapped` exists).
+- **T225** · Footprint hooks for the remaining module-owned types — `fin.year_fraction`, `exec.process`, `fs.file`
+  and `rand.generator` count `core.HostValueSize` and nothing they reference (the `fin` tables and `exec.command`
+  report theirs). Small bodies today; add hooks where one can hold a growing body.
+- **T226** · The 32-octet floor of a string in the walk — every string counts at least `core.SmallStringShare`
+  octets, because a piece of a small source may share it; short strings and dict keys therefore read 26–38 % over
+  what Go holds. Safe side, accepted for now; a tighter rule needs to know which pieces really share.
 - **T039** · Expression-only compile mode — no loops, no declarations: the CEL-style "auditable, terminates"
   argument on demand; with T035, cost is bounded by the data size.
 - **T040** · Audit: are the VM limits enforced (globals count, etc.), and can a script still crash the VM by
@@ -415,10 +435,6 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
   by construction. No dispatcher / bytecode change. Open: the docs merge rule. Pairs with T073.
 - **T106** · `Hash` for `Value` and every type — cached in `.Data` for pointer-backed values; used by equality,
   `unique` / `dedup`, dict keys.
-- **T164** · DEFECT: deep equality of self-referential arrays kills the host — `a := [1]; a.push_in_place(a)`, the
-  same for `b`, then `a == b` (or `b in [a]`) recurses until the Go runtime aborts with a fatal stack overflow,
-  which `VM.Run` cannot contain: the host process dies. Needs a depth or cycle guard in equality (and in every
-  member that compares elements).
 - **T165** · DEFECT: `go run ./cmd/bench` panics with `invalid_value: int overflow` in its "iter" script.
 - **T170** · Abort during a long `sort_with` with a native comparator — the comparator is not polled for abort
   (a script comparator is, at its calls), so a long sort with a builtin or host comparator ignores `VM.Abort` /
@@ -481,6 +497,13 @@ Measure before starting any of these (profile evidence first).
 - **T128** · NOTE, not a task: callback cost = host re-entry (≈ 35 ns) + body (≈ 3.4 ns / instruction).
   Removing the re-entry trampoline frame was tried 2026-10-13 and saved nothing — do not redo without a
   different idea for the Go-side call shape. What remains is the body: the fused instructions below.
+- **T227** · String slicing re-scans the receiver — every slice of a string checks the WHOLE receiver for ASCII
+  (`stringASCIIFastPath`) before mapping symbol indexes to octets: ≈ 234 µs per slice of a 1 MB string, far more
+  than copying the piece. Cache the answer on the value, or scan only up to the bounds.
+- **T228** · Single-octet fast path for bytes `remove` / `keep` (and their twins) — one octet to match is a byte
+  compare per element; today it goes the general way. Independent of the body layout (T221).
+- **T229** · Root registration only under a limit — `map` (and the other natives keeping results across callbacks)
+  push a walk root on every call, ≈ 6 ns, needed only when the run has a memory limit; push it conditionally.
 
 ### Fused and specialised instructions
 
@@ -545,8 +568,6 @@ Proposed while reorganising, where an existing group has an evident gap. None di
 - **T155** · *(derived, T020)* compile-time argument-count check for calls whose callee is certain (a builtin,
   a module function — every name read through a module is resolved at compile time, yet `math.hypot(1)` still
   raises only when it runs — a never-reassigned script function).
-- **T156** · *(derived, budgets T037)* limits the list does not name — output size (bytes written through
-  `io`), the deadline as a `Limits` field, host re-entry (callback nesting) depth.
 - **T157** · *(derived, T045 / T046 / T032)* one "world provider" interface — clock, random / `os.uuid_*`,
   environment, tzdata behind one host-supplied object, of which record / replay is an implementation.
 - **T158** · *(derived, benchmarks T097–T100)* missing tasks — text formatting (f-strings, `format`), the

@@ -45,7 +45,7 @@ type UnpackTarget struct {
 func Unpack(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 	switch {
 	case v.IsPositional():
-		return unpackPositions(v, targets, dst)
+		return unpackPositions(vm, v, targets, dst)
 	case v.Type == value.Dict || v.Type == value.Record || isModuleType(v.Type):
 		return unpackNames(vm, v, targets, dst)
 	}
@@ -53,7 +53,7 @@ func Unpack(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 }
 
 // unpackPositions is Unpack by position.
-func unpackPositions(v Value, targets []UnpackTarget, dst []Value) error {
+func unpackPositions(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 	// the count, from the list's shape alone; only then the reads
 	length := v.Len()
 	least, most, hasRest := UnpackBounds(targets)
@@ -83,7 +83,7 @@ func unpackPositions(v Value, targets []UnpackTarget, dst []Value) error {
 			pos++
 		case UnpackRest:
 			if t.Name != "" {
-				part, err = unpackPart(v, min(pos, length), length)
+				part, err = unpackPart(vm, v, min(pos, length), length)
 			}
 			pos = length
 		}
@@ -137,12 +137,15 @@ func positions(n int64) string {
 
 // unpackPart answers the positions lo … hi-1 of a positional value as one part — the rest: v[lo:hi] in the value's
 // own type, an array of the elements for a range (a range has no slice).
-func unpackPart(v Value, lo, hi int64) (Value, error) {
+func unpackPart(vm VM, v Value, lo, hi int64) (Value, error) {
 	if v.Type != value.IntRange {
-		return v.Slice(IntValue(lo), IntValue(hi), 0)
+		return v.Slice(vm, IntValue(lo), IntValue(hi), 0)
 	}
 	n, err := seq.AllocLen("unpack", hi-lo)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "unpack", ArrayFootprint(n)); err != nil { // a range's ints: count-driven
 		return Undefined, err
 	}
 	elems := make([]Value, n)
@@ -196,7 +199,10 @@ func unpackNames(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 				part = Undefined
 			}
 		case UnpackRest:
-			part = unpackWithout(v, targets)
+			var err error
+			if part, err = unpackWithout(vm, v, targets); err != nil {
+				return err
+			}
 		}
 		dst[d] = part
 		d++
@@ -205,13 +211,16 @@ func unpackNames(vm VM, v Value, targets []UnpackTarget, dst []Value) error {
 }
 
 // unpackWithout answers a dict or a record without the keys a target list names: a new, mutable value of the same
-// type.
-func unpackWithout(v Value, targets []UnpackTarget) Value {
+// type, charged to vm's memory budget (derived: its size is the source's; the keys are shared).
+func unpackWithout(vm VM, v Value, targets []UnpackTarget) (Value, error) {
 	var elems map[string]Value
 	if v.Type == value.Dict {
 		elems = (*Dict)(v.Ptr).Elements
 	} else {
 		elems = (*Record)(v.Ptr).Elements
+	}
+	if err := Charge(vm, "unpack", MapFootprint(len(elems), 0)); err != nil {
+		return Undefined, err
 	}
 	out := make(map[string]Value, len(elems))
 	for k, e := range elems {
@@ -223,9 +232,9 @@ func unpackWithout(v Value, targets []UnpackTarget) Value {
 		}
 	}
 	if v.Type == value.Dict {
-		return NewDictValue(out, false)
+		return NewDictValue(out, false), nil
 	}
-	return NewRecordValue(out, false)
+	return NewRecordValue(out, false), nil
 }
 
 // FormatUnpackTargets spells a target list as a script writes it: `a, ?b, ..._`.

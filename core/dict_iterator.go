@@ -14,6 +14,11 @@ type DictIterator struct {
 	Elements map[string]Value
 	Keys     []string
 	i        int
+	// src is the body of the dict or record iterated (of type srcType), through which the memory walk counts the map
+	// once; nil when made from a map. A pointer and a type, not a Value: the iterator is made per for-in.
+	src     unsafe.Pointer
+	mark    heldMark // the memory walk's visit mark (core/held.go)
+	srcType uint8
 }
 
 // Set snapshots the map's keys in sorted order. Iteration over a map is ORDERED: `for k in d` and
@@ -35,6 +40,15 @@ func NewDictIteratorValue(m map[string]Value) Value {
 	o := &DictIterator{}
 	o.Set(m)
 	return Value{Type: value.DictIterator, Ptr: unsafe.Pointer(o)}
+}
+
+// newDictIteratorOf is NewDictIteratorValue over the map of src, a dict or a record: the iterator keeps src, so
+// the memory walk counts the map once, with src's body.
+func newDictIteratorOf(src Value, m map[string]Value) Value {
+	it := NewDictIteratorValue(m)
+	o := (*DictIterator)(it.Ptr)
+	o.src, o.srcType = src.Ptr, src.Type
+	return it
 }
 
 var TypeDictIterator = ValueTypeDescr{

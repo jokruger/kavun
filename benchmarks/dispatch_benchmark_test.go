@@ -23,7 +23,6 @@ import (
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
-	"github.com/jokruger/kavun/vm"
 )
 
 type methodID uint16
@@ -786,7 +785,7 @@ func BenchmarkDispatch(b *testing.B) {
 const memberCallIters = 100_000
 
 func BenchmarkMemberCall(b *testing.B) {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	for _, sc := range []struct{ name, body string }{
 		{"empty", `x = i`},
 		{"len_builtin", `x = len(a)`},
@@ -822,7 +821,7 @@ func BenchmarkMemberCall(b *testing.B) {
 // BenchmarkReentry: the host-side cost of one (*VM).Call of a tiny compiled function. Subtract `identity` from the
 // others to isolate the body; `identity` itself is re-entry + 2 instructions.
 func BenchmarkReentry(b *testing.B) {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	for _, sc := range []struct {
 		name, fn string
 		nargs    int
@@ -856,7 +855,7 @@ const callbackIters = 100_000
 // BenchmarkCallback: the in-language cost. Subtract `empty` and divide by callbackIters for ns per iteration;
 // divide by the element count for ns per callback.
 func BenchmarkCallback(b *testing.B) {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	for _, sc := range []struct{ name, body string }{
 		{"empty", `x = i`},
 		{"call_direct", `x = f(i)`},
@@ -931,7 +930,7 @@ func TestAbortReachesCallbackMembers(t *testing.T) {
 			}
 			return core.Undefined, nil
 		}))
-		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine := defaultVM()
 		err = compiled.RunContext(ctx, machine)
 		cancel()
 		t.Logf("%-16s stopped after %d ticks (%d after the cancel), err=%v", sc.name, ticks, ticks-cancelAt, err)

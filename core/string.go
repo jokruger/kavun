@@ -514,7 +514,13 @@ func stringTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 	if sp.Verb == 'T' {
 		return fspec.ApplyGenerics(stringTypeName, sp, fspec.AlignLeft), nil
 	}
-	return format.FormatStringLike(stringTypeName, sp, *o, false)
+	s, err := format.FormatStringLike(stringTypeName, sp, *o, false)
+	if err != nil {
+		return "", err
+	}
+	// a precision answers a piece of the receiver (`f"{s:.1}"`): the substring rule (SubstringOf) decides whether
+	// it shares; the copy is already paid by the render's charge (ChargeFormat, before this hook), so no VM
+	return SubstringOf(nil, stringTypeName, *o, s)
 }
 
 // stringTypeEqual: text equals text (runes and bytes answer the string pairings themselves) and the one-symbol text
@@ -536,7 +542,7 @@ func stringTypeEqual(v Value, other Value, final bool) bool {
 	return ValueTypes[other.Type].Equal(other, v, true)
 }
 
-func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func stringTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		switch other.Type {
 		case value.Rune:
@@ -544,6 +550,9 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 			case tokens.Add:
 				l := text.EncodeRuneText(rune(other.Data))
 				r := *(*string)(v.Ptr)
+				if err := Charge(vm, op.String(), StringFootprint(len(l)+len(r))); err != nil {
+					return Undefined, err
+				}
 				return NewStringValue(l + r), nil
 			}
 		case value.Byte:
@@ -551,6 +560,9 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 			// bytes([b]) would — building a string joins octets
 			switch op {
 			case tokens.Add:
+				if err := Charge(vm, op.String(), StringFootprint(1+len(*(*string)(v.Ptr)))); err != nil {
+					return Undefined, err
+				}
 				return NewStringValue(string([]byte{byte(other.Data)}) + *(*string)(v.Ptr)), nil
 			}
 		}
@@ -583,8 +595,12 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 		}
 		if isCount {
 			src := *(*string)(v.Ptr)
-			if _, terr := seq.RepeatTotal(op.String(), n, len(src)); terr != nil {
+			total, terr := seq.RepeatTotal(op.String(), n, len(src))
+			if terr != nil {
 				return Undefined, terr
+			}
+			if err := Charge(vm, op.String(), StringFootprint(total)); err != nil {
+				return Undefined, err
 			}
 			return NewStringValue(strings.Repeat(src, n)), nil
 		}
@@ -599,6 +615,9 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 			return Undefined, err
 		}
 		if ok {
+			if err := Charge(vm, op.String(), StringFootprint(len(*(*string)(v.Ptr))+len(s))); err != nil {
+				return Undefined, err
+			}
 			return NewStringValue(*(*string)(v.Ptr) + s), nil
 		}
 	}
@@ -606,17 +625,21 @@ func stringTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 	// (an undefined or an error operand raises through its own hook)
 	if op == tokens.Sub {
 		if other.Type == value.Undefined || other.Type == value.Error {
-			return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+			return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 		}
 		return Undefined, collectionSubRefusal(v, other)
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // PURE by contract — x@(k1, …, kn): the kept symbols joined into a new string, in key order. A string is its
 // octets: escapes of undecodable octets join as octets, as "+" joins them.
-func stringTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+func stringTypeGather(vm VM, _ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	n := keptCount(kept)
+	if err := Charge(vm, "subset", RunesFootprint(n)+StringFootprint(n)); err != nil { // the symbols, then the text
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(keptRunes(vals, kept))), nil
 }
 
@@ -675,8 +698,12 @@ func stringTypeAccessIndexMany(v Value, keys []Value, vals []Value, found []bool
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
-func stringTypeIterator(v Value) (Value, error) {
+func stringTypeIterator(vm VM, v Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	// the iterator holds the text decoded: a symbol each
+	if err := Charge(vm, "for-in", RunesFootprint(int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewRunesIteratorValue(text.DecodeText(*o)), nil
 }
 
@@ -726,7 +753,7 @@ func stringTypeAsArray(v Value) ([]Value, bool) {
 // stringTypeContains is the `in` operator: every accepted operand is text content read as a run (contains(x) and
 // x in s agree symbol for symbol, an undecodable octet included) — text, a rune or a byte; an int is no text (not
 // every int is a code point), so it raises; a function raises. The empty run is contained everywhere.
-func stringTypeContains(v Value, e Value) (bool, error) {
+func stringTypeContains(_ VM, v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}
@@ -753,7 +780,7 @@ func stringTypeContains(v Value, e Value) (bool, error) {
 }
 
 // PURE by contract
-func stringTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+func stringTypeSlice(vm VM, v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 	str := *(*string)(v.Ptr)
 	l := int(v.Data) // symbol count, not byte count
 
@@ -765,11 +792,11 @@ func stringTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 	// bounds are SYMBOL offsets: translate to byte offsets before slicing, so the result can never split a
 	// multi-byte rune / be invalid UTF-8
 	bs, be := runeSpanToByteSpan(v, str, si, ei)
-	return newStringValueCounted(str[bs:be], ei-si), nil
+	return substringValue(vm, "slice", str, int(bs), int(be), int(ei-si))
 }
 
 // PURE by contract
-func stringTypeSliceStep(v Value, s Value, e Value, stepVal Value, soft SliceSoft) (Value, error) {
+func stringTypeSliceStep(vm VM, v Value, s Value, e Value, stepVal Value, soft SliceSoft) (Value, error) {
 	str := *(*string)(v.Ptr)
 	l := int(v.Data) // symbol count, not byte count
 
@@ -778,22 +805,30 @@ func stringTypeSliceStep(v Value, s Value, e Value, stepVal Value, soft SliceSof
 		return Undefined, err
 	}
 	// stepping selects SYMBOLS — a byte-wise loop could slice a multi-byte rune apart and emit invalid UTF-8
+	n := sliceStepCount(start, end, step)
 	if stringASCIIFastPath(v, str) {
-		bs := []byte(str)
-		result := make([]byte, 0, len(bs))
+		if err := Charge(vm, "slice", StringFootprint(n)); err != nil {
+			return Undefined, err
+		}
+		var b strings.Builder
+		b.Grow(n)
 		if step > 0 {
 			for i := start; i < end; i += step {
-				result = append(result, bs[i])
+				b.WriteByte(str[i])
 			}
 		} else {
 			for i := start; i > end; i += step {
-				result = append(result, bs[i])
+				b.WriteByte(str[i])
 			}
 		}
-		return newStringValueCounted(string(result), int64(len(result))), nil
+		return newStringValueCounted(b.String(), int64(n)), nil
+	}
+	// the symbols picked, then their text (the decoded receiver is the pass's own, bounded by what it holds)
+	if err := Charge(vm, "slice", RunesFootprint(n)+StringFootprint(n)); err != nil {
+		return Undefined, err
 	}
 	rs := text.DecodeText(str)
-	result := make([]rune, 0, len(rs))
+	result := make([]rune, 0, n)
 	if step > 0 {
 		for i := start; i < end; i += step {
 			result = append(result, rs[i])

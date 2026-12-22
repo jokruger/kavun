@@ -1,6 +1,7 @@
 package fs
 
 import (
+	"errors"
 	"io"
 	"os"
 
@@ -232,9 +233,9 @@ func fsReadFile(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if err != nil {
 		return core.Undefined, err
 	}
-	bytes, err := os.ReadFile(fname)
+	bytes, err := readFile(vm, "fs.read_file", fname)
 	if err != nil {
-		return modkit.RaiseIO("fs.read_file", err)
+		return modkit.RaiseIO("fs.read_file", err) // a charge's refusal passes unchanged (modkit.Fatal)
 	}
 	return core.NewBytesValue(bytes, false), nil
 }
@@ -460,6 +461,9 @@ func fsReadlink(vm core.VM, args []core.Value) (core.Value, error) {
 	if err != nil {
 		return modkit.RaiseIO("fs.read_link", err)
 	}
+	if err := core.Charge(vm, "fs.read_link", core.StringFootprint(len(res))); err != nil {
+		return core.Undefined, err
+	}
 	return core.NewStringValue(res), nil
 }
 
@@ -468,5 +472,51 @@ func fsReadlink(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:fn temp_dir slot=17 impure func() string
 func fsTempDir(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	s := os.TempDir()
+	if err := core.Charge(vm, "fs.temp_dir", core.StringFootprint(len(s))); err != nil {
+		return core.Undefined, err
+	}
 	return core.NewStringValue(s), nil
+}
+
+// readFile is os.ReadFile charging what it reads to vm's run, for name: the size the file states, before the buffer
+// is made, then each growth (core.Growth) when the file holds more than it stated (a file growing meanwhile, a
+// special file stating 0).
+func readFile(vm core.VM, name, path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	size := 0
+	if info, err := f.Stat(); err == nil {
+		if n := info.Size(); n > 0 && int64(int(n)) == n {
+			size = int(n)
+		}
+	}
+	size++ // one octet more than stated, to see end of file without growing
+	size = max(size, 512)
+	var g core.Growth
+	if err := g.Grow(vm, name, core.BytesFootprint(size)); err != nil {
+		return nil, err
+	}
+	data := make([]byte, 0, size)
+	for {
+		n, err := f.Read(data[len(data):cap(data)])
+		data = data[:len(data)+n]
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return data, nil
+			}
+			return nil, err
+		}
+		if len(data) == cap(data) {
+			c := 2 * cap(data)
+			if err := g.Grow(vm, name, core.BytesFootprint(c)); err != nil {
+				return nil, err
+			}
+			grown := make([]byte, len(data), c)
+			copy(grown, data)
+			data = grown
+		}
+	}
 }

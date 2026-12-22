@@ -83,7 +83,10 @@ func (d *ModuleDef) ExportNames() []string {
 // (m.name), or one of several (index: m.(a, b), the subset, a destructuring): the module's rows of the hint tables,
 // the spelling fix, did-you-mean over its exports; the compiler gives it to the compile error of such a read.
 func (d *ModuleDef) MissHint(name string, call, index bool) string {
-	return moduleMemberHint(d.Type, d.Name, name, call, index)()
+	if h := moduleMemberHint(d.Type, d.Name, name, call, index); h != nil {
+		return h()
+	}
+	return ""
 }
 
 // ModuleNames answers every registered module name, sorted.

@@ -34,7 +34,7 @@ import (
 
 func testBinaryOp(t *testing.T, lhs core.Value, op token.Token, rhs core.Value, expected core.Value) {
 	t.Helper()
-	actual, err := lhs.BinaryOp(op, rhs)
+	actual, err := lhs.BinaryOp(nil, op, rhs)
 	require.NoError(t, err)
 	require.Equal(t, expected, actual)
 }
@@ -878,7 +878,7 @@ func TestObject(t *testing.T) {
 // testBinaryOpErr asserts that lhs op rhs raises the kind given.
 func testBinaryOpErr(t *testing.T, lhs core.Value, op token.Token, rhs core.Value, kind string) {
 	t.Helper()
-	_, err := lhs.BinaryOp(op, rhs)
+	_, err := lhs.BinaryOp(nil, op, rhs)
 	require.Error(t, err)
 	var e *errs.Error
 	require.True(t, errors.As(err, &e))
@@ -905,13 +905,13 @@ func TestError_BinaryOp(t *testing.T) {
 	t.Parallel()
 	e := core.NewErrorValue(core.Undefined, core.KindUser, errs.CategoryUser, false)
 
-	_, err := e.BinaryOp(tokens.Add, core.IntValue(1))
+	_, err := e.BinaryOp(nil, tokens.Add, core.IntValue(1))
 	require.Error(t, err)
 
-	_, err = core.IntValue(1).BinaryOp(tokens.Add, e)
+	_, err = core.IntValue(1).BinaryOp(nil, tokens.Add, e)
 	require.Error(t, err)
 
-	_, err = e.BinaryOp(tokens.Add, core.NewErrorValue(core.IntValue(2), core.KindUser, errs.CategoryUser, false))
+	_, err = e.BinaryOp(nil, tokens.Add, core.NewErrorValue(core.IntValue(2), core.KindUser, errs.CategoryUser, false))
 	require.Error(t, err)
 
 	testBinaryOpErr(t, e, tokens.Add, core.Undefined, errs.KindInvalidBinaryOperator)
@@ -1087,7 +1087,7 @@ func TestBool_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.True, tokens.And, core.False, core.False)
 	testBinaryOp(t, core.True, tokens.Or, core.False, core.True)
 
-	_, err := core.True.BinaryOp(tokens.And, core.IntValue(1))
+	_, err := core.True.BinaryOp(nil, tokens.And, core.IntValue(1))
 	require.Error(t, err)
 }
 
@@ -1113,7 +1113,7 @@ func TestByte_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.ByteValue(0xF0), tokens.Or, core.ByteValue(0x0F), core.ByteValue(0xFF))
 	testBinaryOp(t, core.ByteValue(3), tokens.And, core.IntValue(1), core.IntValue(1))
 	testBinaryOp(t, core.IntValue(0x100), tokens.Or, core.ByteValue(1), core.IntValue(0x101))
-	_, err := core.ByteValue(1).BinaryOp(tokens.And, core.True)
+	_, err := core.ByteValue(1).BinaryOp(nil, tokens.And, core.True)
 	require.Error(t, err)
 
 	// a shift: the shifted operand decides the type — a byte by an int stays a byte (modular), an int by a byte an int
@@ -1122,7 +1122,7 @@ func TestByte_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.ByteValue(0x80), tokens.Shl, core.IntValue(1), core.ByteValue(0))
 	testBinaryOp(t, core.ByteValue(0x80), tokens.Shr, core.IntValue(9), core.ByteValue(0))
 	testBinaryOp(t, core.IntValue(1), tokens.Shl, core.ByteValue(4), core.IntValue(16))
-	_, err = core.ByteValue(1).BinaryOp(tokens.Shl, core.IntValue(-1))
+	_, err = core.ByteValue(1).BinaryOp(nil, tokens.Shl, core.IntValue(-1))
 	require.Error(t, err)
 
 	// ordering widens rather than truncates
@@ -1130,7 +1130,7 @@ func TestByte_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.IntValue(300), tokens.Greater, core.ByteValue(200), core.True)
 
 	// vs. rune: byte declines, rune owns the widened result
-	_, err = core.ByteValue(65).BinaryOp(tokens.Add, core.RuneValue('A'))
+	_, err = core.ByteValue(65).BinaryOp(nil, tokens.Add, core.RuneValue('A'))
 	require.Error(t, err) // widens to rune + rune, which is undefined
 	testBinaryOp(t, core.ByteValue(65), tokens.Sub, core.RuneValue('B'), core.IntValue(-1))
 	testBinaryOp(t, core.RuneValue('B'), tokens.Sub, core.ByteValue(65), core.IntValue(1))
@@ -1138,7 +1138,7 @@ func TestByte_BinaryOp(t *testing.T) {
 
 	// vs. float/decimal: the byte widens through int
 	testBinaryOp(t, core.ByteValue(1), tokens.Add, core.FloatValue(1.5), core.FloatValue(2.5))
-	_, err = core.ByteValue(1).BinaryOp(tokens.And, core.FloatValue(1))
+	_, err = core.ByteValue(1).BinaryOp(nil, tokens.And, core.FloatValue(1))
 	require.Error(t, err)
 }
 
@@ -1148,7 +1148,7 @@ func TestByte_BinaryOp(t *testing.T) {
 func TestRune_BinaryOp(t *testing.T) {
 	t.Parallel()
 	// rune + rune is undefined; rune - rune is a distance
-	_, err := core.RuneValue('a').BinaryOp(tokens.Add, core.RuneValue('b'))
+	_, err := core.RuneValue('a').BinaryOp(nil, tokens.Add, core.RuneValue('b'))
 	require.Error(t, err)
 	testBinaryOp(t, core.RuneValue('b'), tokens.Sub, core.RuneValue('a'), core.IntValue(1))
 
@@ -1158,14 +1158,14 @@ func TestRune_BinaryOp(t *testing.T) {
 	testBinaryOp(t, core.RuneValue('b'), tokens.Sub, core.IntValue(1), core.RuneValue('a'))
 
 	// int - rune is deliberately undefined — same asymmetry as byte/time
-	_, err = core.IntValue(1).BinaryOp(tokens.Sub, core.RuneValue('a'))
+	_, err = core.IntValue(1).BinaryOp(nil, tokens.Sub, core.RuneValue('a'))
 	require.Error(t, err)
 
 	// same-type ordering
 	testBinaryOp(t, core.RuneValue('a'), tokens.Less, core.RuneValue('b'), core.True)
 
 	// no bitwise at all, even same-type — checked directly, no real meaning for a code point
-	_, err = core.RuneValue('a').BinaryOp(tokens.And, core.RuneValue('a'))
+	_, err = core.RuneValue('a').BinaryOp(nil, tokens.And, core.RuneValue('a'))
 	require.Error(t, err)
 }
 
@@ -1491,7 +1491,7 @@ func TestInt_BinaryOp(t *testing.T) {
 			if shifted>>uint(s) == l {
 				testBinaryOp(t, core.IntValue(l), tokens.Shl, core.IntValue(s), core.IntValue(shifted))
 			} else {
-				_, err := core.IntValue(l).BinaryOp(tokens.Shl, core.IntValue(s))
+				_, err := core.IntValue(l).BinaryOp(nil, tokens.Shl, core.IntValue(s))
 				require.Error(t, err)
 			}
 		}

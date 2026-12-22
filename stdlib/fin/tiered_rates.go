@@ -135,6 +135,9 @@ var TypeTieredRates = core.ValueTypeDescr{
 		return core.ValueTypes[other.Type].Equal(other, v, true)
 	},
 	AsString: func(v core.Value) (string, bool) { return TieredRatesOf(v).String(), true }, // PURE by contract
+	Footprint: func(v core.Value, _ func(core.Value)) int64 { // PURE by contract: the table and its bands
+		return tableFootprint(unsafe.Sizeof(fin128.TieredRates{}), TieredRatesOf(v).Len(), unsafe.Sizeof(fin128.RateBand{}))
+	},
 
 	Methods: tieredRatesMethods,
 }

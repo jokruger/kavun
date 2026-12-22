@@ -96,7 +96,10 @@ func (x *regexSubject) pos(off int) int {
 	return x.lastIdx
 }
 
-// piece answers the subject's text between two octet offsets, in the subject's type: a new value of its own.
+// piece answers the subject's text between two octet offsets, in the subject's type: a new value of its own — a
+// string's piece shares the subject's octets only when it is all of it or the subject is small (Substring's rule)
+// and is a copy otherwise,
+// charged by pieceFootprint.
 func (x *regexSubject) piece(lo, hi int) Value {
 	switch x.typ {
 	case value.Bytes:
@@ -104,7 +107,10 @@ func (x *regexSubject) piece(lo, hi int) Value {
 	case value.Runes:
 		return NewRunesValue(slices.Clone(x.rs[x.pos(lo):x.pos(hi)]), false)
 	}
-	return NewStringValue(x.s[lo:hi])
+	if substringShares(len(x.s), hi-lo) {
+		return NewStringValue(x.s[lo:hi])
+	}
+	return NewStringValue(strings.Clone(x.s[lo:hi]))
 }
 
 // text answers octets the member built (a replacement) in the subject's type.
@@ -153,6 +159,66 @@ func (x *regexSubject) matchValue(re *regexp.Regexp, m []int) Value {
 	}, true)
 }
 
+// pieceFootprint is the estimate of piece(lo, hi): a string's piece its boxed header, and its octets unless it is the
+// whole subject or the subject is small (substringShares); a bytes' or a runes' piece is a copy.
+func (x *regexSubject) pieceFootprint(lo, hi int) int64 {
+	switch x.typ {
+	case value.Bytes:
+		return BytesFootprint(hi - lo)
+	case value.Runes:
+		return RunesFootprint(hi - lo) // octets: at least the runes they spell
+	}
+	if substringShares(len(x.s), hi-lo) {
+		return StringHeaderSize
+	}
+	return StringFootprint(hi - lo)
+}
+
+// matchFootprint is the estimate of matchValue(re, m): the match record, its text, the groups array and each group's
+// record and text, and the names record.
+func (x *regexSubject) matchFootprint(re *regexp.Regexp, m []int) int64 {
+	n := MapFootprint(5, 0) + x.pieceFootprint(m[0], m[1]) + ArrayFootprint(len(m)/2) + MapFootprint(re.NumSubexp(), 0)
+	for i := 0; i+1 < len(m); i += 2 {
+		if m[i] >= 0 && m[i+1] >= 0 {
+			n += MapFootprint(3, 0) + x.pieceFootprint(m[i], m[i+1])
+		}
+	}
+	return n
+}
+
+// regexFindAll is re.FindAllStringSubmatchIndex(s, n) (sub) or re.FindAllStringIndex(s, n), charged to vm for the
+// operation name before Go builds the index lists: their number is not bounded by anything the run holds (an empty
+// match per position, a pattern of many groups), so the search asks for at most a batch of matches, charged before,
+// and asks again from the start for four times as many while a batch comes back full — each batch's lists dropped
+// before the next is asked for; the search runs about 4/3 of its length.
+func regexFindAll(vm VM, name string, re *regexp.Regexp, s string, n int, sub bool) ([][]int, error) {
+	per := int64(48) // the list and its slot
+	if sub {
+		per += 16 * int64(re.NumSubexp()+1)
+	} else {
+		per += 16
+	}
+	var g Growth
+	for k := 256; ; k *= 4 {
+		lim := k
+		if n >= 0 && n <= k {
+			lim = n
+		}
+		if err := g.Grow(vm, name, int64(lim)*per); err != nil {
+			return nil, err
+		}
+		var ms [][]int
+		if sub {
+			ms = re.FindAllStringSubmatchIndex(s, lim)
+		} else {
+			ms = re.FindAllStringIndex(s, lim)
+		}
+		if len(ms) < lim || lim == n {
+			return ms, nil
+		}
+	}
+}
+
 // regexCount reads the `count` parameter of match_all and split: an int, -1 (or any negative) for all, clamped so a
 // huge count asks for no more than Go can answer.
 func regexCount(name string, args []Value, at int) (int, error) {
@@ -168,15 +234,19 @@ func regexCount(name string, args []Value, at int) (int, error) {
 
 // regexSplitSpans answers the octet spans of the pieces re cuts s into, at most n (-1: all) — regexp.Split's
 // reading, kept as spans so the pieces can follow the subject's type — except that empty text is one empty piece
-// whatever the pattern (Go answers [] for an empty pattern there).
-func regexSplitSpans(re *regexp.Regexp, s string, n int) [][2]int {
+// whatever the pattern (Go answers [] for an empty pattern there). The matches are found charged to vm for the
+// operation name (regexFindAll); the spans are a transient list bounded by them.
+func regexSplitSpans(vm VM, name string, re *regexp.Regexp, s string, n int) ([][2]int, error) {
 	if n == 0 {
-		return nil
+		return nil, nil
 	}
 	if len(s) == 0 {
-		return [][2]int{{0, 0}}
+		return [][2]int{{0, 0}}, nil
 	}
-	matches := re.FindAllStringIndex(s, n)
+	matches, err := regexFindAll(vm, name, re, s, n, false)
+	if err != nil {
+		return nil, err
+	}
 	spans := make([][2]int, 0, len(matches)+1)
 	beg, end := 0, 0
 	for _, m := range matches {
@@ -192,7 +262,7 @@ func regexSplitSpans(re *regexp.Regexp, s string, n int) [][2]int {
 	if end != len(s) {
 		spans = append(spans, [2]int{beg, len(s)})
 	}
-	return spans
+	return spans, nil
 }
 
 // regexReplace expands every match of re in src with repl, handing the text between matches to gap (octet offsets
@@ -208,33 +278,50 @@ func regexSplitSpans(re *regexp.Regexp, s string, n int) [][2]int {
 // every reference in the template can at most reproduce the whole subject — so an abusive call is rejected
 // without doing any of the work. The running check inside the loop is exact, and is what actually guarantees the
 // ceiling for a template the bound waved through.
-func regexReplace(re *regexp.Regexp, src, repl string, gap func(lo, hi int), exp func([]byte)) bool {
-	matches := re.FindAllStringSubmatchIndex(src, -1)
+//
+// The result grows as it is built, so it is charged to vm's memory budget (named name) before each step is written,
+// against its cumulative size (Growth): a result that cannot fit is refused at the step that would pass the budget
+// (the error), before that step is made.
+func regexReplace(vm VM, name string, re *regexp.Regexp, src, repl string, gap func(lo, hi int), exp func([]byte)) (bool, error) {
+	matches, err := regexFindAll(vm, name, re, src, -1, true)
+	if err != nil {
+		return false, err
+	}
 
 	if n := len(matches); n > 0 {
 		perMatch := len(repl) + strings.Count(repl, "$")*len(src)
 		if perMatch > 0 && n > (seq.MaxSequenceLen-len(src))/perMatch {
-			return false
+			return false, nil
 		}
 	}
 
 	idx, size := 0, 0
+	var growth Growth
 	var buf []byte
 	for _, m := range matches {
 		buf = re.ExpandString(buf[:0], repl, src, m)
 		size += (m[0] - idx) + len(buf)
 		if size > seq.MaxSequenceLen {
-			return false
+			return false, nil
+		}
+		if err := growth.Grow(vm, name, StringHeaderSize+int64(size)); err != nil {
+			return false, err
 		}
 		gap(idx, m[0])
 		exp(buf)
 		idx = m[1]
 	}
 	if idx < len(src) {
-		if size+(len(src)-idx) > seq.MaxSequenceLen {
-			return false
+		size += len(src) - idx
+		if size > seq.MaxSequenceLen {
+			return false, nil
 		}
+	}
+	if err := growth.Grow(vm, name, StringHeaderSize+int64(size)); err != nil {
+		return false, err
+	}
+	if idx < len(src) {
 		gap(idx, len(src))
 	}
-	return true
+	return true, nil
 }

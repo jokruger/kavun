@@ -13,12 +13,26 @@ func Done(context string, err error) (core.Value, error) {
 	if err == nil {
 		return core.Undefined, nil
 	}
+	if Fatal(err) {
+		return core.Undefined, err
+	}
 	return core.Undefined, errs.NewIOError(context, err)
+}
+
+// Fatal reports whether err is a fatal *errs.Error — the memory_limit a charge (core.Charge, core.Growth) refused
+// with, or an internal error — which every translation here passes through UNCHANGED: it already is the run's
+// error, and wrapping it into a recoverable kind would let a script recover() from it.
+func Fatal(err error) bool {
+	e := errs.AsError(err)
+	return e != nil && !e.Recoverable
 }
 
 // RaiseIO translates a Go error from the os/exec family into a recoverable "io" error. Call it at the point a
 // value-returning module function has already failed.
 func RaiseIO(context string, err error) (core.Value, error) {
+	if Fatal(err) {
+		return core.Undefined, err
+	}
 	return core.Undefined, errs.NewIOError(context, err)
 }
 
@@ -26,6 +40,9 @@ func RaiseIO(context string, err error) (core.Value, error) {
 // the kind that module answers with. This is the SINGLE translation point for that module: a Go error must never
 // travel further into the runtime, because errs.IsCritical reads a non-*errs.Error as fatal.
 func RaiseGo(kind string, context string, err error) (core.Value, error) {
+	if Fatal(err) {
+		return core.Undefined, err
+	}
 	return core.Undefined, errs.NewRecoverableError(kind, "("+context+") "+err.Error())
 }
 

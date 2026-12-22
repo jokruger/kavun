@@ -20,8 +20,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func boolFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func boolFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness: `false` is falsy (`!!x` ⟺ `x != bool()`).

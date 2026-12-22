@@ -430,3 +430,28 @@ same. A function as a direct operand of `==` raises ([types.md § Callables](typ
 
 `string` and `runes` holding the same text are equal (`"abc" == u"abc"`), and a view equals any container with
 the same elements — `is_view`/`is_immutable`/`type_name` are the header questions, `==` never asks them.
+
+## Nesting depth and containers that hold themselves
+
+A container may hold itself, directly or through others (`a := [1]; a.push_in_place(a)`), and containers may nest
+as deep as a script builds them (`x = [x]` in a loop). Every operation that walks a value **through its nesting** —
+rendering (`format`, `.format()`, f-strings, `io.print`, an error's `string()`), `json.encode`,
+`==` / `!=` and the members that compare elements (`unique`, `contains`, `in`, `index`, `dedup`, `replace`, …),
+`copy()`, `freeze()`, `flatten`, a module's `export` — descends at most **10 000 levels** of arrays, dicts, records
+and error payloads. Past that — and so on any value that holds itself, which is infinitely deep — it raises the
+**fatal** `stack_overflow` naming the operation (`nesting deeper than 10000 levels (format)`): the same condition as
+a call chain too deep for the stack, and like it beyond `recover()`.
+
+```go
+a := [1]
+a.push_in_place(a)   // fine: a holds itself
+a.len()              // 2 — reading a part, a level at a time, is fine too
+a == a               // true — the same value
+format(a)            // stack_overflow: nesting deeper than 10000 levels (format)
+```
+
+`flatten(-1)` (no depth bound) on an array that holds itself raises the recoverable `invalid_value` instead: it has
+no full flattening, and it says so before descending. `json.decode` of text nested deeper than 10 000 arrays and
+objects raises the recoverable `json_decoding`: that is malformed input, which a script decoding untrusted text
+can answer.
+

@@ -30,8 +30,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func dateFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func dateFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness: `date()`, `1970-01-01`, is falsy (`!!x` ⟺ `x != date()`).
@@ -173,7 +173,10 @@ func dateTime(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member components pure func() record
-func dateComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func dateComponents(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	if err := Charge(vm, id.String(), MapFootprint(3, 0)); err != nil {
+		return Undefined, err
+	}
 	d := DateOf(v)
 	y, m, dd := d.YMD()
 	return NewRecordValue(map[string]Value{

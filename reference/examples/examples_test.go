@@ -284,7 +284,7 @@ func TestRunnerHooks(t *testing.T) {
 	}
 
 	// the VM hook's VM grants the pure modules only: the run refuses the world module
-	r = examples.Runner{VM: func() *vm.VM { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }}.Run(world)
+	r = examples.Runner{VM: func() *vm.VM { return defaultVM() }}.Run(world)
 	if len(r.Problems) != 1 || !strings.HasPrefix(r.Problems[0].String(), "x.go:10: raises module_not_allowed") {
 		t.Errorf("VM hook: got\n%s", strs(r))
 	}
@@ -292,7 +292,7 @@ func TestRunnerHooks(t *testing.T) {
 	// the VM hook's streams are the example's
 	var out bytes.Buffer
 	r = examples.Runner{VM: func() *vm.VM {
-		m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		m := defaultVM()
 		m.AllowAllModules()
 		m.SetStdout(&out)
 		return m
@@ -319,4 +319,13 @@ func TestRunnerHooks(t *testing.T) {
 	if len(r.Problems) != 1 || r.Problems[0].String() != "x.go:10: the VM hook answered no VM" {
 		t.Errorf("nil VM hook: got\n%s", strs(r))
 	}
+}
+
+// defaultVM answers a VM with the default limits, which NewVM never refuses.
+func defaultVM() *vm.VM {
+	m, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		panic(err)
+	}
+	return m
 }

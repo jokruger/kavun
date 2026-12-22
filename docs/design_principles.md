@@ -48,8 +48,10 @@ not its failure — a host-supplied NaN carries why it exists, and reading that 
 ## P-2 Two severities, chosen by kind
 
 **Rule.** An error is *recoverable* — the script or its data is wrong, the world refused, a declared limit was hit —
-and reaches `recover()`; or it is *fatal* — the VM cannot continue (`stack_overflow`, `internal`, `host`) — and
-bypasses every `recover()`. The kind decides, never the site that raises it: one kind, one severity, one category.
+and reaches `recover()`; or it is *fatal* — the VM cannot continue (`stack_overflow`, `memory_limit`, `internal`, `host`) — and
+bypasses every `recover()`. `stack_overflow` is the stack an operation needs: a call chain past the frames or the
+operand stack, or an operation walking a value nested past `core.MaxNestingDepth` (10 000 levels; a value that holds
+itself is infinitely deep). The kind decides, never the site that raises it: one kind, one severity, one category.
 
 **Check.** Does the kind exist? If not, which severity and category hold for every site that will ever raise it?
 

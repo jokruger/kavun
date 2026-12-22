@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"unsafe"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/dec128/state"
@@ -1298,11 +1299,14 @@ func finXIRR(_ core.VM, args []core.Value) (core.Value, error) {
 // zero-rate table.
 //
 //kavun:fn tiered_rates slot=48 pure func([string | array table]) fin.tiered_rates
-func finTieredRates(_ core.VM, args []core.Value) (core.Value, error) {
+func finTieredRates(vm core.VM, args []core.Value) (core.Value, error) {
 	switch len(args) {
 	case 0:
 		return NewTieredRatesValue(TieredRatesDefault), nil
 	case 1:
+		if err := chargeTable(vm, "fin.tiered_rates", args[0], int64(unsafe.Sizeof(fin128.RateBand{}))); err != nil {
+			return core.Undefined, err
+		}
 		return NewTieredRatesFrom("fin.tiered_rates", args[0])
 	}
 	return core.Undefined, core.ErrArgCount
@@ -1312,7 +1316,12 @@ func finTieredRates(_ core.VM, args []core.Value) (core.Value, error) {
 // and `max`; with no argument, the zero table.
 //
 //kavun:fn tiered_charges slot=49 pure func() | func(string table) | func(array bands, decimal min, decimal max) fin.tiered_charges
-func finTieredCharges(_ core.VM, args []core.Value) (core.Value, error) {
+func finTieredCharges(vm core.VM, args []core.Value) (core.Value, error) {
+	if len(args) > 0 {
+		if err := chargeTable(vm, "fin.tiered_charges", args[0], int64(unsafe.Sizeof(fin128.ChargeBand{}))); err != nil {
+			return core.Undefined, err
+		}
+	}
 	return NewTieredChargesFrom("fin.tiered_charges", args)
 }
 
@@ -1320,11 +1329,14 @@ func finTieredCharges(_ core.VM, args []core.Value) (core.Value, error) {
 // zero-rate table.
 //
 //kavun:fn dated_rates slot=50 pure func([string | array table]) fin.dated_rates
-func finDatedRates(_ core.VM, args []core.Value) (core.Value, error) {
+func finDatedRates(vm core.VM, args []core.Value) (core.Value, error) {
 	switch len(args) {
 	case 0:
 		return NewDatedRatesValue(DatedRatesDefault), nil
 	case 1:
+		if err := chargeTable(vm, "fin.dated_rates", args[0], int64(unsafe.Sizeof(fin128.DatedRateBand{}))); err != nil {
+			return core.Undefined, err
+		}
 		return NewDatedRatesFrom("fin.dated_rates", args[0])
 	}
 	return core.Undefined, core.ErrArgCount
@@ -1334,11 +1346,14 @@ func finDatedRates(_ core.VM, args []core.Value) (core.Value, error) {
 // the zero table.
 //
 //kavun:fn dated_charges slot=51 pure func([string | array table]) fin.dated_charges
-func finDatedCharges(_ core.VM, args []core.Value) (core.Value, error) {
+func finDatedCharges(vm core.VM, args []core.Value) (core.Value, error) {
 	switch len(args) {
 	case 0:
 		return NewDatedChargesValue(DatedChargesDefault), nil
 	case 1:
+		if err := chargeTable(vm, "fin.dated_charges", args[0], int64(unsafe.Sizeof(fin128.DatedAmountBand{}))); err != nil {
+			return core.Undefined, err
+		}
 		return NewDatedChargesFrom("fin.dated_charges", args[0])
 	}
 	return core.Undefined, core.ErrArgCount

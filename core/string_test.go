@@ -246,8 +246,9 @@ func TestStringMembersAgreeWithRunes(t *testing.T) {
 }
 
 // TestStringMembersDoNotDecodeReceiver pins the performance contract of the in-place string members: no
-// allocation proportional to the receiver. What remains is the result — one *string header behind Value.Ptr for a
-// substring, the run set for a match member — never a decoded copy of the receiver.
+// allocation proportional to the receiver. What remains is the result — for a substring one *string header behind
+// Value.Ptr (these receivers are small, so their pieces share them: core.Substring, core.SmallStringShare), the run
+// set for a match member — never a decoded copy of the receiver.
 func TestStringMembersDoNotDecodeReceiver(t *testing.T) {
 	s := core.NewStringValue("abcdef")
 	padded := core.NewStringValue("  abcdef  ")

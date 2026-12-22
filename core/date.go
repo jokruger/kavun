@@ -301,7 +301,7 @@ func dateShiftDays(d civil.Date, n int64) (Value, error) {
 }
 
 // PURE by contract
-func dateTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func dateTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	d := DateOf(v)
 	if reflected {
 		// n + d: days, as d + n (a byte widens to int)
@@ -339,7 +339,7 @@ func dateTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		}
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 	}
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // dateStartIn is the first instant whose wall-clock date in loc is d: midnight when midnight exists (the earlier

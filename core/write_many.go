@@ -25,9 +25,10 @@ import (
 // AssignIndexMany).
 //
 // items is only read — it may be the VM's stack. Nothing proportional to a range among the keys is allocated before
-// the count matched len(v).
+// the count matched len(v), and then the write is a count-driven request to vm's memory budget (its key and value
+// buffers and the entries it writes, charged before the make; nil vm: no budget).
 // IMPURE by contract (mutates recv)
-func WriteMany(recv Value, items []Value, v Value) error {
+func WriteMany(vm VM, recv Value, items []Value, v Value) error {
 	n, err := multiWriteLen(v)
 	if err != nil {
 		return err
@@ -54,6 +55,9 @@ func WriteMany(recv Value, items []Value, v Value) error {
 		return assignIndexMany(recv, nil, nil) // writes nothing, but a receiver that is not assignable raises
 	}
 	if _, err := seq.AllocLen("multi-write", n); err != nil {
+		return err
+	}
+	if err := Charge(vm, "multi-write", n*2*ValueSize+MapWriteCharge(recv, int(n))); err != nil { // keys and values read, the entries
 		return err
 	}
 	keys := make([]Value, 0, n)

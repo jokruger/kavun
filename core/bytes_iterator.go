@@ -13,6 +13,8 @@ const bytesIteratorTypeName = "bytes-iterator"
 type BytesIterator struct {
 	Elements []byte
 	i        int
+	src      *Bytes   // the bytes iterated, through which the memory walk counts the elements once; nil when made from a slice
+	mark     heldMark // the memory walk's visit mark (core/held.go)
 }
 
 func NewBytesIteratorValue(elems []byte) Value {

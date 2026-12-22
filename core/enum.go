@@ -117,7 +117,8 @@ func NewEnumOf(name string, at Loc, valueType *TypeSet, elems []EnumElementDecl)
 		if v.Type == value.Undefined {
 			v = Undefined
 		}
-		v.MarkImmutableDeep()
+		// bounded already: a host's values are deep copies (Copy raises past the bound), the compiler's are constants
+		_ = v.MarkImmutableDeep()
 		e.values[i] = v
 		e.index[d.Identifier] = i
 		e.nameIndex[e.names[i]] = i
@@ -659,7 +660,7 @@ func enumTypeEqual(v Value, other Value, final bool) bool {
 // enumTypeBinaryOp orders two elements of one enum by declaration; every other operator, and an order against
 // anything else, raises.
 // PURE by contract
-func enumTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func enumTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, enumOperandError(op, other, v, other)
 	}
@@ -684,13 +685,13 @@ func enumTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 	if other.Type == value.String || other.Type == value.Runes || other.Type == value.Bytes {
 		return Undefined, enumOperandError(op, v, other, other) // joined with text: the text decides, not the element
 	}
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // enumTypeIterator is the namespace's for-in, `for e in status`: the elements in declaration order (the compiler
 // refuses the two-variable form).
 // PURE by contract (constructs fresh iterator; the iterator only reads the elements)
-func enumTypeIterator(v Value) (Value, error) {
+func enumTypeIterator(vm VM, v Value) (Value, error) {
 	if !IsEnumTypeValue(v) {
 		return Undefined, errs.NewNotIterableError(v.TypeName())
 	}
@@ -994,10 +995,10 @@ func registeredEnumValue(name, id string, v Value) (Value, error) {
 	if v.Type == value.Undefined {
 		return Undefined, nil
 	}
-	if bad, ok := nonConstantPart(v); ok {
+	if bad, ok := nonConstantPart(v, 0); ok {
 		return Undefined, fmt.Errorf("enum %q: element %s: a value is constant data (undefined, a bool, a number, text, a date, a time, an array or a record of such values), not a %s", name, id, bad)
 	}
-	c, err := v.Copy(true)
+	c, err := v.Copy(nil, true)
 	if err != nil {
 		return Undefined, fmt.Errorf("enum %q: element %s: %w", name, id, err)
 	}
@@ -1005,22 +1006,26 @@ func registeredEnumValue(name, id string, v Value) (Value, error) {
 }
 
 // nonConstantPart answers the type name of the first part of v that is no constant data (registeredEnumValue), false
-// when every part is.
-func nonConstantPart(v Value) (string, bool) {
+// when every part is; depth is v's nesting level — a value nested past MaxNestingDepth (one holding itself
+// included) is refused as such.
+func nonConstantPart(v Value, depth int) (string, bool) {
+	if (v.Type == value.Array || v.Type == value.Record) && depth >= MaxNestingDepth {
+		return "value nested deeper than " + strconv.Itoa(MaxNestingDepth) + " levels", true
+	}
 	switch v.Type {
 	case value.Undefined, value.Bool, value.Int, value.Float, value.Decimal, value.String, value.Rune, value.Byte,
 		value.Runes, value.Bytes, value.Date, value.Time:
 		return "", false
 	case value.Array:
 		for _, x := range (*Array)(v.Ptr).Elements {
-			if bad, ok := nonConstantPart(x); ok {
+			if bad, ok := nonConstantPart(x, depth+1); ok {
 				return bad, true
 			}
 		}
 		return "", false
 	case value.Record:
 		for _, k := range slices.Sorted(maps.Keys((*Record)(v.Ptr).Elements)) {
-			if bad, ok := nonConstantPart((*Record)(v.Ptr).Elements[k]); ok {
+			if bad, ok := nonConstantPart((*Record)(v.Ptr).Elements[k], depth+1); ok {
 				return bad, true
 			}
 		}
@@ -1256,7 +1261,7 @@ func (p *EnumParser) Call(args []Value) (Value, error) {
 	if len(args) == 2 {
 		return args[1], nil
 	}
-	e := errs.NewConversionError(DeclaredTypeName(args[0]), p.enum.name, fmt.Sprintf("(%s) %s reads as no element", p.fn, NewStringValue(s).String()))
+	e := errs.NewConversionError(DeclaredTypeName(args[0]), p.enum.name, fmt.Sprintf("(%s) %s reads as no element", p.fn, RenderCapped(NewStringValue(s), MaxMessageLen)))
 	if hint.Quotable(s) {
 		if near := hint.DidYouMeanQuoted(normaliseEnumText(s), p.nearOnes, func(k string) string { return NewStringValue(p.idOf[k]).String() }); near != "" {
 			e.Hint = func() string { return near }

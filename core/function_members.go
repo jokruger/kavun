@@ -63,7 +63,8 @@ func functionIsSame(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if !IsFunctionValue(args[0]) {
 		return Undefined, paramTypeError(id.String(), "other", value.FunctionName, args[0])
 	}
-	return BoolValue(SameFunction(v, args[0])), nil
+	same, err := sameFunctionAt(v, args[0], 0)
+	return BoolValue(same), err
 }
 
 // Render the function per the [format mini-language](kavun:doc/format_mini_language).
@@ -77,8 +78,8 @@ func functionIsSame(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func functionFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func functionFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver — a function is always immutable, so a copy of any depth is the function itself.

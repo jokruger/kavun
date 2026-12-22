@@ -13,6 +13,8 @@ const arrayIteratorTypeName = "array-iterator"
 type ArrayIterator struct {
 	Elements []Value
 	i        int
+	src      *Array   // the array iterated, through which the memory walk counts the elements once; nil when made from a slice
+	mark     heldMark // the memory walk's visit mark (core/held.go)
 }
 
 func NewArrayIteratorValue(elems []Value) Value {

@@ -45,8 +45,8 @@ func floatIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func floatFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func floatFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver — a `float` is always immutable.

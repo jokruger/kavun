@@ -758,7 +758,13 @@ func evalConstantExprUnsafe(expr ast.Expression, fset *ast.SourceFileSet) (core.
 	defer cancel()
 
 	globals := make([]core.Value, vm.GlobalsSize)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	// a memory budget too: a folded constant is part of the bytecode, never charged to a run's budget, so only a
+	// small result is folded — a request past the budget is refused before its make, and a run that charged more
+	// than it in all is not folded (the expression is kept as written, and the run charges what it builds)
+	machine, err := vm.NewVM(vm.Limits{MaxMemory: foldMaxMemory})
+	if err != nil {
+		return core.Undefined, false
+	}
 	machine.Reset(bc, globals)
 
 	ch := make(chan error, 1)
@@ -780,12 +786,16 @@ func evalConstantExprUnsafe(expr ast.Expression, fset *ast.SourceFileSet) (core.
 	case runErr = <-ch:
 	}
 
-	if runErr != nil {
+	if runErr != nil || machine.Usage().Allocated > foldMaxMemory {
 		return core.Undefined, false
 	}
 
 	return globals[sym.Index], true
 }
+
+// foldMaxMemory is the most a speculative fold's run may build (vm.Limits.MaxMemory, and the bytes it charged): a
+// folded constant is code, outside every run's memory budget, so it stays small.
+const foldMaxMemory = 64 << 10
 
 // isTerminatorStmt returns true when s always exits the containing block.
 func isTerminatorStmt(s ast.Statement) bool {

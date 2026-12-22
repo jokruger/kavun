@@ -34,21 +34,26 @@ import (
 // `concat`/`push` and `reverse()` once at the end.
 //
 //kavun:member concat pure func(array ...xs) array
-func arrayConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayTypeConcat(v, id.String(), "push", args, false)
+func arrayConcat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayTypeConcat(vm, v, id.String(), "push", args, false)
 }
 
 // Join the argument arrays at the front, in argument order; see [`concat`](#concat).
 //
 //kavun:member concat_first pure func(array ...xs) array
-func arrayConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	items, err := arrayConcatItems(id.String(), "push_first", args)
+func arrayConcatFirst(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	n, err := arrayConcatItems(name, "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
-	out := make([]Value, 0, len(items)+len(elems))
-	out = append(out, items...)
+	total, err := chargeSum(vm, name, int64(n)+int64(len(elems)), ArrayFootprint)
+	if err != nil {
+		return Undefined, err
+	}
+	out := make([]Value, 0, total)
+	out = arrayAppendItems(out, args)
 	out = append(out, elems...)
 	return NewArrayValue(out, false), nil
 }
@@ -63,8 +68,11 @@ func arrayConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member push pure func(any ...items) array
-func arrayPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayPush(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, id.String(), ArrayFootprint(len(elems)+len(args))); err != nil {
+		return Undefined, err
+	}
 	out := make([]Value, 0, len(elems)+len(args))
 	out = append(out, elems...)
 	out = append(out, args...)
@@ -74,8 +82,11 @@ func arrayPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 //
 //kavun:member push_first pure func(any ...items) array
-func arrayPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayPushFirst(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, id.String(), ArrayFootprint(len(args)+len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]Value, 0, len(args)+len(elems))
 	out = append(out, args...)
 	out = append(out, elems...)
@@ -94,13 +105,20 @@ func arrayPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member insert pure func(int i, any ...items) array
-func arrayInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayInsert(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	at, err := readEditPos("insert", args, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
-	return NewArrayValue(slices.Insert(slices.Clone(elems), at, args[1:]...), false), nil
+	if err := Charge(vm, "insert", ArrayFootprint(len(elems)+len(args)-1)); err != nil {
+		return Undefined, err
+	}
+	out := make([]Value, 0, len(elems)+len(args)-1)
+	out = append(out, elems[:at]...)
+	out = append(out, args[1:]...)
+	out = append(out, elems[at:]...)
+	return NewArrayValue(out, false), nil
 }
 
 // Removes `delete_count` elements at `start`, then inserts the items there.
@@ -118,7 +136,7 @@ func arrayInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member splice pure func(int start = 0) | func(int start, int delete_count, any ...items) array
-func arraySplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arraySplice(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	start, end, err := readSpliceRange("splice", args, len(elems))
 	if err != nil {
@@ -127,6 +145,9 @@ func arraySplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	var items []Value
 	if len(args) > 2 {
 		items = args[2:]
+	}
+	if err := Charge(vm, "splice", ArrayFootprint(start+len(items)+len(elems)-end)); err != nil {
+		return Undefined, err
 	}
 	out := make([]Value, 0, start+len(items)+len(elems)-end)
 	out = append(out, elems[:start]...)
@@ -155,8 +176,8 @@ func arraySplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member remove pure func(any x, any ...more) array
-func arrayRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayFiltered("remove", "remove_if", v, args, false)
+func arrayRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayFiltered(vm, "remove", "remove_if", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -175,8 +196,8 @@ func arrayRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member keep pure func(any x, any ...more) array
-func arrayKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayFiltered("keep", "keep_if", v, args, true)
+func arrayKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayFiltered(vm, "keep", "keep_if", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -235,8 +256,8 @@ func arrayKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member separate pure func(any x, any ...more) array kept, array rest
-func arraySeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arraySeparated(id.String(), v, args)
+func arraySeparate(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arraySeparated(vm, id.String(), v, args)
 }
 
 // Sort the elements into two piles in one pass: `[passing the test, the rest]`.
@@ -276,14 +297,14 @@ func arraySeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member contains pure func(any x, any ...more) bool
-func arrayContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	set, err := arrayReadElements("contains", "contains_if or any", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
 	for _, e := range (*Array)(v.Ptr).Elements {
-		if arrayInSet(e, set) {
-			return True, nil
+		if in, err := arrayInSet(vm, e, set); in || err != nil {
+			return BoolValue(in), err
 		}
 	}
 	return False, nil
@@ -321,14 +342,14 @@ func arrayContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member contains_only pure func(any x, any ...more) bool
-func arrayContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayContainsOnly(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	set, err := arrayReadElements("contains_only", "contains_only_if or all", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
 	for _, e := range (*Array)(v.Ptr).Elements {
-		if !arrayInSet(e, set) {
-			return False, nil
+		if in, err := arrayInSet(vm, e, set); !in || err != nil {
+			return False, err
 		}
 	}
 	return True, nil
@@ -363,14 +384,18 @@ func arrayContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 // ```
 //
 //kavun:member count pure func(any x, any ...more) int
-func arrayCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	set, err := arrayReadElements("count", "count_if", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
 	n := int64(0)
 	for _, e := range (*Array)(v.Ptr).Elements {
-		if arrayInSet(e, set) {
+		in, err := arrayInSet(vm, e, set)
+		if err != nil {
+			return Undefined, err
+		}
+		if in {
 			n++
 		}
 	}
@@ -478,24 +503,24 @@ func arrayNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member index pure func(any x[, int ?default]) int ?index
-func arrayIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	args, err := withDefault(args, 1, intDefault(v.Type, "index"), func() error { return arrayNeedle("index", "index_if", args[0]) })
 	if err != nil {
 		return Undefined, err
 	}
-	return arrayLocate("index", "index_if", v, args, false)
+	return arrayLocate(vm, "index", "index_if", v, args, false)
 }
 
 // Answer the last position of an element equal to `x`; a miss raises `not_found` unless the `default` is given;
 // see [`index`](#index).
 //
 //kavun:member index_last pure func(any x[, int ?default]) int ?index
-func arrayIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	args, err := withDefault(args, 1, intDefault(v.Type, "index_last"), func() error { return arrayNeedle("index_last", "index_last_if", args[0]) })
 	if err != nil {
 		return Undefined, err
 	}
-	return arrayLocate("index_last", "index_last_if", v, args, true)
+	return arrayLocate(vm, "index_last", "index_last_if", v, args, true)
 }
 
 // Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is
@@ -558,8 +583,8 @@ func arrayIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member trim pure func(any ...set) array
-func arrayTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayTrimmed("trim", "trim_if", v, args, true, true)
+func arrayTrim(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayTrimmed(vm, "trim", "trim_if", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -569,8 +594,8 @@ func arrayTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Drop the leading elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_start pure func(any ...set) array
-func arrayTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayTrimmed("trim_start", "trim_start_if", v, args, true, false)
+func arrayTrimStart(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayTrimmed(vm, "trim_start", "trim_start_if", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -580,8 +605,8 @@ func arrayTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Drop the trailing elements that belong to the set (`undefined` with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_end pure func(any ...set) array
-func arrayTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayTrimmed("trim_end", "trim_end_if", v, args, false, true)
+func arrayTrimEnd(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayTrimmed(vm, "trim_end", "trim_end_if", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -609,7 +634,7 @@ func arrayTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewArrayValue(slices.Clone(elems[lo:hi]), false), nil
+	return arrayClonedValue(vm, id.String(), elems[lo:hi])
 }
 
 // Drop the leading run of elements that pass the test; see [`trim_if`](#trim_if).
@@ -622,7 +647,7 @@ func arrayTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 	if err != nil {
 		return Undefined, err
 	}
-	return NewArrayValue(slices.Clone(elems[lo:]), false), nil
+	return arrayClonedValue(vm, id.String(), elems[lo:])
 }
 
 // Drop the trailing run of elements that pass the test; see [`trim_if`](#trim_if).
@@ -633,7 +658,7 @@ func arrayTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewArrayValue(slices.Clone(elems[:hi]), false), nil
+	return arrayClonedValue(vm, id.String(), elems[:hi])
 }
 
 // Answer the leading run of elements that pass the test.
@@ -655,7 +680,7 @@ func arrayTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewArrayValue(slices.Clone(elems[:lo]), false), nil
+	return arrayClonedValue(vm, id.String(), elems[:lo])
 }
 
 // Answer the elements after the leading run that passes the test; the same operation as
@@ -667,7 +692,7 @@ func arrayDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewArrayValue(slices.Clone(elems[lo:]), false), nil
+	return arrayClonedValue(vm, id.String(), elems[lo:])
 }
 
 // Remove the run — or the longest of a set of runs — once, anchored at the front; absent → unchanged.
@@ -684,8 +709,8 @@ func arrayDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member remove_prefix pure func(array x, array ...more) array
-func arrayRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayWithoutAnchored("remove_prefix", v, args, false)
+func arrayRemovePrefix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayWithoutAnchored(vm, "remove_prefix", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -696,8 +721,8 @@ func arrayRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // [`remove_prefix`](#remove_prefix).
 //
 //kavun:member remove_suffix pure func(array x, array ...more) array
-func arrayRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayWithoutAnchored("remove_suffix", v, args, true)
+func arrayRemoveSuffix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayWithoutAnchored(vm, "remove_suffix", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -718,8 +743,8 @@ func arrayRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member has_prefix pure func(array x, array ...more) bool
-func arrayHasPrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	best, err := arrayAnchoredRun("has_prefix", v, args, false)
+func arrayHasPrefix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	best, err := arrayAnchoredRun(vm, "has_prefix", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -729,8 +754,8 @@ func arrayHasPrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Report whether the array ends with the run, or with any of a set of runs; see [`has_prefix`](#has_prefix).
 //
 //kavun:member has_suffix pure func(array x, array ...more) bool
-func arrayHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	best, err := arrayAnchoredRun("has_suffix", v, args, true)
+func arrayHasSuffix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	best, err := arrayAnchoredRun(vm, "has_suffix", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -752,8 +777,8 @@ func arrayHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member replace pure func(any old, any new) array
-func arrayReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayReplaced("replace", "replace_if", v, args)
+func arrayReplace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayReplaced(vm, "replace", "replace_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -795,8 +820,8 @@ func arrayReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member pad_start pure func(int n, any ?fill) array
-func arrayPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayPadded("pad_start", v, args, true)
+func arrayPadStart(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayPadded(vm, "pad_start", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -806,8 +831,8 @@ func arrayPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 //
 //kavun:member pad_end pure func(int n, any ?fill) array
-func arrayPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := arrayPadded("pad_end", v, args, false)
+func arrayPadEnd(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := arrayPadded(vm, "pad_end", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -834,7 +859,12 @@ func arrayMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, "map", ArrayFootprint(len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]Value, len(elems))
+	PushRootFixed(vm, out) // the results so far, while the next callback runs
+	defer PopRoot(vm)
 	for i, e := range elems {
 		out[i], err = cb.Call(i, e)
 		if err != nil {
@@ -862,7 +892,15 @@ func arrayFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	// built in steps: an answer may be one shared array, n times over, so every step is charged before it, against
+	// the cumulative result (the first step: room for every element)
+	var g Growth
+	if err := g.Grow(vm, "flat_map", ArrayFootprint(len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]Value, 0, len(elems))
+	PushRoot(vm, &out) // the results so far, while the next callback runs
+	defer PopRoot(vm)
 	for i, e := range elems {
 		res, err := cb.Call(i, e)
 		if err != nil {
@@ -871,7 +909,15 @@ func arrayFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		switch res.Type {
 		case value.Undefined:
 		case value.Array:
-			out = append(out, (*Array)(res.Ptr).Elements...)
+			add := (*Array)(res.Ptr).Elements
+			n, err := seq.AllocLen("flat_map", int64(len(out))+int64(len(add)))
+			if err != nil {
+				return Undefined, err
+			}
+			if err := g.Grow(vm, "flat_map", ArrayFootprint(n)); err != nil {
+				return Undefined, err
+			}
+			out = append(out, add...)
 		default:
 			out = append(out, res)
 		}
@@ -894,6 +940,10 @@ func arrayReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	acc, cb, err := readReduceArgs(vm, args)
 	if err != nil {
 		return Undefined, err
+	}
+	if !cb.argsOnStack() { // the accumulator, while a callback runs
+		PushRootFixed(vm, cb.buf[:])
+		defer PopRoot(vm)
 	}
 	for i, e := range (*Array)(v.Ptr).Elements {
 		acc, err = cb.Call(acc, i, e)
@@ -950,8 +1000,8 @@ func arrayForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member sort pure func() array
-func arraySort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayFnSort(id.String(), v, false, false)
+func arraySort(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayFnSort(vm, id.String(), v, false, false)
 }
 
 // Sort the elements in descending order; they must be mutually comparable.
@@ -966,8 +1016,8 @@ func arraySort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member rsort pure func() array
-func arrayRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayFnSort(id.String(), v, false, true)
+func arrayRsort(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayFnSort(vm, id.String(), v, false, true)
 }
 
 // Sort the elements by what `fn` answers for each; later functions break ties.
@@ -1128,17 +1178,32 @@ func arrayGroupBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	// the groups' elements: every element once (the groups' map is the pass's own, bounded by the elements held;
+	// the result's map and the groups' bodies are charged once their number is known)
+	if err := Charge(vm, name, int64(len((*Array)(v.Ptr).Elements))*ValueSize); err != nil {
+		return Undefined, err
+	}
 	groups := map[string][]Value{}
+	var keys []Value // the callback's answer for each key, as the groups' keys hold it, while the next callback runs
+	PushRoot(vm, &keys)
+	defer PopRoot(vm)
 	for i, e := range (*Array)(v.Ptr).Elements {
 		res, err := cb.Call(i, e)
 		if err != nil {
 			return Undefined, err
 		}
-		k, err := arrayGroupKey(name, cb, res)
+		k, err := arrayGroupKey(vm, name, cb, res)
 		if err != nil {
 			return Undefined, err
 		}
-		groups[k] = append(groups[k], e)
+		g, seen := groups[k]
+		if !seen {
+			keys = append(keys, res)
+		}
+		groups[k] = append(g, e)
+	}
+	if err := Charge(vm, name, arrayGroupsSize(len(groups), groupKeyOctets(groups))); err != nil {
+		return Undefined, err
 	}
 	m := make(map[string]Value, len(groups))
 	for k, g := range groups {
@@ -1168,16 +1233,25 @@ func arrayCountBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	counts := map[string]int64{}
+	var keys []Value // the callback's answer for each key, as the counts' keys hold it, while the next callback runs
+	PushRoot(vm, &keys)
+	defer PopRoot(vm)
 	for i, e := range (*Array)(v.Ptr).Elements {
 		res, err := cb.Call(i, e)
 		if err != nil {
 			return Undefined, err
 		}
-		k, err := arrayGroupKey(name, cb, res)
+		k, err := arrayGroupKey(vm, name, cb, res)
 		if err != nil {
 			return Undefined, err
 		}
+		if _, seen := counts[k]; !seen {
+			keys = append(keys, res)
+		}
 		counts[k]++
+	}
+	if err := Charge(vm, name, MapFootprint(len(counts), groupKeyOctets(counts))); err != nil {
+		return Undefined, err
 	}
 	m := make(map[string]Value, len(counts))
 	for k, n := range counts {
@@ -1189,9 +1263,12 @@ func arrayCountBy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // Reverse the order of the elements; see [`sort`](#sort).
 //
 //kavun:member reverse pure func() array
-func arrayReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayReverse(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Array)(v.Ptr)
 	n := len(o.Elements)
+	if err := Charge(vm, id.String(), ArrayFootprint(n)); err != nil {
+		return Undefined, err
+	}
 	t := make([]Value, n)
 	for i, x := range o.Elements {
 		t[n-1-i] = x
@@ -1215,8 +1292,8 @@ func arrayReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member dedup pure func() array
-func arrayDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	out, err := arrayDeduped(id.String(), (*Array)(v.Ptr).Elements)
+func arrayDedup(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := arrayDeduped(vm, id.String(), (*Array)(v.Ptr).Elements)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1238,8 +1315,8 @@ func arrayDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member unique pure func() array
-func arrayUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	out, err := arrayUniqueElements(id.String(), (*Array)(v.Ptr).Elements)
+func arrayUnique(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := arrayUniqueElements(vm, id.String(), (*Array)(v.Ptr).Elements)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1258,7 +1335,7 @@ func arrayUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member flatten pure func(int depth = 1) array
-func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayFlatten(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "flatten"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1275,12 +1352,20 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 			depth = int(d)
 		}
 	}
+	// the result's length is a SUM over the tree, which sharing makes far larger than what the run holds: counted
+	// (and charged as it grows, held to seq.MaxSequenceLen) before anything is built
 	o := (*Array)(v.Ptr)
-	out := make([]Value, 0, len(o.Elements))
-	out = flattenAppend(out, o.Elements, depth)
-	arr := make([]Value, len(out))
-	copy(arr, out)
-	return NewArrayValue(arr, false), nil
+	var g Growth
+	total := int64(0)
+	var path map[*Array]bool // an unbounded walk's arrays on the way down, the receiver first (flattenCount)
+	if depth < 0 {
+		path = map[*Array]bool{o: true}
+	}
+	if err := flattenCount(vm, name, o.Elements, depth, &g, &total, path, 0); err != nil {
+		return Undefined, err
+	}
+	out := flattenAppend(make([]Value, 0, int(total)), o.Elements, depth)
+	return NewArrayValue(out, false), nil
 }
 
 // Reorder the elements randomly, drawing from a [`rand.generator`](kavun:type/rand.generator) — required, because a
@@ -1301,6 +1386,9 @@ func arrayFlatten(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member shuffle impure func(rand.generator g) array
 func arrayShuffle(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	if err := Charge(vm, id.String(), ArrayFootprint(len((*Array)(v.Ptr).Elements))); err != nil {
+		return Undefined, err
+	}
 	out := slices.Clone((*Array)(v.Ptr).Elements)
 	if err := shuffleWith(vm, id, args[0], out); err != nil {
 		return Undefined, err
@@ -1400,7 +1488,7 @@ func arrayLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member min pure func([any default]) any
-func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayMin(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
@@ -1415,7 +1503,7 @@ func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 	e := o.Elements[0]
 	for i := 1; i < len(o.Elements); i++ {
-		less, err := o.Elements[i].BinaryOp(tokens.Less, e)
+		less, err := o.Elements[i].BinaryOp(vm, tokens.Less, e)
 		if err != nil {
 			return Undefined, err
 		}
@@ -1442,7 +1530,7 @@ func arrayMin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member max pure func([any default]) any
-func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayMax(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
@@ -1457,7 +1545,7 @@ func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 
 	e := o.Elements[0]
 	for i := 1; i < len(o.Elements); i++ {
-		greater, err := o.Elements[i].BinaryOp(tokens.Greater, e)
+		greater, err := o.Elements[i].BinaryOp(vm, tokens.Greater, e)
 		if err != nil {
 			return Undefined, err
 		}
@@ -1484,7 +1572,7 @@ func arrayMax(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member sum pure func([any default]) any
-func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arraySum(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
@@ -1500,7 +1588,7 @@ func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	var err error
 	s := o.Elements[0]
 	for i := 1; i < len(o.Elements); i++ {
-		s, err = s.BinaryOp(tokens.Add, o.Elements[i])
+		s, err = s.BinaryOp(vm, tokens.Add, o.Elements[i])
 		if err != nil {
 			return Undefined, err
 		}
@@ -1520,7 +1608,7 @@ func arraySum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member avg pure func([any default]) any
-func arrayAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayAvg(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
@@ -1536,14 +1624,14 @@ func arrayAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	var err error
 	sum := o.Elements[0]
 	for i := 1; i < len(o.Elements); i++ {
-		sum, err = sum.BinaryOp(tokens.Add, o.Elements[i])
+		sum, err = sum.BinaryOp(vm, tokens.Add, o.Elements[i])
 		if err != nil {
 			return Undefined, err
 		}
 	}
 
 	length := IntValue(int64(len(o.Elements)))
-	avg, err := sum.BinaryOp(tokens.Quo, length)
+	avg, err := sum.BinaryOp(vm, tokens.Quo, length)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1584,12 +1672,12 @@ func arrayIsEmpty(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member slice pure func(int ?start, int ?end) array
-func arraySlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arraySlice(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e, 0)
+	return v.Slice(vm, s, e, 0)
 }
 
 // Answer the elements from `start` to `end` as a view sharing the receiver's storage, so mutation flows both ways.
@@ -1629,6 +1717,8 @@ func arraySliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	res := NewArrayValue(elems[si:ei], v.Immutable)
 	(*Array)(res.Ptr).IsView = true
+	(*Array)(res.Ptr).backing = viewBacking(elems, (*Array)(v.Ptr).backing)
+	markViewed(v)
 	return res, nil
 }
 
@@ -1661,13 +1751,13 @@ func arraySliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member cut pure func(int ...widths) array
-func arrayCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayCut(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), false)
 	if err != nil {
 		return Undefined, err
 	}
-	return arrayPieces(elems, ends), nil
+	return arrayPieces(vm, id.String(), elems, ends)
 }
 
 // Cut into exactly the pieces of the given widths, which must cover the array: `k` widths answer `k` arrays.
@@ -1687,13 +1777,13 @@ func arrayCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member cut_exact pure func(int ...widths) array
-func arrayCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayCutExact(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), true)
 	if err != nil {
 		return Undefined, err
 	}
-	return arrayPieces(elems, ends), nil
+	return arrayPieces(vm, id.String(), elems, ends)
 }
 
 // Split into arrays of up to `n` elements, each a copy.
@@ -1709,7 +1799,7 @@ func arrayCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member chunk pure func(int n) array
-func arrayChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayChunk(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk", args)
 	if err != nil {
 		return Undefined, err
@@ -1719,7 +1809,10 @@ func arrayChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if size < int64(step) {
 		step = int(size)
 	}
-	chunks := make([]Value, 0)
+	if err := Charge(vm, "chunk", arrayChunksSize(len(elems), step, true)); err != nil {
+		return Undefined, err
+	}
+	chunks := make([]Value, 0, arrayChunkCount(len(elems), step))
 	for start := 0; start < len(elems); start += step {
 		chunks = append(chunks, NewArrayValue(slices.Clone(elems[start:min(start+step, len(elems))]), false))
 	}
@@ -1740,7 +1833,7 @@ func arrayChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member chunk_view pure func(int n) array
-func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayChunkView(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk_view", args)
 	if err != nil {
 		return Undefined, err
@@ -1750,10 +1843,16 @@ func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if size < int64(step) {
 		step = int(size)
 	}
-	chunks := make([]Value, 0)
+	if err := Charge(vm, "chunk_view", arrayChunksSize(len(elems), step, false)); err != nil {
+		return Undefined, err
+	}
+	chunks := make([]Value, 0, arrayChunkCount(len(elems), step))
+	backing := viewBacking(elems, (*Array)(v.Ptr).backing)
+	markViewed(v)
 	for start := 0; start < len(elems); start += step {
 		c := NewArrayValue(elems[start:min(start+step, len(elems))], v.Immutable)
 		(*Array)(c.Ptr).IsView = true
+		(*Array)(c.Ptr).backing = backing
 		chunks = append(chunks, c)
 	}
 	return NewArrayValue(chunks, false), nil
@@ -1779,19 +1878,19 @@ func arrayChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member join pure func(string | runes | bytes sep = "") string | runes | bytes
-func arrayJoin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayJoin(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
 	o := (*Array)(v.Ptr)
 	if len(args) == 0 {
-		s, err := joinElementsToString(o.Elements, "")
+		s, err := joinElementsToStringCharged(vm, "join", o.Elements, "")
 		if err != nil {
 			return Undefined, err
 		}
 		return NewStringValue(s), nil
 	}
-	return joinSeqWithSep(o.Elements, args[0], "join")
+	return joinSeqWithSep(vm, o.Elements, args[0], "join")
 }
 
 // Concatenate the array with itself `n` times; `a * n` is the operator form.
@@ -1808,7 +1907,7 @@ func arrayJoin(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member repeat pure func(int n) array
-func arrayRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayRepeat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Array)(v.Ptr)
 	n, err := parseRepeatCount(name, args)
@@ -1819,6 +1918,9 @@ func arrayRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	sl := len(src)
 	total, err := seq.RepeatTotal(name, n, sl)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, ArrayFootprint(total)); err != nil {
 		return Undefined, err
 	}
 	out := make([]Value, total)
@@ -1848,12 +1950,16 @@ func arrayRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member string pure func([string ?default]) string ?value
-func arrayString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayString(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("string", "string"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Array)(v.Ptr)
+	// the symbols, then their text: a symbol per element
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))+StringFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	// the element step is the rune conversion (string and runes are one text),
 	// so ["a","b"].string() raises — join() is the concatenative spelling
 	rs, err := ElementsToRunes(id.String(), o.Elements)
@@ -1863,12 +1969,15 @@ func arrayString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Convert each element to one symbol of a `runes`; see [`string`](#string).
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func arrayRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayRunes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Array)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	rs, err := ElementsToRunes(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewRunesValue(rs, false) })
 }
@@ -1876,12 +1985,15 @@ func arrayRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Convert each element to one octet of a `bytes`; see [`string`](#string).
 //
 //kavun:member bytes pure func([bytes ?default]) bytes ?value
-func arrayBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayBytes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Array)(v.Ptr)
+	if err := Charge(vm, id.String(), BytesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	bs, err := ElementsToBytes(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewBytesValue(bs, false) })
 }
@@ -1904,12 +2016,15 @@ func arrayBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member dict pure func([dict ?default]) dict ?value
-func arrayDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayDict(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("dict", "dict"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Array)(v.Ptr)
+	if err := Charge(vm, id.String(), MapFootprint(len(o.Elements), 0)); err != nil { // an entry per pair at most
+		return Undefined, err
+	}
 	m, err := ElementsToEntries(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewDictValue(m, false) })
 }
@@ -1917,12 +2032,15 @@ func arrayDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Read the elements as `[key, value]` entries of a `record`; see [`dict`](#dict).
 //
 //kavun:member record pure func([record ?default]) record ?value
-func arrayRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayRecord(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("record", "record"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Array)(v.Ptr)
+	if err := Charge(vm, id.String(), MapFootprint(len(o.Elements), 0)); err != nil { // an entry per pair at most
+		return Undefined, err
+	}
 	m, err := ElementsToEntries(id.String(), o.Elements)
 	return elementsConvResult(args, err, func() Value { return NewRecordValue(m, false) })
 }
@@ -1939,14 +2057,14 @@ func arrayRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member array pure func([array ?default]) array ?value
-func arrayArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayArray(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	// Never the receiver itself: a conversion does not borrow (is_view() would not report it); sharing is
 	// slice_view's job.
-	c, err := arrayTypeCopy(v, false)
+	c, err := arrayTypeCopy(vm, v, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1956,22 +2074,22 @@ func arrayArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Answer an independent deep copy.
 //
 //kavun:member copy pure func() array
-func arrayCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayTypeCopy(v, true)
+func arrayCopy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayTypeCopy(vm, v, true)
 }
 
 // Answer a copy with a fresh top level, nested values still shared.
 //
 //kavun:member copy_shallow pure func() array
-func arrayCopyShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayTypeCopy(v, false)
+func arrayCopyShallow(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayTypeCopy(vm, v, false)
 }
 
 // Answer a deep-immutable *copy*; the source and its aliases are untouched.
 //
 //kavun:member freeze pure func() array
-func arrayFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return v.Freeze()
+func arrayFreeze(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return v.Freeze(vm)
 }
 
 // Mark the header you hold immutable without detaching; reassign to see it (`a = a.freeze_shallow()`).
@@ -1984,8 +2102,8 @@ func arrayFreezeShallow(_ VM, v Value, id member.ID, args []Value) (Value, error
 // Render the value per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func arrayFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func arrayFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness, which is non-emptiness: `!!x` ⟺ `x != array()`.
@@ -2002,14 +2120,14 @@ func arrayIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // In-place twin of `concat`.
 //
 //kavun:member concat_in_place impure func(array ...xs) array
-func arrayConcatInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayTypeConcat(v, id.String(), "push", args, true)
+func arrayConcatInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayTypeConcat(vm, v, id.String(), "push", args, true)
 }
 
 // In-place twin of `concat_first`.
 //
 //kavun:member concat_first_in_place impure func(array ...xs) array
-func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func arrayConcatFirstInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2017,25 +2135,37 @@ func arrayConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := arrayConcatItems(name, "push_first", args)
+	n, err := arrayConcatItems(name, "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
 	o := (*Array)(v.Ptr)
-	o.Set(slices.Insert(o.Elements, 0, items...))
+	if _, err := seq.AllocLen(name, int64(len(o.Elements))+int64(n)); err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, int64(n+len(o.Elements))*ValueSize); err != nil { // always a new body, exact
+		return Undefined, err
+	}
+	// a new body: the operands (one may be the receiver itself) are read before it is installed
+	out := make([]Value, 0, n+len(o.Elements))
+	out = arrayAppendItems(out, args)
+	o.Set(append(out, o.Elements...))
 	return v, nil
 }
 
 // In-place twin of `push`.
 //
 //kavun:member push_in_place impure func(any ...items) array
-func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayPushInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError("push_in_place", v)
 	}
 	o := (*Array)(v.Ptr)
 	if o.IsView {
 		return Undefined, notResizableError("push_in_place", v)
+	}
+	if err := chargeGrowth(vm, "push_in_place", o.Elements, len(args), ValueSize); err != nil {
+		return Undefined, err
 	}
 	o.Set(append(o.Elements, args...))
 	return v, nil
@@ -2044,13 +2174,16 @@ func arrayPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `push_first`.
 //
 //kavun:member push_first_in_place impure func(any ...items) array
-func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayPushFirstInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if v.Immutable {
 		return Undefined, notMutableError("push_first_in_place", v)
 	}
 	o := (*Array)(v.Ptr)
 	if o.IsView {
 		return Undefined, notResizableError("push_first_in_place", v)
+	}
+	if err := chargeGrowth(vm, "push_first_in_place", o.Elements, len(args), ValueSize); err != nil {
+		return Undefined, err
 	}
 	o.Set(slices.Insert(o.Elements, 0, args...))
 	return v, nil
@@ -2059,7 +2192,7 @@ func arrayPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 // In-place twin of `insert`.
 //
 //kavun:member insert_in_place impure func(int i, any ...items) array
-func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayInsertInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2072,6 +2205,9 @@ func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if err != nil {
 		return Undefined, err
 	}
+	if err := chargeGrowth(vm, name, o.Elements, len(args)-1, ValueSize); err != nil {
+		return Undefined, err
+	}
 	o.Set(slices.Insert(o.Elements, at, args[1:]...))
 	return v, nil
 }
@@ -2079,7 +2215,7 @@ func arrayInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // In-place twin of `splice`.
 //
 //kavun:member splice_in_place impure func(int start = 0) | func(int start, int delete_count, any ...items) array
-func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arraySpliceInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2096,14 +2232,17 @@ func arraySpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if len(args) > 2 {
 		items = args[2:]
 	}
-	arraySpliceInto(o, start, end, items) // items is the caller's argument slice, only read
+	// items is the caller's argument slice, only read
+	if err := arraySpliceInto(vm, name, o, start, end, items); err != nil {
+		return Undefined, err
+	}
 	return v, nil
 }
 
 // In-place twin of `remove`.
 //
 //kavun:member remove_in_place impure func(any x, any ...more) array
-func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayRemoveInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2111,7 +2250,7 @@ func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	if err := arrayCompactFiltered(name, "remove_if_in_place", v, args, false); err != nil {
+	if err := arrayCompactFiltered(vm, name, "remove_if_in_place", v, args, false); err != nil {
 		return Undefined, err
 	}
 	return v, nil
@@ -2120,7 +2259,7 @@ func arrayRemoveInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // In-place twin of `keep`.
 //
 //kavun:member keep_in_place impure func(any x, any ...more) array
-func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayKeepInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "keep_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2128,7 +2267,7 @@ func arrayKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	if err := arrayCompactFiltered(name, "keep_if_in_place", v, args, true); err != nil {
+	if err := arrayCompactFiltered(vm, name, "keep_if_in_place", v, args, true); err != nil {
 		return Undefined, err
 	}
 	return v, nil
@@ -2171,15 +2310,15 @@ func arrayKeepIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // In-place twin of `sort`.
 //
 //kavun:member sort_in_place impure func() array
-func arraySortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayFnSort(id.String(), v, true, false)
+func arraySortInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayFnSort(vm, id.String(), v, true, false)
 }
 
 // In-place twin of `rsort`.
 //
 //kavun:member rsort_in_place impure func() array
-func arrayRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return arrayFnSort(id.String(), v, true, true)
+func arrayRsortInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return arrayFnSort(vm, id.String(), v, true, true)
 }
 
 // In-place twin of `sort_by`.
@@ -2253,7 +2392,7 @@ func arrayReverseInPlace(_ VM, v Value, id member.ID, args []Value) (Value, erro
 // In-place twin of `dedup`; a function element raises before anything changes.
 //
 //kavun:member dedup_in_place impure func() array
-func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayDedupInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "dedup_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2261,7 +2400,7 @@ func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	if err := arrayCompactDeduped(name, (*Array)(v.Ptr)); err != nil {
+	if err := arrayCompactDeduped(vm, name, (*Array)(v.Ptr)); err != nil {
 		return Undefined, err
 	}
 	return v, nil
@@ -2270,7 +2409,7 @@ func arrayDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // In-place twin of `unique`; a function element raises before anything changes.
 //
 //kavun:member unique_in_place impure func() array
-func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayUniqueInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "unique_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2278,7 +2417,7 @@ func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	if err := arrayCompactUnique(name, (*Array)(v.Ptr)); err != nil {
+	if err := arrayCompactUnique(vm, name, (*Array)(v.Ptr)); err != nil {
 		return Undefined, err
 	}
 	return v, nil
@@ -2287,7 +2426,7 @@ func arrayUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // In-place twin of `trim`.
 //
 //kavun:member trim_in_place impure func(any ...set) array
-func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayTrimInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2295,7 +2434,7 @@ func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	elems, lo, hi, err := arrayTrimSpan(name, "trim_if_in_place", v, args, true, true)
+	elems, lo, hi, err := arrayTrimSpan(vm, name, "trim_if_in_place", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2306,7 +2445,7 @@ func arrayTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `trim_start`.
 //
 //kavun:member trim_start_in_place impure func(any ...set) array
-func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayTrimStartInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_start_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2314,7 +2453,7 @@ func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	elems, lo, hi, err := arrayTrimSpan(name, "trim_start_if_in_place", v, args, true, false)
+	elems, lo, hi, err := arrayTrimSpan(vm, name, "trim_start_if_in_place", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2325,7 +2464,7 @@ func arrayTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 // In-place twin of `trim_end`.
 //
 //kavun:member trim_end_in_place impure func(any ...set) array
-func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayTrimEndInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "trim_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2333,7 +2472,7 @@ func arrayTrimEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	elems, lo, hi, err := arrayTrimSpan(name, "trim_end_if_in_place", v, args, false, true)
+	elems, lo, hi, err := arrayTrimSpan(vm, name, "trim_end_if_in_place", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2408,7 +2547,7 @@ func arrayTrimEndIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 // In-place twin of `remove_prefix`.
 //
 //kavun:member remove_prefix_in_place impure func(array x, array ...more) array
-func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayRemovePrefixInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_prefix_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2416,7 +2555,7 @@ func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	best, err := arrayAnchoredRun(name, v, args, false)
+	best, err := arrayAnchoredRun(vm, name, v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2429,7 +2568,7 @@ func arrayRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 // In-place twin of `remove_suffix`.
 //
 //kavun:member remove_suffix_in_place impure func(array x, array ...more) array
-func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayRemoveSuffixInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "remove_suffix_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2437,7 +2576,7 @@ func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	best, err := arrayAnchoredRun(name, v, args, true)
+	best, err := arrayAnchoredRun(vm, name, v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2450,12 +2589,12 @@ func arrayRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 // In-place twin of `replace`.
 //
 //kavun:member replace_in_place impure func(any old, any new) array
-func arrayReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayReplaceInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "replace_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
-	if err := arrayWriteReplaced(name, "replace_if_in_place", v, args); err != nil {
+	if err := arrayWriteReplaced(vm, name, "replace_if_in_place", v, args); err != nil {
 		return Undefined, err
 	}
 	return v, nil
@@ -2478,7 +2617,7 @@ func arrayReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 // In-place twin of `pad_start`.
 //
 //kavun:member pad_start_in_place impure func(int n, any ?fill) array
-func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayPadStartInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_start_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2486,7 +2625,7 @@ func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayPadded(name, v, args, true)
+	out, err := arrayPadded(vm, name, v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2497,7 +2636,7 @@ func arrayPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 // In-place twin of `pad_end`.
 //
 //kavun:member pad_end_in_place impure func(int n, any ?fill) array
-func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func arrayPadEndInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2505,7 +2644,7 @@ func arrayPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Array)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := arrayPadded(name, v, args, false)
+	out, err := arrayPadded(vm, name, v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2570,8 +2709,8 @@ func shuffleWith(vm VM, id member.ID, g Value, elems []Value) error {
 // ```
 //
 //kavun:member get pure func(int | array | range key[, any default]) any
-func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args, nil)
+func arrayGet(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(vm, v, args, nil)
 }
 
 // Narrow the array to the elements at the keys — a new array — with a default filling each miss instead of raising.
@@ -2593,6 +2732,6 @@ func arrayGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member pick pure func(int | array | range keys[, any default]) array
-func arrayPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickValueFill)
+func arrayPick(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick(vm, "pick", v, args, pickValueFill)
 }

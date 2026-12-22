@@ -34,8 +34,8 @@ func runesIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func runesFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func runesFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer a copy of the elements from `start` to `end`; negative indices count from the end, and a bound out of
@@ -52,19 +52,19 @@ func runesFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member slice pure func(int ?start, int ?end) runes
-func runesSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesSlice(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e, 0)
+	return v.Slice(vm, s, e, 0)
 }
 
 // Answer an independent, mutable copy.
 //
 //kavun:member copy pure func() runes
-func runesCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return runesTypeCopy(v, true)
+func runesCopy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesTypeCopy(vm, v, true)
 }
 
 // Answer a deep-immutable *copy*; the source and its aliases are untouched.
@@ -72,8 +72,8 @@ func runesCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // The copy's type name is `immutable-runes`.
 //
 //kavun:member freeze pure func() runes
-func runesFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return v.Freeze()
+func runesFreeze(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new, independent, mutable copy, exactly `runes(r)` / `r.copy()`.
@@ -86,12 +86,12 @@ func runesFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func runesRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesRunes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	c, err := runesTypeCopy(v, false)
+	c, err := runesTypeCopy(vm, v, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -108,12 +108,15 @@ func runesRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member string pure func([string ?default]) string ?value
-func runesString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesString(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("string", "string"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), StringFootprint(len(o.Elements))); err != nil { // an octet per symbol, the estimate
+		return Undefined, err
+	}
 	return ConvMember(id.String(), runesTypeName, args, true, NewStringValue(text.EncodeText(o.Elements)))
 }
 
@@ -127,10 +130,13 @@ func runesString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member array pure func([array ?default]) array ?value
-func runesArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesArray(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
 	if derr != nil {
 		return Undefined, derr
+	}
+	if err := Charge(vm, id.String(), ArrayFootprint(len((*Runes)(v.Ptr).Elements))); err != nil {
+		return Undefined, err
 	}
 	t, _ := runesTypeAsArray(v)
 	return ConvMember(id.String(), runesTypeName, args, true, NewArrayValue(t, false))
@@ -162,12 +168,15 @@ func runesBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member bytes pure func([bytes ?default]) bytes ?value
-func runesBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesBytes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), BytesFootprint(len(o.Elements))); err != nil { // an octet per symbol, the estimate
+		return Undefined, err
+	}
 	return ConvMember(id.String(), runesTypeName, args, true, NewBytesValue(text.EncodeOctets(o.Elements), false))
 }
 
@@ -282,12 +291,12 @@ func runesUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member regex pure func([regex ?default]) regex ?value
-func runesRegex(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesRegex(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault(id.String(), "regex"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	return textRegexMember(id.String(), runesTypeName, text.EncodeText((*Runes)(v.Ptr).Elements), args)
+	return textRegexMemberCharged(vm, id.String(), runesTypeName, text.EncodeText((*Runes)(v.Ptr).Elements), args)
 }
 
 // Parse the text as a `time` under a [layout](kavun:type/time#text-layouts); text the layout does not read raises unless a
@@ -508,8 +517,11 @@ func runesMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member lower pure func() runes
-func runesLower(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesLower(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	rs := make([]rune, len(o.Elements))
 	for i, r := range o.Elements {
 		rs[i] = unicode.ToLower(r)
@@ -520,8 +532,11 @@ func runesLower(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Map every symbol to uppercase; see [`lower`](#lower).
 //
 //kavun:member upper pure func() runes
-func runesUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesUpper(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	rs := make([]rune, len(o.Elements))
 	for i, r := range o.Elements {
 		rs[i] = unicode.ToUpper(r)
@@ -674,8 +689,8 @@ func runesCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // A function raises: the test form is [`keep_if`](#keep_if).
 //
 //kavun:member keep pure func(runes x, runes ...more) runes
-func runesKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesKept("keep", "keep_if", v, args)
+func runesKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesKept(vm, "keep", "keep_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -714,8 +729,8 @@ func runesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member remove pure func(runes x, runes ...more) runes
-func runesRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesRemaining("remove", "remove_if", v, args)
+func runesRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesRemaining(vm, "remove", "remove_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -820,9 +835,13 @@ func runesRemoveIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, er
 // ```
 //
 //kavun:member separate pure func(runes x, runes ...more) runes kept, runes rest
-func runesSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesSeparate(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	m, err := runesReadMatchArgs(id.String(), "separate_if", runesTypeName, args, false)
 	if err != nil {
+		return Undefined, err
+	}
+	// two piles, each with room for every symbol, and the pair
+	if err := Charge(vm, id.String(), 2*RunesFootprint(len((*Runes)(v.Ptr).Elements))+ArrayFootprint(2)); err != nil {
 		return Undefined, err
 	}
 	in, out := runesSplitByRuns((*Runes)(v.Ptr).Elements, m.runs)
@@ -902,8 +921,11 @@ func runesNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member sort pure func() runes
-func runesSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesSort(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	sorted := make([]rune, len(o.Elements))
 	copy(sorted, o.Elements)
 	slices.Sort(sorted)
@@ -930,8 +952,11 @@ func runesSortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member rsort pure func() runes
-func runesRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesRsort(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	sorted := slices.Clone(o.Elements)
 	slices.SortFunc(sorted, func(a, b rune) int { return cmp.Compare(b, a) })
 	return NewRunesValue(sorted, false), nil
@@ -957,8 +982,12 @@ func runesRsortInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member dedup pure func() runes
-func runesDedup(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return NewRunesValue(runesDeduped((*Runes)(v.Ptr).Elements), false), nil
+func runesDedup(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesDeduped(vm, id.String(), (*Runes)(v.Ptr).Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(out, false), nil
 }
 
 // In-place twin of `dedup`.
@@ -984,8 +1013,12 @@ func runesDedupInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member unique pure func() runes
-func runesUnique(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return NewRunesValue(runesUniqueElements((*Runes)(v.Ptr).Elements), false), nil
+func runesUnique(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	out, err := runesUniqueElements(vm, id.String(), (*Runes)(v.Ptr).Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(out, false), nil
 }
 
 // In-place twin of `unique`.
@@ -1011,8 +1044,11 @@ func runesUniqueInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member reverse pure func() runes
-func runesReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesReverse(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	n := len(o.Elements)
 	rev := make([]rune, n)
 	for i, r := range o.Elements {
@@ -1148,13 +1184,13 @@ func runesIndexLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member cut pure func(int ...widths) array
-func runesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesCut(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), false)
 	if err != nil {
 		return Undefined, err
 	}
-	return runesPieces(elems, ends), nil
+	return runesPieces(vm, id.String(), elems, ends)
 }
 
 // Cut into exactly the pieces of the given widths, which must cover the value: `k` widths answer `k` `runes`.
@@ -1169,13 +1205,13 @@ func runesCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member cut_exact pure func(int ...widths) array
-func runesCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesCutExact(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	ends, err := readCutWidths(id.String(), args, len(elems), true)
 	if err != nil {
 		return Undefined, err
 	}
-	return runesPieces(elems, ends), nil
+	return runesPieces(vm, id.String(), elems, ends)
 }
 
 // Split into `runes` of up to `n` symbols, each a copy.
@@ -1187,7 +1223,7 @@ func runesCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member chunk pure func(int n) array
-func runesChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesChunk(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The last chunk may be shorter.
 	size, err := readChunkSize("chunk", args)
 	if err != nil {
@@ -1198,7 +1234,11 @@ func runesChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if size < int64(step) {
 		step = int(size)
 	}
-	chunks := make([]Value, 0)
+	c := arrayChunkCount(len(elems), step)
+	if err := Charge(vm, "chunk", piecesOf(c, RunesHeaderSize)+4*int64(len(elems))); err != nil {
+		return Undefined, err
+	}
+	chunks := make([]Value, 0, c)
 	for start := 0; start < len(elems); start += step {
 		chunks = append(chunks, NewRunesValue(slices.Clone(elems[start:min(start+step, len(elems))]), false))
 	}
@@ -1218,7 +1258,7 @@ func runesChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member chunk_view pure func(int n) array
-func runesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesChunkView(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	size, err := readChunkSize("chunk_view", args)
 	if err != nil {
 		return Undefined, err
@@ -1228,10 +1268,17 @@ func runesChunkView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if size < int64(step) {
 		step = int(size)
 	}
-	chunks := make([]Value, 0)
+	n := arrayChunkCount(len(elems), step)
+	if err := Charge(vm, "chunk_view", piecesOf(n, RunesHeaderSize)); err != nil { // the chunks share the symbols
+		return Undefined, err
+	}
+	chunks := make([]Value, 0, n)
+	backing := viewBacking(elems, (*Runes)(v.Ptr).backing)
+	markViewed(v)
 	for start := 0; start < len(elems); start += step {
 		c := NewRunesValue(elems[start:min(start+step, len(elems))], v.Immutable)
 		(*Runes)(c.Ptr).IsView = true
+		(*Runes)(c.Ptr).backing = backing
 		chunks = append(chunks, c)
 	}
 	return NewArrayValue(chunks, false), nil
@@ -1266,6 +1313,8 @@ func runesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	}
 	res := NewRunesValue(elems[si:ei], v.Immutable)
 	(*Runes)(res.Ptr).IsView = true
+	(*Runes)(res.Ptr).backing = viewBacking(elems, (*Runes)(v.Ptr).backing)
+	markViewed(v)
 	return res, nil
 }
 
@@ -1283,27 +1332,31 @@ func runesSliceView(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member concat pure func(runes ...xs) runes
-func runesConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return runesTypeConcat(v, id.String(), args, false)
+func runesConcat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesTypeConcat(vm, v, id.String(), args, false)
 }
 
 // In-place twin of `concat`.
 //
 //kavun:member concat_in_place impure func(runes ...xs) runes
-func runesConcatInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return runesTypeConcat(v, id.String(), args, true)
+func runesConcatInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return runesTypeConcat(vm, v, id.String(), args, true)
 }
 
 // Join the arguments at the front, in argument order; see [`concat`](#concat).
 //
 //kavun:member concat_first pure func(runes ...xs) runes
-func runesConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	items, err := runesConcatItems(id.String(), "push_first", args)
+func runesConcatFirst(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := runesConcatItems(vm, id.String(), "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
-	out := make([]rune, 0, len(items)+len(elems))
+	total, err := chargeSum(vm, id.String(), int64(len(items))+int64(len(elems)), RunesFootprint)
+	if err != nil {
+		return Undefined, err
+	}
+	out := make([]rune, 0, total)
 	out = append(out, items...)
 	out = append(out, elems...)
 	return NewRunesValue(out, false), nil
@@ -1312,7 +1365,7 @@ func runesConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 // In-place twin of `concat_first`.
 //
 //kavun:member concat_first_in_place impure func(runes ...xs) runes
-func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesConcatFirstInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -1320,11 +1373,17 @@ func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := runesConcatItems(name, "push_first", args)
+	items, err := runesConcatItems(vm, name, "push_first", args)
 	if err != nil {
 		return Undefined, err
 	}
 	o := (*Runes)(v.Ptr)
+	if _, err := seq.AllocLen(name, int64(len(o.Elements))+int64(len(items))); err != nil {
+		return Undefined, err
+	}
+	if err := chargeGrowth(vm, name, o.Elements, len(items), 4); err != nil {
+		return Undefined, err
+	}
 	o.Set(slices.Insert(o.Elements, 0, items...))
 	return v, nil
 }
@@ -1344,8 +1403,11 @@ func runesConcatFirstInPlace(_ VM, v Value, id member.ID, args []Value) (Value, 
 // ```
 //
 //kavun:member push pure func(rune ...items) runes
-func runesPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesPush(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
+	if err := Charge(vm, "push", RunesFootprint(len(elems)+len(args))); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, 0, len(elems)+len(args))
 	out = append(out, elems...)
 	out, err := runeItems(out, "push", args, "")
@@ -1358,7 +1420,7 @@ func runesPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `push`.
 //
 //kavun:member push_in_place impure func(rune ...items) runes
-func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesPushInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "push_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -1372,6 +1434,9 @@ func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := chargeGrowth(vm, name, o.Elements, len(items), 4); err != nil {
+		return Undefined, err
+	}
 	o.Set(append(o.Elements, items...))
 	return v, nil
 }
@@ -1379,8 +1444,11 @@ func runesPushInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 //
 //kavun:member push_first pure func(rune ...items) runes
-func runesPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesPushFirst(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
+	if err := Charge(vm, "push_first", RunesFootprint(len(args)+len(elems))); err != nil {
+		return Undefined, err
+	}
 	out, err := runeItems(make([]rune, 0, len(args)+len(elems)), "push_first", args, "")
 	if err != nil {
 		return Undefined, err
@@ -1392,7 +1460,7 @@ func runesPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `push_first`.
 //
 //kavun:member push_first_in_place impure func(rune ...items) runes
-func runesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesPushFirstInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "push_first_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -1404,6 +1472,9 @@ func runesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 	var buf [8]rune // the items of a call with a few arguments, read without an allocation
 	items, err := runeItems(buf[:0], name, args, "")
 	if err != nil {
+		return Undefined, err
+	}
+	if err := chargeGrowth(vm, name, o.Elements, len(items), 4); err != nil {
 		return Undefined, err
 	}
 	o.Set(slices.Insert(o.Elements, 0, items...))
@@ -1421,11 +1492,14 @@ func runesPushFirstInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 // ```
 //
 //kavun:member insert pure func(int i, rune ...items) runes
-func runesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesInsert(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert"
 	elems := (*Runes)(v.Ptr).Elements
 	at, err := readEditPos(name, args, len(elems))
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, RunesFootprint(len(elems)+len(args)-1)); err != nil {
 		return Undefined, err
 	}
 	out := make([]rune, 0, len(elems)+len(args)-1)
@@ -1441,7 +1515,7 @@ func runesInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `insert`.
 //
 //kavun:member insert_in_place impure func(int i, rune ...items) runes
-func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesInsertInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -1457,6 +1531,9 @@ func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	var buf [8]rune // the items of a call with a few arguments, read without an allocation
 	items, err := runeItems(buf[:0], name, args[1:], "(i, xs...)")
 	if err != nil {
+		return Undefined, err
+	}
+	if err := chargeGrowth(vm, name, o.Elements, len(items), 4); err != nil {
 		return Undefined, err
 	}
 	o.Set(slices.Insert(o.Elements, at, items...))
@@ -1477,7 +1554,7 @@ func runesInsertInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member splice pure func(int start = 0) | func(int start, int delete_count, runes | rune ...items) runes
-func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesSplice(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	start, end, err := readSpliceRange("splice", args, len(elems))
 	if err != nil {
@@ -1490,9 +1567,13 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		}
 		items = args[2:]
 	}
+	// what the receiver keeps; the items charge their own symbols (runesAddItems)
+	if err := Charge(vm, "splice", RunesFootprint(start+len(elems)-end)); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, 0, start+runesItemsLen(items)+len(elems)-end)
 	out = append(out, elems[:start]...)
-	if out, err = runesAddItems(out, "splice", items); err != nil { // the items encoded into the result directly
+	if out, err = runesAddItems(vm, out, "splice", items); err != nil { // the items encoded into the result directly
 		return Undefined, err
 	}
 	out = append(out, elems[end:]...)
@@ -1502,7 +1583,7 @@ func runesSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `splice`.
 //
 //kavun:member splice_in_place impure func(int start = 0) | func(int start, int delete_count, runes | rune ...items) runes
-func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesSpliceInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "splice_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -1526,12 +1607,14 @@ func runesSpliceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 			items = (*Runes)(args[2].Ptr).Elements
 		} else {
 			var buf [8]rune // a few items, encoded without an allocation
-			if items, err = runesAddItems(buf[:0], name, args[2:]); err != nil {
+			if items, err = runesAddItems(vm, buf[:0], name, args[2:]); err != nil {
 				return Undefined, err
 			}
 		}
 	}
-	runesSpliceInto(o, start, end, items)
+	if err := runesSpliceInto(vm, name, o, start, end, items); err != nil {
+		return Undefined, err
+	}
 	return v, nil
 }
 
@@ -1558,6 +1641,9 @@ func runesMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, len(elems))
 	for i, e := range elems {
 		res, err := cb.Call(i, RuneValue(e))
@@ -1600,6 +1686,12 @@ func runesFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
+	// built in steps: an answer may be one shared text, n times over, so every step is charged before it, against
+	// the cumulative result (the first step: room for every symbol)
+	var g Growth
+	if err := g.Grow(vm, name, RunesFootprint(len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, 0, len(elems))
 	for i, e := range elems {
 		res, err := cb.Call(i, RuneValue(e))
@@ -1611,6 +1703,13 @@ func runesFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		}
 		enc, _, err := runesEncodeMatchArg(name, res)
 		if err != nil {
+			return Undefined, err
+		}
+		n, err := seq.AllocLen(name, int64(len(out))+int64(len(enc)))
+		if err != nil {
+			return Undefined, err
+		}
+		if err := g.Grow(vm, name, RunesFootprint(n)); err != nil {
 			return Undefined, err
 		}
 		out = append(out, enc...)
@@ -1632,8 +1731,11 @@ func runesFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member case_fold pure func() runes
-func runesCaseFold(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesCaseFold(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, len(o.Elements))
 	for i, r := range o.Elements {
 		out[i] = text.FoldRuneCanonical(r)
@@ -1655,8 +1757,12 @@ func runesCaseFold(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member title_case pure func() runes
-func runesTitleCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesTitleCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	// the words segmented, then joined: about twice the symbols
+	if err := Charge(vm, id.String(), 2*RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	// the label rendering segments on WRITTEN boundaries only (case transitions stay inside words);
 	// the identifier renderings re-segment fully
 	return NewRunesValue(text.CaseJoinTitle(text.CaseSegmentWritten(o.Elements)), false), nil
@@ -1679,32 +1785,48 @@ func runesTitleCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member snake_case pure func() runes
-func runesSnakeCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesSnakeCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	// the words segmented, then joined: about twice the symbols
+	if err := Charge(vm, id.String(), 2*RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	return NewRunesValue(text.CaseJoinLower(text.CaseSegmentWords(o.Elements), '_'), false), nil
 }
 
 // Render the text as a `kebab-case` identifier; see [`snake_case`](#snake_case).
 //
 //kavun:member kebab_case pure func() runes
-func runesKebabCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesKebabCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	// the words segmented, then joined: about twice the symbols
+	if err := Charge(vm, id.String(), 2*RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	return NewRunesValue(text.CaseJoinLower(text.CaseSegmentWords(o.Elements), '-'), false), nil
 }
 
 // Render the text as a `camelCase` identifier; see [`snake_case`](#snake_case).
 //
 //kavun:member camel_case pure func() runes
-func runesCamelCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesCamelCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	// the words segmented, then joined: about twice the symbols
+	if err := Charge(vm, id.String(), 2*RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	return NewRunesValue(text.CaseJoinCapitalized(text.CaseSegmentWords(o.Elements), true), false), nil
 }
 
 // Render the text as a `PascalCase` identifier; see [`snake_case`](#snake_case).
 //
 //kavun:member pascal_case pure func() runes
-func runesPascalCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesPascalCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	// the words segmented, then joined: about twice the symbols
+	if err := Charge(vm, id.String(), 2*RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	return NewRunesValue(text.CaseJoinCapitalized(text.CaseSegmentWords(o.Elements), false), false), nil
 }
 
@@ -1723,6 +1845,10 @@ func runesReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	acc, cb, err := readReduceArgs(vm, args)
 	if err != nil {
 		return Undefined, err
+	}
+	if !cb.argsOnStack() { // the accumulator, while a callback runs
+		PushRootFixed(vm, cb.buf[:])
+		defer PopRoot(vm)
 	}
 	for i, e := range (*Runes)(v.Ptr).Elements {
 		acc, err = cb.Call(acc, i, RuneValue(e))
@@ -1744,7 +1870,7 @@ func runesReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member repeat pure func(int n) runes
-func runesRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesRepeat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*Runes)(v.Ptr)
 	n, err := parseRepeatCount(name, args)
@@ -1755,6 +1881,9 @@ func runesRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	sl := len(src)
 	total, err := seq.RepeatTotal(name, n, sl)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, RunesFootprint(total)); err != nil {
 		return Undefined, err
 	}
 	out := make([]rune, total)
@@ -1785,16 +1914,24 @@ func runesRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member split pure func(runes ...seps) array
-func runesSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesSplit(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	elems := (*Runes)(v.Ptr).Elements
+	// the pieces' symbols: at most the receiver's; their array and bodies grow a piece at a time
+	var g Growth
 
 	if len(args) == 0 {
+		if err := Charge(vm, name, 4*int64(len(elems))); err != nil {
+			return Undefined, err
+		}
 		var pieces []Value
 		start := -1
 		for i, e := range elems {
 			if text.IsBlankRune(e) {
 				if start >= 0 {
+					if err := g.Grow(vm, name, piecesOf(len(pieces)+1, RunesHeaderSize)); err != nil {
+						return Undefined, err
+					}
 					pieces = append(pieces, runesPiece(elems[start:i]))
 					start = -1
 				}
@@ -1803,6 +1940,9 @@ func runesSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 			}
 		}
 		if start >= 0 {
+			if err := g.Grow(vm, name, piecesOf(len(pieces)+1, RunesHeaderSize)); err != nil {
+				return Undefined, err
+			}
 			pieces = append(pieces, runesPiece(elems[start:]))
 		}
 		return NewArrayValue(pieces, false), nil
@@ -1812,16 +1952,25 @@ func runesSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := Charge(vm, name, 4*int64(len(elems))); err != nil {
+		return Undefined, err
+	}
 	pieces := make([]Value, 0, 4)
 	start := 0
 	for i := 0; i < len(elems); {
 		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
+			if err := g.Grow(vm, name, piecesOf(len(pieces)+1, RunesHeaderSize)); err != nil {
+				return Undefined, err
+			}
 			pieces = append(pieces, runesPiece(elems[start:i]))
 			i += k
 			start = i
 		} else {
 			i++
 		}
+	}
+	if err := g.Grow(vm, name, piecesOf(len(pieces)+1, RunesHeaderSize)); err != nil {
+		return Undefined, err
 	}
 	pieces = append(pieces, runesPiece(elems[start:]))
 	return NewArrayValue(pieces, false), nil
@@ -1856,10 +2005,13 @@ func runesSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member split_lines pure func() array
-func runesSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesSplitLines(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "split_lines"
 	o := (*Runes)(v.Ptr)
-	pieces := text.SplitLinesString(text.EncodeText(o.Elements))
+	pieces := text.SplitLinesString(text.EncodeText(o.Elements)) // the text and its lines are the pass's own
+	if err := Charge(vm, name, piecesOf(len(pieces), RunesHeaderSize)+4*int64(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	arr := make([]Value, len(pieces))
 	for i, p := range pieces {
 		arr[i] = NewRunesValue(text.DecodeText(p), false)
@@ -1884,14 +2036,14 @@ func runesSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member split_once pure func(runes sep, runes ...more) runes head, runes ?separator, runes ?tail
-func runesSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func runesSplitOnce(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	runs, err := runesReadSeparators(id.String(), "split_once_if", args, "sep", "more")
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	at, n := runesFindSeparator(elems, runs)
-	return runesSplitOnceAnswer(elems, at, n), nil
+	return runesSplitOnceAnswer(vm, id.String(), elems, at, n)
 }
 
 // Split around the first symbol that passes the test into three parts, `[head, symbol, tail]`.
@@ -1914,9 +2066,9 @@ func runesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 		return Undefined, err
 	}
 	if idx.Type != value.Int {
-		return runesSplitOnceAnswer(elems, -1, 0), nil
+		return runesSplitOnceAnswer(vm, id.String(), elems, -1, 0)
 	}
-	return runesSplitOnceAnswer(elems, int(int64(idx.Data)), 1), nil
+	return runesSplitOnceAnswer(vm, id.String(), elems, int(int64(idx.Data)), 1)
 }
 
 // Repeatedly drop the elements at both ends while they belong to the set (whitespace ∪ NUL with no argument).
@@ -1936,8 +2088,8 @@ func runesSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member trim pure func(runes ...set) runes
-func runesTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesTrimmed("trim", "trim_if", v, args, true, true)
+func runesTrim(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesTrimmed(vm, "trim", "trim_if", v, args, true, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1966,8 +2118,8 @@ func runesTrimInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_start pure func(runes ...set) runes
-func runesTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesTrimmed("trim_start", "trim_start_if", v, args, true, false)
+func runesTrimStart(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesTrimmed(vm, "trim_start", "trim_start_if", v, args, true, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1996,8 +2148,8 @@ func runesTrimStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, err
 // Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_end pure func(runes ...set) runes
-func runesTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesTrimmed("trim_end", "trim_end_if", v, args, false, true)
+func runesTrimEnd(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesTrimmed(vm, "trim_end", "trim_end_if", v, args, false, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2044,7 +2196,7 @@ func runesTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewRunesValue(slices.Clone(elems[lo:hi]), false), nil
+	return runesClonedValue(vm, id.String(), elems[lo:hi])
 }
 
 // In-place twin of `trim_if`.
@@ -2078,7 +2230,7 @@ func runesTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error)
 	if err != nil {
 		return Undefined, err
 	}
-	return NewRunesValue(slices.Clone(elems[lo:]), false), nil
+	return runesClonedValue(vm, id.String(), elems[lo:])
 }
 
 // In-place twin of `trim_start_if`.
@@ -2110,7 +2262,7 @@ func runesTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewRunesValue(slices.Clone(elems[:hi]), false), nil
+	return runesClonedValue(vm, id.String(), elems[:hi])
 }
 
 // In-place twin of `trim_end_if`.
@@ -2150,7 +2302,7 @@ func runesTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewRunesValue(slices.Clone(elems[:lo]), false), nil
+	return runesClonedValue(vm, id.String(), elems[:lo])
 }
 
 // Answer the symbols after the leading run that passes the test; the same operation as
@@ -2163,7 +2315,7 @@ func runesDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return NewRunesValue(slices.Clone(elems[lo:]), false), nil
+	return runesClonedValue(vm, id.String(), elems[lo:])
 }
 
 // Report whether the `runes` value starts with the element or run, or with any of a set of them.
@@ -2211,9 +2363,9 @@ func runesHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member remove_prefix pure func(runes x, runes ...more) runes
-func runesRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesRemovePrefix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The longest matching prefix is removed, once.
-	out, err := runesWithoutAnchored("remove_prefix", v, args, false)
+	out, err := runesWithoutAnchored(vm, "remove_prefix", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2245,9 +2397,9 @@ func runesRemovePrefixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 // see [`remove_prefix`](#remove_prefix).
 //
 //kavun:member remove_suffix pure func(runes x, runes ...more) runes
-func runesRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesRemoveSuffix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The longest matching suffix is removed, once.
-	out, err := runesWithoutAnchored("remove_suffix", v, args, true)
+	out, err := runesWithoutAnchored(vm, "remove_suffix", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2287,8 +2439,8 @@ func runesRemoveSuffixInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, 
 // ```
 //
 //kavun:member replace pure func(runes old, runes new) runes
-func runesReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesReplaced("replace", "replace_if", v, args)
+func runesReplace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesReplaced(vm, "replace", "replace_if", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2298,7 +2450,7 @@ func runesReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `replace`.
 //
 //kavun:member replace_in_place impure func(runes old, runes new) runes
-func runesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesReplaceInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "replace_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2306,7 +2458,7 @@ func runesReplaceInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesReplaced(name, "replace_if_in_place", v, args)
+	out, err := runesReplaced(vm, name, "replace_if_in_place", v, args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2368,8 +2520,8 @@ func runesReplaceIfInPlace(vm VM, v Value, id member.ID, args []Value) (Value, e
 // ```
 //
 //kavun:member pad_start pure func(int n, runes fill = ' ') runes
-func runesPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesPadded("pad_start", v, args, true)
+func runesPadStart(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesPadded(vm, "pad_start", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2379,7 +2531,7 @@ func runesPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `pad_start`.
 //
 //kavun:member pad_start_in_place impure func(int n, runes fill = ' ') runes
-func runesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesPadStartInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_start_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2387,7 +2539,7 @@ func runesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesPadded(name, v, args, true)
+	out, err := runesPadded(vm, name, v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2398,8 +2550,8 @@ func runesPadStartInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, erro
 // Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 //
 //kavun:member pad_end pure func(int n, runes fill = ' ') runes
-func runesPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := runesPadded("pad_end", v, args, false)
+func runesPadEnd(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := runesPadded(vm, "pad_end", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2409,7 +2561,7 @@ func runesPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // In-place twin of `pad_end`.
 //
 //kavun:member pad_end_in_place impure func(int n, runes fill = ' ') runes
-func runesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func runesPadEndInPlace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "pad_end_in_place"
 	if v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -2417,7 +2569,7 @@ func runesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 	if (*Runes)(v.Ptr).IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	out, err := runesPadded(name, v, args, false)
+	out, err := runesPadded(vm, name, v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -2441,8 +2593,8 @@ func runesPadEndInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member get pure func(int | array | range key[, rune ?default]) rune | array ?value
-func runesGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args, convDefault("get", "rune"))
+func runesGet(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(vm, v, args, convDefault("get", "rune"))
 }
 
 // Narrow the runes to the symbols at the keys — a new runes — with a default filling each miss instead of raising.
@@ -2467,6 +2619,6 @@ func runesGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member pick pure func(int | array | range keys[, runes default]) runes
-func runesPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickTextFill("pick", runesTypeName))
+func runesPick(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick(vm, "pick", v, args, pickTextFill("pick", runesTypeName))
 }

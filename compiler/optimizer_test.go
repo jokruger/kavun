@@ -3,6 +3,7 @@ package compiler_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/ast"
@@ -78,7 +79,7 @@ func runOptCases(t *testing.T, cases []optCase) {
 				require.NoError(t, err, "compile after optimize")
 				bc := c.Bytecode()
 				globals := make([]core.Value, vm.GlobalsSize)
-				machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+				machine := defaultVM()
 				machine.Reset(bc, globals)
 				err = machine.Run()
 				require.NoError(t, err, "run")
@@ -459,6 +460,35 @@ func TestOptimizer_FoldConstantArithmetic_NoDuplicateWorkAtO3(t *testing.T) {
 		},
 	}
 	runOptCases(t, cases)
+}
+
+// TestOptimizer_FoldHasAMemoryBudget: a speculative fold builds at most 64 KB — a folded constant is code, outside
+// every run's memory budget — so a bigger constant expression is left as written (one that would build gigabytes is
+// refused before its make: the optimizer neither allocates it nor spends its deadline building it).
+func TestOptimizer_FoldHasAMemoryBudget(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	runOptCases(t, []optCase{
+		{
+			name:    "a 4 GB repeat is not folded",
+			src:     `out = ("a" * 4_000_000_000).len()`,
+			wantAST: `out = (("a" * 4_000_000_000)).len()`,
+			oc:      compiler.O3,
+		},
+		{
+			name:    "a 100 KB repeat is not folded",
+			src:     `out = ("a" * 100_000).len()`,
+			wantAST: `out = (("a" * 100_000)).len()`,
+			oc:      compiler.O3,
+		},
+		{
+			name:    "a small repeat is folded",
+			src:     `out = ("a" * 3).len()`,
+			wantAST: `out = 3`,
+			oc:      compiler.O3,
+		},
+	})
+	require.True(t, time.Since(start) < 2*time.Second, "took %v", time.Since(start))
 }
 
 // ---------------------------------------------------------------------------
@@ -1244,7 +1274,7 @@ func compileAndRunOut(t *testing.T, src string, oc *compiler.OptimizationConfig)
 	require.NoError(t, err, "compile")
 	bc := c.Bytecode()
 	globals := make([]core.Value, vm.GlobalsSize)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.Reset(bc, globals)
 	err = machine.Run()
 	require.NoError(t, err, "run")
@@ -1579,7 +1609,7 @@ func TestOptimizer_NamedZoneTimeNeverBecomesAConstant(t *testing.T) {
 		require.NoError(t, c.Compile(srcFile, []byte(src), nil), "compile")
 
 		globals := make([]core.Value, vm.GlobalsSize)
-		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine := defaultVM()
 		machine.Reset(c.Bytecode(), globals)
 		require.NoError(t, machine.Run(), "run")
 
@@ -1627,7 +1657,7 @@ func TestOptimizer_RegexFolding(t *testing.T) {
 	srcFile = fileSet.AddFile("regex-bad", -1, len(src))
 	c = compiler.NewCompiler(compiler.O3(), nil, srcFile, symTable, nil, nil)
 	require.NoError(t, c.Compile(srcFile, []byte(src), nil), "a bad pattern given to the conversion compiles")
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.Reset(c.Bytecode(), make([]core.Value, vm.GlobalsSize))
 	err := machine.Run()
 	require.Error(t, err)

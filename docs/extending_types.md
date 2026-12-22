@@ -36,7 +36,7 @@ structural property of the code, not a matter of hoping every implementor got it
 
 ## The three-rule dispatch model
 
-`Value.BinaryOp(op, rhs)` (`core/value.go`) is a single-line dispatch — `ValueTypes[v.Type].BinaryOp(v,
+`Value.BinaryOp(vm, op, rhs)` (`core/value.go`) is a single-line dispatch — `ValueTypes[v.Type].BinaryOp(vm, v,
 rhs, op, false)` — exactly like every other per-type hook (`CallNamedMethod`, `AccessIndex`, `Copy`, ...). All
 three dispatch rules live inside the hooks themselves, not in `Value.BinaryOp`:
 
@@ -57,7 +57,7 @@ three dispatch rules live inside the hooks themselves, not in `Value.BinaryOp`:
 3. **Reflected delegate (rule 3).** If a hook applies neither rule 1 nor rule 2 for this
    `other.Type`, **the hook itself** calls the other type's hook directly, with the operands
    swapped and a `reflected: true` flag, and returns whatever comes back:
-   `ValueTypes[other.Type].BinaryOp(other, v, op, true)`. This gives the other type a fair shot via
+   `ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)`. This gives the other type a fair shot via
    its own rules 1/2. There is no central retry point — every hook that might need rule 3 performs
    this call itself, in its own non-reflected branch, on any type/op it doesn't recognize as its
    own.
@@ -72,7 +72,7 @@ Every `BinaryOp` implementation is structured as **two separate top-level cases*
 threaded with the `reflected` flag:
 
 ```go
-func xTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func xTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// v is the original rhs (self, playing receiver); other is the original lhs. Every case
 		// here computes "other OP v". This branch is TERMINAL: it either answers or returns a
@@ -89,7 +89,7 @@ func xTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value,
 	switch other.Type {
 	// ... this type's own rule 1/2 pairings ...
 	default:
-		return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+		return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 	}
 }
 ```
@@ -122,6 +122,130 @@ A reflected branch that does real work must still honour the universal contracts
 left raises through every operator, never becomes an operand of the type's own reading. (`undefined` never
 reaches a reflected branch — its own hook refuses the pair without handing over.)
 
+### The VM parameter
+
+The hooks that can build a value whose size follows the data or a number — `Copy`, `UnaryOp`, `BinaryOp`,
+`Iterator`, `Append`, `Delete`, `Slice`, `SliceStep`, `Gather` — receive the running VM as their first parameter,
+the layout a member function has (`func(vm core.VM, v core.Value, …)`); `Call`, `CallNamedMethod`,
+`AccessNamedProperty` and `AssignNamedProperty` receive it too, and so does `Contains` (the `in` operator), whose
+comparisons can run long over a nested value: comparing through `core.EqualChecked(vm, …)` polls the run's abort.
+The hooks that only answer a question about the value (`Len`, `IsTrue`, `Equal`, `AccessIndex`, the `As*`
+conversions, …) do not. The VM is passed so
+that what such a hook allocates is accounted to the run that asked for it: pass it on unchanged to every hook or
+member you call (`ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)`, `e.Copy(vm, true)`), and never keep it
+beyond the call. It is `nil` when Go code calls the hook outside a run (a host converting or copying a value
+itself): a hook must accept a nil VM and does not need one to do its work.
+
+### Charging the memory budget
+
+A run may be given a memory budget (`vm.Limits.MaxMemory`): the bytes it may hold, estimated. Every allocation
+a Kavun body makes is charged to it, and a host type's hooks and a host native's body charge theirs the same way,
+with `core.Charge(vm, name, n)` — the VM the hook or native received, the operation's name for the message, and
+the estimated bytes — ALWAYS BEFORE the allocation it pays for:
+
+```go
+if count < 0 || count > maxCount { // your argument's own ceiling (makeslice panics): a recoverable invalid_value
+    return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) count out of range: %d", name, count))
+}
+if err := core.Charge(vm, name, core.ArrayFootprint(int(count))); err != nil {
+    return core.Undefined, err // the fatal memory_limit: nothing was allocated
+}
+out := make([]core.Value, count)
+```
+
+A result built in steps, whose final size is not known up front (a filter, an expansion, a reader), charges each
+growth step before it is made, with a `core.Growth`: it charges the result's cumulative size, so a result that
+cannot fit is refused at the step that would pass the budget:
+
+```go
+var g core.Growth
+for _, e := range elems {
+    if keep(e) {
+        if err := g.Grow(vm, name, core.ArrayFootprint(len(out)+1)); err != nil {
+            return core.Undefined, err
+        }
+        out = append(out, e)
+    }
+}
+```
+
+- **What to charge**: the estimated size in bytes of what you make, from the estimates in `core/footprint.go`
+  (`ValueSize`, `StringFootprint(n)`, `ArrayFootprint(n)`, `BytesFootprint(n)`, `RunesFootprint(n)`,
+  `MapFootprint(n, keyOctets)`, …) or your own Go sizes. An estimate is enough.
+- **When**: before every growth of what the run can hold — a new value, whatever its size comes from (a number,
+  or data already held: a value shared many times can be copied many times), and also a write that adds an
+  entry or an element to a container (an in-place push, a new key), even when each one is small. A path that
+  grows held data without charging lets a script grow it without the budget noticing. A transient Go buffer that
+  the run never holds (a scratch slice freed before the hook returns) needs no charge.
+- **The error**: a non-nil error is the fatal `memory_limit` (category system; no `recover()` sees it). Return
+  it unchanged — never wrap it, translate it or swallow it.
+- **A nil VM charges nothing**: Go code calling a hook outside a run passes `nil`, and `core.Charge` and
+  `Growth.Grow` answer nil. Without a limit (`MaxMemory` 0, the default) a charge is an addition and a comparison.
+- **Renders**: a `format([spec])` member is `return core.FormatWithSpec(vm, v, id, args)`, which charges the render
+  (`core.ChargeFormat`: `core.RenderBudget`'s estimate, a shared body counted per occurrence, plus the spec's width)
+  before your `Format` hook builds it. Your `String` / `Format` / `EncodeJSON` hooks take no VM: a hook that renders
+  more than the value holds charges nothing itself — the callers that render a run's values estimate first.
+- **A typed default** read through `core.WithDefault` / `core.ConvDefault` is converted without a charge: the copy is
+  bounded by the argument the script passed.
+
+A host native that calls back into the script (a callback argument, `vm.Call`) and KEEPS what the callbacks answer
+until it returns — a map's results, the keys of a sort, an accumulator — also makes them part of what the run holds
+for the duration of the call. The run is measured while a callback runs (whatever the callback allocates is
+charged), and the values your native keeps in Go variables are not reachable from the script: register them with
+`core.PushRoot` (a slice, read through the pointer at every measurement, so one that grows with `append` is seen
+whole), `core.PushRootFixed` (a slice made at its full length and filled by index: no pointer, so nothing moves to
+the heap) or `core.PushRootValue` (one value), and end the registration with `core.PopRoot` on every exit:
+
+```go
+out := make([]core.Value, 0, len(elems))
+core.PushRoot(vm, &out) // the results so far, while the next callback runs
+defer core.PopRoot(vm)
+for _, e := range elems {
+    r, err := fn.Call(vm, []core.Value{e})
+    if err != nil {
+        return core.Undefined, err
+    }
+    out = append(out, r)
+}
+```
+
+Registrations are LIFO: pop what you pushed, in reverse order, before you return (a `defer` right after the push
+does it on every path). The VM drops whatever is left when a run ends, so a native that stops in a panic leaves
+nothing behind. A nil VM does nothing; without a limit a registration is an append and a pop. Values your native
+only reads from its receiver or arguments need no registration: the run holds them already.
+
+### Reporting what a value holds
+
+A run with a memory budget measures what it holds by walking its values (see
+[Limiting a run](embedding.md#memory)). The builtin types are walked directly; a value of your type counts
+`core.HostValueSize` (64 bytes) and nothing it references is seen — unless its descriptor sets the optional
+`Footprint` hook, which reports the bytes of the value's own body and hands the walk every `core.Value` it holds:
+
+```go
+Footprint: func(v core.Value, visit func(core.Value)) int64 {
+    t := (*Table)(v.Ptr)
+    for _, row := range t.rows {
+        visit(row) // counted with everything else the run holds; a body shared elsewhere counts once
+    }
+    return int64(unsafe.Sizeof(Table{})) + int64(cap(t.rows))*core.ValueSize
+},
+```
+
+- **Own bytes only**: answer the body's size, estimated with the `core/footprint.go` sizes or your own Go sizes;
+  never count a `core.Value` you pass to `visit` — the walk counts it, once however many values share it.
+- **Quick and quiet**: the hook runs during the pause of the run that is measured, on its goroutine. It must not
+  call back into the run, change the value, allocate much, or keep `visit` after it returns. It may be called once
+  per reference to the value (a value of your type is not marked as visited), so keep it proportional to the body.
+- **No error**: the hook answers a size; it never fails and never panics.
+
+### Nesting depth
+
+A hook that walks into the values your type holds (rendering, equality, a deep copy, encoding) recurses through
+`Value.String` / `Value.Equal` / `Value.Copy` / `Value.EncodeJSON`, and each builtin container it reaches walks its
+own parts with the bound `core.MaxNestingDepth` (10 000 levels; past it the fatal `stack_overflow`, see
+`core.NestingError`). The count restarts below your type: a value that holds itself only THROUGH your type is your
+hook's to bound — count your own levels, or refuse a value that holds your instance.
+
 ### A hook must never panic
 
 A hook signals every failure by returning an error — `errs.NewInvalidBinaryOperatorError`,
@@ -139,8 +263,8 @@ on it: validate arguments and answer an error, so the failure reads as a script-
 
 ### A native that blocks must be cancellable
 
-`VM.Abort` (and a `RunContext` deadline) is polled only at loop back-edges, script-function calls and callback
-elements, so a member, builtin or hook that blocks in Go would hold the host past its deadline. Such a function selects on `vm.Context().Done()` — the run's context,
+`VM.Abort` (and a `RunContext` deadline) is polled only at loop back-edges, script-function calls, callback
+elements and every 4096 parts an operation walks inside a value (`core.EqualChecked`, a deep copy, a render), so a member, builtin or hook that blocks in Go would hold the host past its deadline. Such a function selects on `vm.Context().Done()` — the run's context,
 cancelled by the abort, never nil — releases what it waits on, and answers `core.ErrAborted`:
 
 ```go
@@ -177,12 +301,12 @@ frozen value changes nothing it holds**. A host type keeps that contract itself:
   refuses.
 - **A function that changes such a value given as an argument refuses a frozen one** the same way:
   `core.FrozenArgError(name, param, v)` (`(uuid.v4) argument g is a frozen rand.generator: the call changes it`).
-- **`freeze` answers what the `Copy` hook copies, frozen** (`Value.Freeze`: `Copy(true)`, then the header marked;
+- **`freeze` answers what the `Copy` hook copies, frozen** (`Value.Freeze`: `Copy(vm, true)`, then the header marked;
   so a `Copy` that thaws — answers a mutable header — still freezes correctly).
   A type whose state can be copied implements `Copy`, so `freeze(x)` is independent of `x` and `copy` thaws it
   (`rand.generator`). Without a `Copy` hook (the default answers the value itself) `freeze(x)` is the same body with a
   frozen header, sharing it with `x` — right for a handle that cannot be duplicated (`fs.file`, `exec.process`).
-  Declare the `freeze()` member as `return v.Freeze()` so the two spellings agree. A value that holds a function
+  Declare the `freeze()` member as `return v.Freeze(vm)` so the two spellings agree. A value that holds a function
   holds it, not what it reaches: `freeze` does not freeze a bound member's receiver or a closure's captured variables.
 
 A source module's scope is frozen in place when its initialisation ends ([language.md §
@@ -199,7 +323,7 @@ decide whether to retry — `Value.BinaryOp` doesn't see any of this, since it's
 "Declining" means something different depending on which of the two top-level branches you're in:
 
 - **In the non-reflected branch**, declining a type/op combination means performing rule 3
-  yourself: call `ValueTypes[other.Type].BinaryOp(other, v, op, true)` directly and `return` its
+  yourself: call `ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)` directly and `return` its
   result exactly as given — success or error, don't inspect or reformat it. The callee is
   responsible for producing the final, correctly-ordered answer.
 - **In the reflected branch**, declining means the pairing is genuinely invalid — return a real,
@@ -333,7 +457,7 @@ use, so it refuses, with one message for every pair that names the way out:
 ```go
 // core/undefined.go — never inspects the other operand's type: every pair is refused the same way
 // (the left and right operands as written; an error operand outranks undefined's guidance).
-func undefinedTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func undefinedTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, undefinedOperandRefusal(op, other, v)
 	}
@@ -353,11 +477,11 @@ delegate, never to compute a value of its own:
 // delegates unconditionally, so that undefined's own BinaryOp, which never itself declines, gets a
 // chance to claim it (the "error declines to undefined" contract: the pair is refused once, by
 // undefined's hook, as an error operand's pair). The reflected branch is terminal like every other hook's.
-func errorTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func errorTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 ```
 
@@ -382,7 +506,7 @@ dispatch to the separate `Value.Equal(rhs Value) bool` hook (`core/value.go`) �
 refusal of an operand of the builtin `function` type (`core.EqualOperator`; see [A callable host type keeps its own
 equality and truth](#a-callable-host-type-keeps-its-own-equality-and-truth)) — and unary `!` (`UnaryNot`) calls `Value.IsTrue()` directly — neither goes through the dispatch model above. This
 is a real, easy mistake to make when writing type tests or new hooks: don't implement `==`/`!=`
-semantics inside `BinaryOp`, and don't test them by calling `BinaryOp(tokens.Equal, ...)` — call
+semantics inside `BinaryOp`, and don't test them by calling `v.BinaryOp(vm, tokens.Equal, rhs)` — call
 `.Equal()` directly.
 
 ### `Equal`'s one-hop delegate mechanism
@@ -568,7 +692,7 @@ when *that other type* is the one that actually knows how to compute it, your ho
 delegation itself:
 
 ```go
-func myTypeBinaryOp(v core.Value, other core.Value, op token.Token, reflected bool) (core.Value, error) {
+func myTypeBinaryOp(vm core.VM, v core.Value, other core.Value, op token.Token, reflected bool) (core.Value, error) {
 	if reflected {
 		// answer for whatever pairings you accept when you're the delegate target, or:
 		return core.Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
@@ -576,7 +700,7 @@ func myTypeBinaryOp(v core.Value, other core.Value, op token.Token, reflected bo
 	switch other.Type {
 	// your own rule 1/2 pairings
 	default:
-		return core.ValueTypes[other.Type].BinaryOp(other, v, op, true)
+		return core.ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 	}
 }
 ```
@@ -810,7 +934,7 @@ exactly as the key list reads them (through `AccessIndex` / `AccessIndexMany`, w
 guards); rebuilding the parts into a value of the type is the type's own optional hook:
 
 ```go
-Gather func(v Value, keys []Value, vals []Value, kept []bool) (Value, error) // PURE by contract
+Gather func(vm VM, v Value, keys []Value, vals []Value, kept []bool) (Value, error) // PURE by contract
 ```
 
 It receives the flattened keys (never a list among them), what `AccessIndex` answered for each in `vals`, and
@@ -824,7 +948,7 @@ slices are the caller's scratch: never change or keep them. A type without the h
 `record`).
 
 ```go
-Gather: func(v core.Value, _ []core.Value, vals []core.Value, kept []bool) (core.Value, error) { // PURE by contract
+Gather: func(vm core.VM, v core.Value, _ []core.Value, vals []core.Value, kept []bool) (core.Value, error) { // PURE by contract
 	items := make([]core.Value, 0, len(vals))
 	for i, e := range vals {
 		if kept[i] {
@@ -835,7 +959,7 @@ Gather: func(v core.Value, _ []core.Value, vals []core.Value, kept []bool) (core
 },
 ```
 
-Go code takes a subset with `core.ReadSubset(v, items, mask, nil)`.
+Go code takes a subset with `core.ReadSubset(vm, v, items, mask, nil)` (`vm` nil outside a run).
 
 ## Slices: strict bounds, soft bounds
 
@@ -849,7 +973,7 @@ slices alike. The step `ResolveSliceStep` answers is capped to the length (a lar
 all the same), so a hook's `i += step` loop never overflows.
 
 ```go
-Slice: func(v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, error) { // PURE by contract
+Slice: func(vm core.VM, v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, error) { // PURE by contract
 	o := toMyList(v)
 	i, j, err := core.ResolveSliceBounds("slice", s, e, soft, len(o.Items))
 	if err != nil {
@@ -857,7 +981,7 @@ Slice: func(v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, err
 	}
 	return newMyList(slices.Clone(o.Items[i:j])), nil
 },
-SliceStep: func(v core.Value, s, e, step core.Value, soft core.SliceSoft) (core.Value, error) { // PURE by contract
+SliceStep: func(vm core.VM, v core.Value, s, e, step core.Value, soft core.SliceSoft) (core.Value, error) { // PURE by contract
 	o := toMyList(v)
 	start, stop, st, err := core.ResolveSliceStep(s, e, step, soft, len(o.Items))
 	if err != nil {
@@ -871,7 +995,7 @@ SliceStep: func(v core.Value, s, e, step core.Value, soft core.SliceSoft) (core.
 },
 ```
 
-Go code that slices a value calls `Value.Slice(s, e, soft)` / `Value.SliceStep(s, e, step, soft)`; `0` is the
+Go code that slices a value calls `Value.Slice(vm, s, e, soft)` / `Value.SliceStep(vm, s, e, step, soft)`; `0` is the
 strict slice.
 
 ## Writes: `AssignIndex` and the optional `AssignIndexMany`

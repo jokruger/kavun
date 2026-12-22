@@ -369,7 +369,7 @@ func builtinMin(vm core.VM, args []core.Value) (core.Value, error) {
 	if len(args) == 1 {
 		return minMaxOfSequence(vm, members.Min, args[0])
 	}
-	return minMaxReduce(args, tokens.Less)
+	return minMaxReduce(vm, args, tokens.Less)
 }
 
 // Answer the largest element of one sequence, or the largest of two or more arguments; see [`min`](#min).
@@ -386,7 +386,7 @@ func builtinMax(vm core.VM, args []core.Value) (core.Value, error) {
 	if len(args) == 1 {
 		return minMaxOfSequence(vm, members.Max, args[0])
 	}
-	return minMaxReduce(args, tokens.Greater)
+	return minMaxReduce(vm, args, tokens.Greater)
 }
 
 // minMaxTypes is the declared type of min's and max's one sequence xs.
@@ -420,7 +420,7 @@ func minMaxOfSequence(vm core.VM, id member.ID, xs core.Value) (core.Value, erro
 		xs.Type == value.IntRange || xs.IsUserDefined()
 	if !sequence || int(id) >= len(ms) || ms[id].Fn == nil || !ms[id].Pure {
 		e := errs.NewParameterTypeError(name, "xs", minMaxTypes, core.DeclaredTypeName(xs))
-		if _, oerr := xs.BinaryOp(tokens.Less, xs); oerr == nil {
+		if _, oerr := xs.BinaryOp(vm, tokens.Less, xs); oerr == nil {
 			e.Hint = core.FreeMinMaxOneHint(name) // a value that orders: min(a, b) is what was meant
 		}
 		return core.Undefined, e
@@ -434,10 +434,10 @@ func minMaxOfSequence(vm core.VM, id member.ID, xs core.Value) (core.Value, erro
 
 // minMaxReduce answers min / max of two or more arguments (the dispatcher has refused fewer than one, and one is
 // the sequence reading).
-func minMaxReduce(args []core.Value, op token.Token) (core.Value, error) {
+func minMaxReduce(vm core.VM, args []core.Value, op token.Token) (core.Value, error) {
 	best := args[0]
 	for i := 1; i < len(args); i++ {
-		better, err := args[i].BinaryOp(op, best)
+		better, err := args[i].BinaryOp(vm, op, best)
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -667,6 +667,9 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 		return core.Undefined, core.ErrArgCount
 	}
 	if len(args) == 1 {
+		if err := core.ChargeRender(vm, "format", args[0]); err != nil { // before the render is built
+			return core.Undefined, err
+		}
 		out, err := args[0].Format(fspec.FormatSpec{})
 		if err != nil {
 			return core.Undefined, err
@@ -735,13 +738,27 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 		return v, nil
 	}
 
+	// the result is charged before each piece is rendered and written, against its cumulative size: a template that
+	// names one big value many times renders it every time
+	budget := core.NewRenderBudget(vm, "format")
 	var sb strings.Builder
 	for _, seg := range tmpl.Segments {
 		if seg.Kind == fspec.TemplateLiteral {
+			if err := budget.AddText(len(seg.Literal)); err != nil {
+				return core.Undefined, err
+			}
 			sb.WriteString(seg.Literal)
 			continue
 		}
 		val, err := lookup(seg)
+		if err != nil {
+			return core.Undefined, err
+		}
+		if val.Type == value.String { // its octets, copied into the result
+			err = budget.AddText(len(*(*string)(val.Ptr)))
+		} else {
+			err = budget.Add(val)
+		}
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -767,6 +784,11 @@ func builtinFormat(vm core.VM, args []core.Value) (core.Value, error) {
 			}
 			spec = parsed
 		}
+		// the padding, at most a width, and a layout's expansion (a time's %B: a month's name), at most 5 octets per
+		// octet of the layout
+		if err := budget.AddText(int(spec.Width) + 5*len(spec.Tail)); err != nil {
+			return core.Undefined, err
+		}
 		out, ferr := val.Format(spec)
 		if ferr != nil {
 			return core.Undefined, ferr
@@ -790,7 +812,7 @@ func builtinCopy(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Undefined {
 		return core.Undefined, absentArgError("copy")
 	}
-	return args[0].Copy(true)
+	return args[0].Copy(vm, true)
 }
 
 // absentArgError is copy's and freeze's (name) refusal of undefined: x is declared any, but absence has no identity
@@ -813,10 +835,10 @@ func builtinCopyShallow(vm core.VM, args []core.Value) (core.Value, error) {
 	// elements can themselves be containers
 	switch args[0].Type {
 	case value.Array, value.Dict, value.Record:
-		return args[0].Copy(false)
+		return args[0].Copy(vm, false)
 	}
 	if args[0].IsUserDefined() { // a host type: its Copy hook
-		return args[0].Copy(false)
+		return args[0].Copy(vm, false)
 	}
 	return core.Undefined, errs.NewParameterTypeError("copy_shallow", "x", "array | dict | record", core.DeclaredTypeName(args[0]))
 }
@@ -846,7 +868,7 @@ func builtinFreeze(vm core.VM, args []core.Value) (core.Value, error) {
 	if args[0].Type == value.Undefined {
 		return core.Undefined, absentArgError("freeze")
 	}
-	return args[0].Freeze()
+	return args[0].Freeze(vm)
 }
 
 // Answer `x` with its own header marked immutable; see [`freeze`](#freeze).
@@ -887,9 +909,9 @@ func builtinString(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return ctorRepeat(vm, "string", r, args[1])
 	}
-	return convertBuiltin(vm, members.String, args, core.EmptyString, nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.String, args, func() core.Value { return core.EmptyString }, nil, func(src core.Value) (core.Value, bool, error) {
 		s, ok := src.AsString()
-		return core.NewStringValue(s), ok
+		return core.NewStringValue(s), ok, nil
 	})
 }
 
@@ -911,9 +933,15 @@ func builtinRunes(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return ctorRepeat(vm, "runes", r, args[1])
 	}
-	return convertBuiltin(vm, members.Runes, args, core.NewRunesValue(nil, false), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Runes, args, func() core.Value { return core.NewRunesValue(nil, false) }, nil, func(src core.Value) (core.Value, bool, error) {
 		s, ok := src.AsString()
-		return core.NewRunesValue(text.DecodeText(s), false), ok
+		if !ok {
+			return core.Undefined, false, nil
+		}
+		if err := core.Charge(vm, "runes", core.RunesFootprint(text.TextRuneCount(s))); err != nil {
+			return core.Undefined, false, err
+		}
+		return core.NewRunesValue(text.DecodeText(s), false), true, nil
 	})
 }
 
@@ -937,9 +965,9 @@ func builtinBytes(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return ctorRepeat(vm, "bytes", r, args[1])
 	}
-	return convertBuiltin(vm, members.Bytes, args, core.NewBytesValue(nil, false), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Bytes, args, func() core.Value { return core.NewBytesValue(nil, false) }, nil, func(src core.Value) (core.Value, bool, error) {
 		b, ok := src.AsBytes()
-		return core.NewBytesValue(b, false), ok
+		return core.NewBytesValue(b, false), ok, nil
 	})
 }
 
@@ -975,16 +1003,20 @@ func builtinArray(vm core.VM, args []core.Value) (core.Value, error) {
 		wrapped := core.NewArrayValue([]core.Value{args[0]}, false)
 		return ctorRepeat(vm, "array", wrapped, args[1])
 	}
-	return convertBuiltin(vm, members.Array, args, core.NewArrayValue(nil, false), isRecordType, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Array, args, func() core.Value { return core.NewArrayValue(nil, false) }, isRecordType, func(src core.Value) (core.Value, bool, error) {
 		if src.Type == value.Record {
 			// a map's conversion elements are its entries, key-sorted — as dict.array() answers
-			return core.NewArrayValue(core.MapToSortedEntries((*core.Record)(src.Ptr).Elements), false), true
+			entries, err := core.MapToSortedEntries(vm, "array", (*core.Record)(src.Ptr).Elements)
+			if err != nil {
+				return core.Undefined, false, err
+			}
+			return core.NewArrayValue(entries, false), true, nil
 		}
 		// an embedder type without the member: its sequence reading, else one element
 		if elems, ok := src.AsArray(); ok {
-			return core.NewArrayValue(elems, false), true
+			return core.NewArrayValue(elems, false), true, nil
 		}
-		return core.NewArrayValue([]core.Value{src}, false), true
+		return core.NewArrayValue([]core.Value{src}, false), true, nil
 	})
 }
 
@@ -998,11 +1030,12 @@ func isRecordType(t uint8) bool {
 //
 //kavun:builtin dict slot=21 pure func([any x]) dict
 func builtinDict(vm core.VM, args []core.Value) (core.Value, error) {
-	return convertBuiltin(vm, members.Dict, args, core.NewDictValue(nil, false), isRecordType, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Dict, args, func() core.Value { return core.NewDictValue(nil, false) }, isRecordType, func(src core.Value) (core.Value, bool, error) {
 		if src.Type == value.Record {
-			return core.RecordToDict(src, false), true
+			d, err := core.RecordToDict(vm, src, false)
+			return d, err == nil, err
 		}
-		return core.Undefined, false
+		return core.Undefined, false, nil
 	})
 }
 
@@ -1010,11 +1043,11 @@ func builtinDict(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin record slot=46 pure func([any x]) record
 func builtinRecord(vm core.VM, args []core.Value) (core.Value, error) {
-	return convertBuiltin(vm, members.Record, args, core.NewRecordValue(nil, false), isRecordType, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Record, args, func() core.Value { return core.NewRecordValue(nil, false) }, isRecordType, func(src core.Value) (core.Value, bool, error) {
 		if src.Type == value.Record {
-			return ctorSameType(src)
+			return ctorSameType(vm, src)
 		}
-		return core.Undefined, false
+		return core.Undefined, false, nil
 	})
 }
 
@@ -1054,9 +1087,9 @@ func builtinTime(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return core.NewTimeValue(t), nil
 	}
-	return convertBuiltin(vm, members.Time, args, core.NewTimeValue(core.ZeroTime), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Time, args, func() core.Value { return core.NewTimeValue(core.ZeroTime) }, nil, func(src core.Value) (core.Value, bool, error) {
 		t, ok := src.AsTime()
-		return core.NewTimeValue(t), ok
+		return core.NewTimeValue(t), ok, nil
 	})
 }
 
@@ -1090,9 +1123,9 @@ func builtinDate(vm core.VM, args []core.Value) (core.Value, error) {
 		}
 		return core.DateValue(d), nil
 	}
-	return convertBuiltin(vm, members.Date, args, core.DateValue(core.ZeroDate), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Date, args, func() core.Value { return core.DateValue(core.ZeroDate) }, nil, func(src core.Value) (core.Value, bool, error) {
 		d, ok := src.AsDate()
-		return core.DateValue(d), ok
+		return core.DateValue(d), ok, nil
 	})
 }
 
@@ -1111,8 +1144,8 @@ func builtinDate(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:builtin uuid slot=55 pure func([any x]) uuid
 func builtinUUID(vm core.VM, args []core.Value) (core.Value, error) {
 	// no host-type fallback: no As* hook reads a uuid, so a type without the member has no conversion
-	return convertBuiltin(vm, members.Uuid, args, core.UUIDValue(uuid.Nil()), nil, func(core.Value) (core.Value, bool) {
-		return core.Undefined, false
+	return convertBuiltin(vm, members.Uuid, args, func() core.Value { return core.UUIDValue(uuid.Nil()) }, nil, func(core.Value) (core.Value, bool, error) {
+		return core.Undefined, false, nil
 	})
 }
 
@@ -1133,8 +1166,8 @@ func builtinUUID(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:builtin regex slot=57 pure func([any x]) regex
 func builtinRegex(vm core.VM, args []core.Value) (core.Value, error) {
 	// no host-type fallback: no As* hook reads a regex, so a type without the member has no conversion
-	return convertBuiltin(vm, members.Regex, args, core.EmptyRegexValue(), nil, func(core.Value) (core.Value, bool) {
-		return core.Undefined, false
+	return convertBuiltin(vm, members.Regex, args, func() core.Value { return core.EmptyRegexValue() }, nil, func(core.Value) (core.Value, bool, error) {
+		return core.Undefined, false, nil
 	})
 }
 
@@ -1162,18 +1195,19 @@ func textLayoutArgs(name string, args []core.Value) (string, string, error) {
 }
 
 // convertBuiltin implements the uniform free-constructor shape T([x]).
-// T() is the zero value; T(x) is the conversion x.T(): when x's type has the conversion member, the free form
-// calls it through the dispatcher, so the two spellings cannot drift. The free form never takes a default — the
-// fallible-conversion idiom is the member's, where the receiver opts into recovery: x.T(default).
+// T() is the zero value, built by zero only then (an eager zero cost every T(x) a body allocation); T(x) is the
+// conversion x.T(): when x's type has the conversion member, the free form calls it through the dispatcher, so the
+// two spellings cannot drift. The free form never takes a default — the fallible-conversion idiom is the member's,
+// where the receiver opts into recovery: x.T(default).
 //
 // What the member does not answer is free-only: an undefined argument (absence converts to nothing), a source
 // freeEdge names (record, which has no members), and an embedder type without the member, whose hooks decide
 // through conv. Anything else — a module-owned type and a module, whoever registered it, included — has no
 // conversion.
-func convertBuiltin(vm core.VM, id member.ID, args []core.Value, zero core.Value, freeEdge func(uint8) bool, conv func(core.Value) (core.Value, bool)) (core.Value, error) {
+func convertBuiltin(vm core.VM, id member.ID, args []core.Value, zero func() core.Value, freeEdge func(uint8) bool, conv func(core.Value) (core.Value, bool, error)) (core.Value, error) {
 	l := len(args)
 	if l == 0 {
-		return zero, nil
+		return zero(), nil
 	}
 	if l > 1 {
 		return core.Undefined, core.ErrArgCount
@@ -1193,8 +1227,8 @@ func convertBuiltin(vm core.VM, id member.ID, args []core.Value, zero core.Value
 	if (freeEdge == nil || !freeEdge(src.Type)) && (!src.IsUserDefined() || core.ModuleByType(src.Type) != nil) {
 		return core.Undefined, errs.NewConversionError(src.TypeName(), name, "no conversion exists")
 	}
-	if r, ok := conv(src); ok {
-		return r, nil
+	if r, ok, err := conv(src); err != nil || ok {
+		return r, err
 	}
 	return core.Undefined, errs.NewConversionError(src.TypeName(), name, "")
 }
@@ -1218,13 +1252,14 @@ func hasConversionMember(v core.Value, id member.ID) bool {
 // and a frozen element stays frozen. The deep spelling is `x.copy()`. Immutable types (string, the scalars)
 // have no observable form of this: they cannot be written to and carry no identity, so their converters
 // return the argument.
-// PURE by contract: a fresh value that no one else holds is not external state.
-func ctorSameType(src core.Value) (core.Value, bool) {
-	c, err := src.Copy(false)
+// PURE by contract: a fresh value that no one else holds is not external state. The copy's error (the fatal
+// memory_limit of its charge) is answered as it is.
+func ctorSameType(vm core.VM, src core.Value) (core.Value, bool, error) {
+	c, err := src.Copy(vm, false)
 	if err != nil {
-		return core.Undefined, false
+		return core.Undefined, false, err
 	}
-	return c, true
+	return c, true, nil
 }
 
 // ctorRepeat implements the sequence constructors' count form: T(x, n) is n copies of x-as-element.
@@ -1250,9 +1285,9 @@ func ctorRepeat(vm core.VM, name string, seq core.Value, count core.Value) (core
 //
 //kavun:builtin int slot=6 pure func([any x]) int
 func builtinInt(vm core.VM, args []core.Value) (core.Value, error) {
-	return convertBuiltin(vm, members.Int, args, core.IntValue(0), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Int, args, func() core.Value { return core.IntValue(0) }, nil, func(src core.Value) (core.Value, bool, error) {
 		i, ok := src.AsInt()
-		return core.IntValue(i), ok
+		return core.IntValue(i), ok, nil
 	})
 }
 
@@ -1264,9 +1299,9 @@ func builtinInt(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin float slot=8 pure func([any x]) float
 func builtinFloat(vm core.VM, args []core.Value) (core.Value, error) {
-	return convertBuiltin(vm, members.Float, args, core.FloatValue(0), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Float, args, func() core.Value { return core.FloatValue(0) }, nil, func(src core.Value) (core.Value, bool, error) {
 		f, ok := src.AsFloat()
-		return core.FloatValue(f), ok
+		return core.FloatValue(f), ok, nil
 	})
 }
 
@@ -1278,13 +1313,13 @@ func builtinFloat(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin decimal slot=34 pure func([any x]) decimal
 func builtinDecimal(vm core.VM, args []core.Value) (core.Value, error) {
-	return convertBuiltin(vm, members.Decimal, args, core.NewDecimalValue(dec128.Decimal0), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Decimal, args, func() core.Value { return core.NewDecimalValue(dec128.Decimal0) }, nil, func(src core.Value) (core.Value, bool, error) {
 		d, ok := src.AsDecimal()
 		if ok && d.IsNaN() {
 			// a NaN decimal is an error state, never a produced value
-			return core.Undefined, false
+			return core.Undefined, false, nil
 		}
-		return core.NewDecimalValue(d), ok
+		return core.NewDecimalValue(d), ok, nil
 	})
 }
 
@@ -1299,9 +1334,9 @@ func builtinDecimal(vm core.VM, args []core.Value) (core.Value, error) {
 func builtinBool(vm core.VM, args []core.Value) (core.Value, error) {
 	// the conversion, not truthiness — the receiver's bool member answers it (a text parse, a numeric zero
 	// test, ...); a type without the member raises. Truthiness is is_true(x) / !!x.
-	return convertBuiltin(vm, members.Bool, args, core.False, nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Bool, args, func() core.Value { return core.False }, nil, func(src core.Value) (core.Value, bool, error) {
 		b, ok := src.AsBool()
-		return core.BoolValue(b), ok
+		return core.BoolValue(b), ok, nil
 	})
 }
 
@@ -1314,9 +1349,9 @@ func builtinBool(vm core.VM, args []core.Value) (core.Value, error) {
 //kavun:builtin byte slot=38 pure func([any x]) byte
 func builtinByte(vm core.VM, args []core.Value) (core.Value, error) {
 	// the conversion is the receiver's byte member (int, rune, byte); a type without the member raises
-	return convertBuiltin(vm, members.Byte, args, core.ByteValue(0), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Byte, args, func() core.Value { return core.ByteValue(0) }, nil, func(src core.Value) (core.Value, bool, error) {
 		b, ok := src.AsByte()
-		return core.ByteValue(b), ok
+		return core.ByteValue(b), ok, nil
 	})
 }
 
@@ -1335,9 +1370,9 @@ func builtinByte(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin rune slot=9 pure func([any x]) rune
 func builtinRune(vm core.VM, args []core.Value) (core.Value, error) {
-	return convertBuiltin(vm, members.Rune, args, core.RuneValue(0), nil, func(src core.Value) (core.Value, bool) {
+	return convertBuiltin(vm, members.Rune, args, func() core.Value { return core.RuneValue(0) }, nil, func(src core.Value) (core.Value, bool, error) {
 		c, ok := src.AsRune()
-		return core.RuneValue(c), ok
+		return core.RuneValue(c), ok, nil
 	})
 }
 
@@ -1358,7 +1393,7 @@ func builtinDictView(vm core.VM, args []core.Value) (core.Value, error) {
 		return args[0], nil
 
 	case value.Record:
-		return core.RecordToDict(args[0], true), nil
+		return core.RecordToDict(vm, args[0], true)
 
 	default:
 		return core.Undefined, errs.NewParameterTypeError("dict_view", "x", "dict | record", core.DeclaredTypeName(args[0]))
@@ -1382,7 +1417,7 @@ func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 		return args[0], nil
 
 	case value.Dict:
-		return core.DictToRecord(args[0], true), nil
+		return core.DictToRecord(vm, args[0], true)
 
 	default:
 		return core.Undefined, errs.NewParameterTypeError("record_view", "x", "dict | record", core.DeclaredTypeName(args[0]))
@@ -1403,8 +1438,8 @@ func builtinRecordView(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin keys slot=58 pure func(dict | record x) array
 func builtinKeys(vm core.VM, args []core.Value) (core.Value, error) {
-	if ks, ok := core.KeysOf(args[0]); ok {
-		return ks, nil
+	if ks, ok, err := core.KeysOf(vm, args[0]); ok {
+		return ks, err
 	}
 	return core.Undefined, errs.NewParameterTypeError("keys", "x", "dict | record", core.DeclaredTypeName(args[0]))
 }
@@ -1421,8 +1456,8 @@ func builtinKeys(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin values slot=59 pure func(dict | record x) array
 func builtinValues(vm core.VM, args []core.Value) (core.Value, error) {
-	if vs, ok := core.ValuesOf(args[0]); ok {
-		return vs, nil
+	if vs, ok, err := core.ValuesOf(vm, args[0]); ok {
+		return vs, err
 	}
 	return core.Undefined, errs.NewParameterTypeError("values", "x", "dict | record", core.DeclaredTypeName(args[0]))
 }
@@ -1462,7 +1497,7 @@ var roundingParser = core.MustEnumParser("parse_rounding", core.Rounding, nil)
 //
 //kavun:builtin remove slot=3 pure func(dict | record obj, string key) dict | record
 func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
-	return removeKey("remove", args, false)
+	return removeKey(vm, "remove", args, false)
 }
 
 // Remove `key` from a `dict` or `record` in place; see [`remove`](#remove).
@@ -1473,15 +1508,15 @@ func builtinRemove(vm core.VM, args []core.Value) (core.Value, error) {
 //
 //kavun:builtin remove_in_place slot=4 impure func(dict | record obj, string key) dict | record
 func builtinRemoveInPlace(vm core.VM, args []core.Value) (core.Value, error) {
-	return removeKey("remove_in_place", args, true)
+	return removeKey(vm, "remove_in_place", args, true)
 }
 
 // removeKey is remove / remove_in_place (name): obj a dict or a record, key text, a rune or a byte (a string
 // parameter), both read before the removal. A host type's Delete hook reads its own key.
-func removeKey(name string, args []core.Value, mutate bool) (core.Value, error) {
+func removeKey(vm core.VM, name string, args []core.Value, mutate bool) (core.Value, error) {
 	obj := args[0]
 	if obj.IsUserDefined() {
-		return obj.Delete(args[1], mutate)
+		return obj.Delete(vm, args[1], mutate)
 	}
 	if obj.Type != value.Dict && obj.Type != value.Record {
 		return core.Undefined, errs.NewParameterTypeError(name, "obj", "dict | record", core.DeclaredTypeName(obj))
@@ -1490,5 +1525,5 @@ func removeKey(name string, args []core.Value, mutate bool) (core.Value, error) 
 	if err != nil {
 		return core.Undefined, err
 	}
-	return obj.Delete(core.NewStringValue(key), mutate)
+	return obj.Delete(vm, core.NewStringValue(key), mutate)
 }

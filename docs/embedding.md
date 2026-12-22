@@ -34,8 +34,11 @@ out = fib(10)
 	// Create and configure script
 	script := kavun.NewScript(src, "out")
 
-	// Create VM
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	// Create VM (the default limits)
+	machine, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		panic(err)
+	}
 
 	// Compile once
 	compiled, err := script.Compile()
@@ -292,7 +295,10 @@ is part of the bytecode, so the VM's check holds only for bytecode you trust —
 script.SetAllowedModules("math", "os") // compile-time gate: exactly these
 compiled, err := script.Compile()
 
-machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+machine, err := vm.NewVM(vm.Limits{})
+if err != nil {
+    return err
+}
 if err := machine.SetAllowedModules("math", "os"); err != nil { // run-time gate: an unknown name is a host error
     return err
 }
@@ -895,7 +901,12 @@ func run(src string) {
 		report(err)
 		return
 	}
-	if err := compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+	machine, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		report(err)
+		return
+	}
+	if err := compiled.Run(machine); err != nil {
 		report(err)
 	}
 }
@@ -954,6 +965,13 @@ if errors.As(err, &re) && re.Kind == "user" {
 }
 ```
 
+`Message` is the payload as text — a text payload itself, anything else its render — cut at 64 KB
+(`core.MaxMessageLen`) and then ending with `… (truncated)` (`core.MessageCut`): a payload sharing its parts can
+render far larger than it holds, and the render stops at the cap rather than being built whole. `Payload` is never
+cut. The same cap applies wherever a value is rendered into an error message (a key a read missed, for one), and
+to every error's message however it was built (`errs.MaxMessageLen`, the same 64 KB): one that quotes its input —
+a pattern that does not compile, text that does not parse — never carries more than the cap.
+
 Every kind a run can answer, with its severity and category, is listed in
 [reference/types/error.md § Every error kind](reference/types/error.md#every-error-kind).
 
@@ -973,7 +991,7 @@ Three kinds carry that signal:
 | | reaches the script's `recover()` | means |
 | --- | --- | --- |
 | recoverable | yes | the script or its data is wrong, or the world refused; the script chose not to handle it |
-| fatal | no | the VM could not continue: stack overflow, an internal invariant, a panicking host hook, a host setup mistake |
+| fatal | no | the VM could not continue: stack overflow (call frames, the operand stack, or a value nested deeper than 10 000 levels — one that holds itself included — given to an operation that walks it: render, `==`, `copy`, `json`, …), the memory budget exhausted (`memory_limit`), an internal invariant, a panicking host hook, a host setup mistake |
 
 A panicking hook — in a custom `ValueTypeDescr`, a host builtin, anywhere — never crosses `Run`, nor a `VM.Call`
 the host makes outside a run. It is contained and answered as a fatal `internal` error carrying the panic text and
@@ -1019,9 +1037,10 @@ one outcome that is not an error the script could have seen: `Run` answers `nil`
 answers `ctx.Err()`, and the script's deferred calls — top-level ones included — do **not** run, nor does any
 `recover()`.
 
-The VM polls the abort at three points: a loop's back-edge, a call to a script function (deferred ones included),
-and each element of a callback member (`map`, `for_each`, `reduce`, …) — a member over a million elements stops
-within one element. Straight-line code between two polls runs on until the next one. Nothing after the poll runs:
+The VM polls the abort at four points: a loop's back-edge, a call to a script function (deferred ones included),
+each element of a callback member (`map`, `for_each`, `reduce`, …) — a member over a million elements stops
+within one element — and every 4096 parts an operation walks inside a value (`==`, a deep copy, a render and its
+estimate), which visits a part shared n times n times and so can run far longer than the value's size suggests. Straight-line code between two polls runs on until the next one. Nothing after the poll runs:
 no callback answers a result, no statement after the member executes. A host builtin that calls a script function
 through `VM.Call` gets an error back when the VM is aborted; it must return that error unchanged, like any other,
 so the run can stop. The abort stays in force until the next `Reset`: a `VM.Call` made in between answers the same
@@ -1044,6 +1063,111 @@ rule: select on `vm.Context().Done()` and answer `core.Undefined, core.ErrAborte
 so cancellation reaches it only if that reader honours it — returns when the host cancels (a pipe the host closes
 on `ctx.Done()`, say). `os.Stdin` on a terminal does not, and a `RunContext` waiting on such a read returns only
 when the read does.
+
+## Limiting a run
+
+A VM's limits are set when it is created and may be changed between runs:
+
+```go
+machine, err := vm.NewVM(vm.Limits{
+    MaxFrames: 256, // call frames; 0 = vm.DefaultMaxFrames (1024)
+    StackSize: 512, // operand stack slots; 0 = vm.DefaultStackSize (2048)
+    MaxMemory: 0,   // bytes the run may hold, estimated; 0 = no limit
+})
+if err != nil {
+    return err // a negative field: a host error naming it
+}
+
+// later: checked now, applied at the next Reset (every Compiled.Run makes one)
+if err := machine.SetLimits(vm.Limits{MaxFrames: 64}); err != nil {
+    return err
+}
+```
+
+A zero field takes its default, a negative one is refused (`NewVM` answers no VM, `SetLimits` changes nothing).
+`SetLimits` never touches a run in progress: the frames and the operand stack are resized at the next `Reset`, and
+only when their size changes. `machine.Limits()` answers the limits in effect, the defaults resolved. A run that
+needs more frames or stack than its VM has stops with the fatal `stack_overflow`.
+
+Time is not a field: a run's deadline is its context's — `compiled.RunContext(ctx, machine)` with
+`context.WithTimeout` (see [Cancelling a run](#cancelling-a-run)). `Script` and `Compiled` carry no limits; the VM
+they run on does. `Eval` takes them as an option:
+
+```go
+res, err := kavun.Eval(ctx, "f(x)", params, kavun.WithLimits(vm.Limits{MaxFrames: 64}))
+```
+
+### Memory
+
+`MaxMemory` bounds the bytes a run **holds**, estimated: everything it can still reach — its globals (the values the
+host bound included), the operand stack, captured variables, deferred calls and their arguments, an error in
+flight, the modules it initialised, and what a member keeps while its callbacks run (`map`'s results so far,
+`sort_by`'s keys). The estimate is built from the sizes in `core/footprint.go` (a value's Go
+structure and its elements, a dict or record as Go's map lays it out): within some percent of what Go holds for
+the run, never exact. A body shared by several values — an
+array held a thousand times, a frozen value bound to many runs — counts once; a view (`slice_view`, `chunk_view`)
+counts all of its source's storage, which it keeps alive, once however many views share it; a string counts per
+reference, at least 32 octets (`core.SmallStringShare`), except one of at least 1 KB (`core.SharedStringSize`),
+which counts once. A piece of a string (a slice, `trim`, `split`, `cut`, a regex match, `path.base`, a format precision `f"{s:.10}"`, …) shares its
+source's octets only when it is the whole source or the source is at most 32 octets — what any string is counted
+as holding; any other piece is a copy (charged), so a kept piece never holds a dropped text the estimate cannot see. The program's own constants (literals, values the optimizer folded) count
+nothing. A host type counts what its `Footprint` hook
+reports ([extending types](extending_types.md#reporting-what-a-value-holds)).
+
+Every allocation charges its estimated size before it is made (`Usage.Allocated`) — a growth in place that outgrows
+its body's capacity (`push_in_place`, `concat_in_place`, …) the whole new storage Go's `append` makes for it, and a
+dict or record write the step of its map's layout when one is due — and the charges pace the measurement: at the run's first charge, and then each time it has charged about twice what it held at the last
+measurement (at least `MaxMemory`/16 and 256 KB), the run pauses and walks what it holds. A run found holding more than
+`MaxMemory`, or a request that does not fit what is left, stops with the fatal `memory_limit` (category system; no
+`recover()` sees it) before the request is made. The next measurement is never further away than what still fits —
+except near the limit, where it is never closer than `MaxMemory`/64 (at least 64 KB), so that a run holding almost
+its limit is not walked at every small allocation: what a run holds may pass `MaxMemory` by at most that much
+(about 1.5 %) before it is stopped, and a single request larger than it always reaches a measurement. The pause is proportional to what the run holds (about 70 µs per MB on
+an Apple M5 Pro) and stops only that run: other VMs and the rest of the process carry on. Without a limit (the
+default) no charge reaches a measurement and nothing is walked.
+
+After a run, `machine.Usage()` answers what it used:
+
+```go
+u := machine.Usage()
+u.Allocated // bytes charged during the run, with or without a limit
+u.PeakHeld  // the largest measured estimate of what it held; 0 without a limit
+```
+
+`PeakHeld` is measured at the run's first charge, at every check, and — lazily — on what the run left: the first
+`Usage` call after the run walks the VM's globals and the modules it initialised as they are at THAT moment, unless
+nothing was charged since the last measurement. A host that never asks pays nothing for it; a host that binds a
+value (`compiled.Set`) between the run and that first call sees it counted in `PeakHeld`, and one that calls
+`machine.Clear()` first skips the end measurement (the run's last check stands). Read `Usage` right after `Run` for
+the run's own figure. To choose a limit, run representative scripts with a generous one (say
+1 GB), read `PeakHeld`, and leave a margin.
+
+`MaxMemory` counts the run's data, not the process: Go's heap is roughly that times the collector's headroom, plus
+everything else the host does. Set a process-wide ceiling beside the per-run limits — `GOMEMLIMIT`, or
+`debug.SetMemoryLimit` — so the collector works harder before the process runs out.
+
+What a run writes is not memory it holds: the `io` module prints to the writer the host gives the VM, and capping
+it is the host's — a writer that refuses past a size stops the output (the module raises the writer's error as the
+recoverable `io`):
+
+```go
+type cappedWriter struct {
+    w    io.Writer
+    left int
+}
+
+func (c *cappedWriter) Write(p []byte) (int, error) {
+    if len(p) > c.left {
+        return 0, errors.New("output limit reached")
+    }
+    c.left -= len(p)
+    return c.w.Write(p)
+}
+
+machine.SetStdout(&cappedWriter{w: &buf, left: 1 << 20})
+```
+
+Files a script writes through `fs` are bounded the same way: by the root the host mounts and its quota.
 
 ## Concurrency
 
@@ -1068,7 +1192,10 @@ if err != nil {
 }
 
 // Each goroutine has isolated runtime resources
-machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+machine, err := vm.NewVM(vm.Limits{})
+if err != nil {
+    panic(err)
+}
 
 if err := clone.Run(machine); err != nil {
     panic(err)
@@ -1119,24 +1246,30 @@ it reaches the script, so the script's `if t` and its maybe-missing defaults see
 
 ## Memory Management
 
-By default, VM reuse is lazy: stack and frame references are not fully cleared between runs. This improves performance
-but keeps some references alive longer (until overwritten).
+A VM references nothing a run has dropped. Every operand-stack slot drops its reference as the run leaves it, and
+every call frame drops its function, free variables and deferred calls when it is left — on a return, a recovered
+raise and an abort. While a raise is in flight, the frames it has raised through keep their function and free
+variables for the error's trace (their operands are dropped before any deferred call runs), until a deferred call
+recovers it or the run ends — the main function's deferred calls run before that end. So the Go garbage collector
+can free what a script no longer holds while the script is still running, and after a run the VM's operand stack
+and call frames hold nothing.
 
-For more aggressive memory release when memory pressure is critical:
+What a VM keeps between runs is what the last run used as a whole: its bytecode (code and constants), its globals
+(the `Compiled`'s bindings and variables), the source modules it initialised and its last error. The next `Reset`
+(every `Compiled.Run` makes one) replaces them. To let them go sooner — an idle VM kept in a pool should not keep
+the last script's data alive — call `Clear()`:
 
 ```go
 if err := compiled.Run(machine); err != nil {
     panic(err)
 }
 
-// Optional: explicitly release remaining stack/frame references
+// Optional: drop the VM's references to the last run's bytecode, globals and modules
 machine.Clear()
 ```
 
-Use `Clear()` when you prioritize releasing memory over peak throughput.
-
-`Clear()` also drops the bytecode the VM holds. A script function runs against the bytecode of the VM that calls
-it — its constants and its globals — so `VM.Call` on a VM that holds none (never `Reset`, i.e. no
+Dropping the bytecode has a consequence for script functions. A script function runs against the bytecode of the
+VM that calls it — its constants and its globals — so `VM.Call` on a VM that holds none (never `Reset`, i.e. no
 `Compiled.Run` on it yet, or `Clear`ed since) runs nothing and answers a fatal `host` error (`(VM.Call) the VM
 holds no bytecode: …`). Call a script function on the VM that ran its script, before any `Clear()` (see
 [Inputs and Outputs](#inputs-and-outputs): a function value belongs to its bytecode).
@@ -1149,9 +1282,11 @@ If you prefer a simpler one-shot flow without explicit resource management:
 
 ```go
 func RunOnce(src []byte) error {
-    script := kavun.NewScript(src)
-    machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
-    compiled, err := script.Compile()
+    machine, err := vm.NewVM(vm.Limits{})
+    if err != nil {
+        return err
+    }
+    compiled, err := kavun.NewScript(src).Compile()
     if err != nil {
         return err
     }

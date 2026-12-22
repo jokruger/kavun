@@ -28,8 +28,8 @@ func processIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.V
 // Render the process per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func processFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func processFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the process itself: a handle cannot be duplicated (a frozen process's copy is that frozen process).
@@ -43,8 +43,8 @@ func processCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Val
 // [Frozen processes](#frozen-processes)); the receiver is unaffected.
 //
 //kavun:member freeze pure func() exec.process
-func processFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v.Freeze()
+func processFreeze(vm core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new one-element `array` holding the receiver.

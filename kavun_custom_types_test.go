@@ -260,7 +260,7 @@ func init() {
 		Name:      func(v core.Value) string { return "counter" },
 		String:    func(v core.Value) string { return fmt.Sprintf("Counter(%d)", toCounter(v).value) },
 		AsString:  func(v core.Value) (string, bool) { return v.String(), true },
-		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
+		BinaryOp: func(vm core.VM, v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
 			if rhs.Type == value.Int {
 				o := toCounter(v)
 				switch op {
@@ -289,7 +289,7 @@ func init() {
 			}
 			return toCounter(v).value == toCounter(r).value
 		},
-		Copy: func(v core.Value, _ bool) (core.Value, error) {
+		Copy: func(vm core.VM, v core.Value, _ bool) (core.Value, error) {
 			return NewCounterValue(toCounter(v).value), nil
 		},
 		Call: func(vm core.VM, v core.Value, args []core.Value) (core.Value, error) {
@@ -311,7 +311,7 @@ func init() {
 	mustRegister(core.SetValueType(MyCustomNumber, "number", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "Number" },
 		String: func(v core.Value) string { return strconv.FormatInt(toCustomNumber(v).value, 10) },
-		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
+		BinaryOp: func(vm core.VM, v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
 			r, ok := rhs.AsInt()
 			if !ok {
 				return core.Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), rhs.TypeName())
@@ -345,16 +345,21 @@ func init() {
 			}
 			return inner.Equal(other)
 		},
-		BinaryOp: func(v core.Value, other core.Value, op token.Token, reflected bool) (core.Value, error) {
+		BinaryOp: func(vm core.VM, v core.Value, other core.Value, op token.Token, reflected bool) (core.Value, error) {
 			inner := toBox(v).inner
 			if other.Type == MyBox {
 				other = toBox(other).inner
 			}
 			if reflected {
 				// v is the ORIGINAL rhs, so the expression written was "other op inner".
-				return other.BinaryOp(op, inner)
+				return other.BinaryOp(vm, op, inner)
 			}
-			return inner.BinaryOp(op, other)
+			return inner.BinaryOp(vm, op, other)
+		},
+		// the memory walk sees the wrapped value (TestEmbedderTypeFootprint)
+		Footprint: func(v core.Value, visit func(core.Value)) int64 {
+			visit(toBox(v).inner)
+			return int64(unsafe.Sizeof(Box{}))
 		},
 	}))
 
@@ -362,7 +367,7 @@ func init() {
 	mustRegister(core.SetValueType(MyStringArray, "string_array", core.ValueTypeDescr{
 		Name:   func(v core.Value) string { return "string-array" },
 		String: func(v core.Value) string { return strings.Join(toStringArray(v).Value, ", ") },
-		BinaryOp: func(v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
+		BinaryOp: func(vm core.VM, v core.Value, rhs core.Value, op token.Token, _ bool) (core.Value, error) {
 			if rhs.Type == MyStringArray && op == tokens.Add {
 				l := toStringArray(v)
 				r := toStringArray(rhs)
@@ -390,14 +395,14 @@ func init() {
 			}
 			return false
 		},
-		Copy: func(v core.Value, _ bool) (core.Value, error) {
+		Copy: func(vm core.VM, v core.Value, _ bool) (core.Value, error) {
 			return NewStringArrayValue(append([]string{}, toStringArray(v).Value...)), nil
 		},
 		Len:        func(v core.Value) int64 { return int64(len(toStringArray(v).Value)) },
 		Positional: true, // x[k] reads by position: an int outside it raises index_out_of_bounds
 		// PURE: x[lo:hi], the bounds resolved by the slice rule; with Len and AccessIndex, what a rest destructuring
 		// target reads
-		Slice: func(v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, error) {
+		Slice: func(vm core.VM, v core.Value, s, e core.Value, soft core.SliceSoft) (core.Value, error) {
 			o := toStringArray(v)
 			i, j, err := core.ResolveSliceBounds("slice", s, e, soft, len(o.Value))
 			if err != nil {
@@ -459,7 +464,7 @@ func init() {
 			return core.Undefined, nil
 		},
 		IsCallable: func(v core.Value) bool { return true },
-		Iterator: func(v core.Value) (core.Value, error) {
+		Iterator: func(vm core.VM, v core.Value) (core.Value, error) {
 			return NewStringArrayIteratorValue(toStringArray(v)), nil
 		},
 		IsIterable: func(v core.Value) bool { return true },
@@ -522,7 +527,7 @@ func init() {
 			return missed, nil
 		},
 		// PURE: x@(k1, …, kn) — a new string-dict of the kept keys, each lowercased as AssignIndex stores it
-		Gather: func(v core.Value, keys []core.Value, vals []core.Value, kept []bool) (core.Value, error) {
+		Gather: func(vm core.VM, v core.Value, keys []core.Value, vals []core.Value, kept []bool) (core.Value, error) {
 			m := map[string]string{}
 			for i, k := range keys {
 				if kept[i] {
@@ -603,6 +608,36 @@ func init() {
 // compiled_function/format_spec and the DefaultValueType fallback all returned a flat false here,
 // which made an embedder type structurally unable to be equal to any of them. undefined is the one
 // sanctioned exception — see core/undefined.go's undefinedTypeEqual.
+// TestEmbedderTypeFootprint pins the memory walk over host types: a type with a Footprint hook (box) reports its body
+// and hands the walk what it holds, so a box holding a 100 000-element array counts the array — a chain of boxes
+// included, and a box holding a box holding it — while a type without the hook (string_array) counts
+// core.HostValueSize, whatever it holds.
+func TestEmbedderTypeFootprint(t *testing.T) {
+	t.Parallel()
+	big := core.NewArrayValue(make([]core.Value, 100_000), false)
+	chain := big
+	for range 10_000 {
+		chain = NewBoxValue(chain)
+	}
+	measure := func(t *testing.T, x core.Value) int64 {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(`out = 1`), "out", "x").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Set("x", x))
+		m, err := vm.NewVM(vm.Limits{MaxMemory: 1 << 30})
+		require.NoError(t, err)
+		require.NoError(t, c.Run(m))
+		return m.Usage().PeakHeld
+	}
+	want := core.ArrayFootprint(100_000)
+	got := measure(t, NewBoxValue(big))
+	require.True(t, got >= want && got < want+1024, "box: measured %d, want about %d", got, want)
+	got = measure(t, chain)
+	require.True(t, got >= want && got < want+10_000*int64(unsafe.Sizeof(Box{}))+1024, "chain: measured %d", got)
+	got = measure(t, NewStringArrayValue(make([]string, 100_000)))
+	require.True(t, got >= core.HostValueSize && got < 1024, "string_array: measured %d", got)
+}
+
 func TestEmbedderTypeEqualityDelegation(t *testing.T) {
 	t.Parallel()
 	fs := &core.FormatSpec{Text: "d"}
@@ -820,7 +855,7 @@ func TestEmbedderTypeBinaryOpDelegation(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := c.lhs.BinaryOp(c.op, c.rhs)
+			got, err := c.lhs.BinaryOp(nil, c.op, c.rhs)
 			require.NoError(t, err)
 			require.Equal(t, c.want, got)
 		})
@@ -1020,7 +1055,7 @@ func TestHostHookPanic_ContainedAsFatalInternalError(t *testing.T) {
 		require.True(t, strings.Contains(err.Error(), "host hook exploded"), "got %v", err)
 	}
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	t.Run("Run", func(t *testing.T) {
 		c := compile(t, src, MAP{"out": core.Undefined, "p": nil})

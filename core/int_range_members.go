@@ -18,8 +18,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func intRangeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func intRangeFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver — a range is always immutable.
@@ -81,7 +81,7 @@ func intRangeUnique(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // A range too large to materialize raises, or answers the `default` when one is given.
 //
 //kavun:member array pure func([array ?default]) array ?value
-func intRangeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func intRangeArray(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
 	if derr != nil {
 		return Undefined, derr
@@ -89,7 +89,7 @@ func intRangeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	t, err := intRangeElements(id.String(), v)
+	t, err := intRangeElements(vm, id.String(), v)
 	if err != nil {
 		if len(args) == 1 {
 			return args[0], nil
@@ -102,13 +102,16 @@ func intRangeArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Read each element as an octet and answer `bytes`; see [`string`](#string).
 //
 //kavun:member bytes pure func([bytes ?default]) bytes ?value
-func intRangeBytes(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeBytes(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	elems, err := intRangeMaterialize("bytes", v)
+	elems, err := intRangeMaterialize(vm, "bytes", v)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "bytes", BytesFootprint(len(elems))); err != nil {
 		return Undefined, err
 	}
 	bs := make([]byte, len(elems))
@@ -144,7 +147,10 @@ func intRangeRange(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member components pure func() record
-func intRangeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func intRangeComponents(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	if err := Charge(vm, id.String(), MapFootprint(3, 0)); err != nil {
+		return Undefined, err
+	}
 	o := (*IntRange)(v.Ptr)
 	return NewRecordValue(map[string]Value{
 		"start": IntValue(o.Start),
@@ -170,15 +176,20 @@ func intRangeComponents(_ VM, v Value, id member.ID, args []Value) (Value, error
 // ```
 //
 //kavun:member string pure func([string ?default]) string ?value
-func intRangeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func intRangeString(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("string", "string"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	name := id.String()
-	rs, bad, err := intRangeCodePoints(name, v)
+	rs, bad, err := intRangeCodePoints(vm, name, v)
 	if err != nil {
 		return Undefined, err
+	}
+	if bad == nil {
+		if err := Charge(vm, name, StringFootprint(textEncodedLen(rs))); err != nil {
+			return Undefined, err
+		}
 	}
 	return elementsConvResult(args, bad, func() Value { return NewStringValue(text.EncodeText(rs)) })
 }
@@ -186,13 +197,13 @@ func intRangeString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Read each element as a `rune` and answer `runes`; see [`string`](#string).
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func intRangeRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func intRangeRunes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	name := id.String()
-	rs, bad, err := intRangeCodePoints(name, v)
+	rs, bad, err := intRangeCodePoints(vm, name, v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -241,7 +252,7 @@ func intRangeLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member contains pure func(int x, int ...more) bool
-func intRangeContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeContains(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := intRangeReadMatchArgs("contains", "contains_if or any", args, true)
 	if err != nil {
 		return Undefined, err
@@ -251,7 +262,7 @@ func intRangeContains(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if len(m.elems) == 1 {
 		return BoolValue((*IntRange)(v.Ptr).Contains(m.elems[0])), nil
 	}
-	elems, err := intRangeMaterialize("contains", v)
+	elems, err := intRangeMaterialize(vm, "contains", v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -291,12 +302,12 @@ func intRangeContainsIf(vm VM, v Value, id member.ID, args []Value) (Value, erro
 // ```
 //
 //kavun:member contains_only pure func(int x, int ...more) bool
-func intRangeContainsOnly(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeContainsOnly(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := intRangeReadMatchArgs("contains_only", "contains_only_if or all", args, false)
 	if err != nil {
 		return Undefined, err
 	}
-	elems, err := intRangeMaterialize("contains_only", v)
+	elems, err := intRangeMaterialize(vm, "contains_only", v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -336,12 +347,12 @@ func intRangeContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, 
 // ```
 //
 //kavun:member count pure func(int x, int ...more) int
-func intRangeCount(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeCount(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := intRangeReadMatchArgs("count", "count_if", args, true)
 	if err != nil {
 		return Undefined, err
 	}
-	elems, err := intRangeMaterialize("count", v)
+	elems, err := intRangeMaterialize(vm, "count", v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -452,7 +463,7 @@ func intRangeForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	elems, err := intRangeMaterialize("for_each", v)
+	elems, err := intRangeMaterialize(vm, "for_each", v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -479,24 +490,24 @@ func intRangeForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member index pure func(int x[, int ?default]) int ?index
-func intRangeIndex(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeIndex(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	args, err := withDefault(args, 1, intDefault(v.Type, "index"), func() error { return intRangeNeedle("index", "index_if", args[0]) })
 	if err != nil {
 		return Undefined, err
 	}
-	return intRangeLocate("index", "index_if", v, args, false)
+	return intRangeLocate(vm, "index", "index_if", v, args, false)
 }
 
 // Answer the last position of a match; a miss raises `not_found` unless the `default` is given; see
 // [`index`](#index).
 //
 //kavun:member index_last pure func(int x[, int ?default]) int ?index
-func intRangeIndexLast(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	args, err := withDefault(args, 1, intDefault(v.Type, "index_last"), func() error { return intRangeNeedle("index_last", "index_last_if", args[0]) })
 	if err != nil {
 		return Undefined, err
 	}
-	return intRangeLocate("index_last", "index_last_if", v, args, true)
+	return intRangeLocate(vm, "index_last", "index_last_if", v, args, true)
 }
 
 // Answer the first position of an element that passes the test; a miss raises `not_found` unless the `default` is
@@ -593,23 +604,23 @@ func intRangeLastIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member join pure func(string | runes | bytes sep = "") string | runes | bytes
-func intRangeJoin(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func intRangeJoin(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
-	elems, err := intRangeElements(name, v)
+	elems, err := intRangeElements(vm, name, v)
 	if err != nil {
 		return Undefined, err
 	}
 	if len(args) == 0 {
-		s, err := joinElementsToString(elems, "")
+		s, err := joinElementsToStringCharged(vm, name, elems, "")
 		if err != nil {
 			return Undefined, err
 		}
 		return NewStringValue(s), nil
 	}
-	return joinSeqWithSep(elems, args[0], name)
+	return joinSeqWithSep(vm, elems, args[0], name)
 }
 
 // Answer the first element; an empty range raises unless a default is given.
@@ -797,7 +808,7 @@ func intRangeSum(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member avg pure func([int ?default]) int ?avg
-func intRangeAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func intRangeAvg(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "avg"
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -816,7 +827,7 @@ func intRangeAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return IntValue(sum).BinaryOp(tokens.Quo, IntValue(n))
+	return IntValue(sum).BinaryOp(vm, tokens.Quo, IntValue(n))
 }
 
 // Fold the elements left to right into an accumulator that starts at `init`.
@@ -830,13 +841,17 @@ func intRangeAvg(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 //
 //kavun:member reduce pure func(any init, function fn) any
 func intRangeReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
-	elems, err := intRangeMaterialize("reduce", v)
+	elems, err := intRangeMaterialize(vm, "reduce", v)
 	if err != nil {
 		return Undefined, err
 	}
 	acc, cb, err := readReduceArgs(vm, args)
 	if err != nil {
 		return Undefined, err
+	}
+	if !cb.argsOnStack() { // the accumulator, while a callback runs
+		PushRootFixed(vm, cb.buf[:])
+		defer PopRoot(vm)
 	}
 	for i, e := range elems {
 		acc, err = cb.Call(acc, i, IntValue(e))
@@ -967,7 +982,7 @@ func intRangeSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member chunk pure func(int n) array
-func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func intRangeChunk(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	// array of ranges: the outer array holds no int elements, so nothing materialises
 	size, err := readChunkSize(name, args)
@@ -981,6 +996,10 @@ func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		count++
 	}
 	if _, err := seq.AllocLen(name, count); err != nil {
+		return Undefined, err
+	}
+	// count-driven: a chunk size of 1 makes one range per element
+	if err := Charge(vm, name, ArrayFootprint(int(count))+count*RangeSize); err != nil {
 		return Undefined, err
 	}
 	chunks := make([]Value, 0, count)
@@ -1008,8 +1027,8 @@ func intRangeChunk(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member get pure func(int | array | range key[, int ?default]) int | array ?value
-func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args, intDefault(v.Type, "get"))
+func intRangeGet(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(vm, v, args, intDefault(v.Type, "get"))
 }
 
 // Narrow the range to the ints at the keys — a new `array` of the ints (a range holds no subset of its own) — with a
@@ -1031,6 +1050,6 @@ func intRangeGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member pick pure func(int | array | range keys[, int ?default]) array
-func intRangePick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickIntFill(v.Type, "pick"))
+func intRangePick(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick(vm, "pick", v, args, pickIntFill(v.Type, "pick"))
 }

@@ -214,7 +214,8 @@ one, which is why no `is_system()` predicate exists.
 
 | kind | means |
 | --- | --- |
-| `stack_overflow` | the call-frame or operand stack ran out — usually unbounded recursion |
+| `stack_overflow` | the call-frame or operand stack ran out — usually unbounded recursion — or an operation walked a value nested deeper than 10 000 levels (one that holds itself included) |
+| `memory_limit` | the run would hold more than the host's memory budget allows — what it holds, or one request it made |
 | `internal` | a VM invariant was violated, or a Go panic was contained at the run boundary |
 | `host` | a host setup mistake: `SetValueType` on a builtin slot, an unregistered module ID |
 

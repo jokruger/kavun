@@ -251,7 +251,7 @@ func uuidTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract
-func uuidTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func uuidTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
@@ -269,7 +269,7 @@ func uuidTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		}
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 	}
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // uuidGregorianOffset is the count of 100 ns intervals from 1582-10-15T00:00:00Z, the epoch of the version 1 and 6

@@ -25,7 +25,7 @@ Each bytecode instruction has fixed size: 8 bytes total.
 - Maximum number of variables one closure captures is 65535 (`Op2` of `MakeClosure`). More is a compile error.
 - Maximum number of elements of one enum is 65536 (`core.MaxEnumElements`: an element's position is the `Op2` of
   `LoadStaticEnum`). More is a compile error.
-- The operand stack holds `vm.DefaultStackSize` (2048) values unless the host passes another size to `vm.NewVM`.
+- The operand stack holds `vm.DefaultStackSize` (2048) values unless the host sets another size (`vm.Limits.StackSize`).
   Each function's maximum stack depth is computed at compile time and checked before the function runs — on
   entry for a call, before the first instruction for the main function — so a body that needs more (a literal
   with thousands of elements) fails with the fatal `stack_overflow: operand stack` before anything is pushed.
@@ -40,6 +40,20 @@ Each bytecode instruction has fixed size: 8 bytes total.
   multi-write (`a[0..n] = v`, checked only once `v` holds as many positions) — and a count past it raises a
   catchable `invalid_value` rather than panicking the host. It is not a limit on a sequence's length: a
   sequence grown by appending or concatenation is bounded only by memory.
+- The bytes a run holds are bounded by `vm.Limits.MaxMemory` (estimated; 0, the default, = no limit): every
+  allocation charges its estimated size before it is made, and the charges pace a walk of everything the run can
+  reach (globals, the operand stack, live frames, modules) — at the run's first charge, then after about twice what
+  it held. Holding more than the limit, or a request that does not fit what is left, is the fatal `memory_limit`,
+  raised before the allocation. The walk is iterative (any nesting depth, cycles included) and counts a shared body
+  once (`docs/embedding.md` § Memory).
+- Maximum nesting an operation walks through is `core.MaxNestingDepth` (10 000) levels of arrays, dicts, records
+  and error payloads: rendering, equality, deep copy and freeze, JSON and binary encoding, `flatten`,
+  a module's export and `Value.Interface` descend one Go call per level, so a deeper value — or one that holds
+  itself — raises the fatal `stack_overflow` (`nesting deeper than 10000 levels (<op>)`) instead of exhausting the
+  Go stack. Building such a value is not refused; walking it is. The `String`, `Equal` and `Interface` hooks have
+  no error to answer: past the bound `String` answers the bound's message in angle brackets, `Equal` false and
+  `Interface` the error value at the cut — a run raises through `core.Render` / `core.EqualChecked` instead.
+  `json.decode` stops at the same depth with the recoverable `json_decoding`: deeper input is malformed text.
 
 ## Single reads, writes and `?=`
 
@@ -289,8 +303,9 @@ checked by its compiled code, and `Compiled.Set` checks before it stores.
 - Call frames = 1024
 - Global slots when no globals provided = 1024
 
-Embedders can choose a different stack size and frame limit with `vm.NewVM(maxFrames, maxStack)`, and can pass custom
-global storage to `VM.Reset`.
+Embedders can choose a different stack size and frame limit with `vm.NewVM(vm.Limits{MaxFrames: …, StackSize: …})`
+(a zero field takes the default; `VM.SetLimits` changes them from the next `Reset`), and can pass custom global
+storage to `VM.Reset`.
 
 A call from Go back into the script — a callback member (`map`, `for_each`, `reduce`, …) calling its function, a
 host builtin calling `VM.Call`, a deferred call — takes two frames: the callee's, and one beneath it whose only

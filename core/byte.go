@@ -400,7 +400,7 @@ func byteTypeEqual(v Value, other Value, final bool) bool {
 // widens to int: the arithmetic answers an int and the order compares the values — except a shift, whose int count
 // keeps the byte's type. Next to a float or a decimal the byte widens through int. The bitwise operators stay
 // same-type.
-func byteTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func byteTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// int, bool, float, decimal and rune answer their pairings with byte non-reflected, so nothing numeric
 		// delegates into byte
@@ -457,13 +457,13 @@ func byteTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		switch op {
 		case tokens.Add, tokens.Sub, tokens.Mul, tokens.Quo, tokens.Rem,
 			tokens.Less, tokens.Greater, tokens.LessEq, tokens.GreaterEq:
-			return ValueTypes[value.Int].BinaryOp(IntValue(int64(byte(v.Data))), other, op, false)
+			return ValueTypes[value.Int].BinaryOp(vm, IntValue(int64(byte(v.Data))), other, op, false)
 		}
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 	}
 
 	// delegate
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // byteShift is b << n / b >> n for an int count n: a byte, modular — the bits shifted past the octet are dropped,
@@ -484,7 +484,7 @@ func byteShift(b byte, n int64, op token.Token) (Value, error) {
 }
 
 // PURE by contract
-func byteTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func byteTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	i := byte(v.Data)
 	switch op {
 	case tokens.Add: // see also fast track in VM UnaryPlus

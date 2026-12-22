@@ -12,7 +12,8 @@ json := import("json")
 json.encode({"a": 1, "b": true})
 ```
 
-**Failures.** `decode` and `indent` raise kind `json_decoding` on malformed input. `decode` reads a number without a
+**Failures.** `decode` and `indent` raise kind `json_decoding` on malformed input — for `decode` also on input
+nested deeper than 10 000 arrays and objects (`(json.decode) nesting deeper than 10000 levels`). `decode` reads a number without a
 fraction or exponent as `int` and any other as `float`, and raises `json_decoding` when it does not fit — an integer
 outside int64 (`(json.decode) number 9223372036854775808 is out of int range`) or a float that would be ±Inf
 (`1e999`); it never wraps or clamps. A host passing JSON it decoded itself (`json.Number` through `kavun.ValueOf`)

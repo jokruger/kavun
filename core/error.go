@@ -17,6 +17,7 @@ const KindUser = "user"
 
 type Error struct {
 	Payload  Value
+	mark     heldMark // the memory walk's visit mark (core/held.go)
 	Kind     string
 	Category errs.Category
 	Fatal    bool
@@ -269,7 +270,8 @@ func NewRuntimeErrorValue(kind string, category errs.Category, fatal bool, messa
 //
 // | kind | means |
 // | --- | --- |
-// | `stack_overflow` | the call-frame or operand stack ran out — usually unbounded recursion |
+// | `stack_overflow` | the call-frame or operand stack ran out — usually unbounded recursion — or an operation walked a value nested deeper than 10 000 levels (one that holds itself included) |
+// | `memory_limit` | the run would hold more than the host's memory budget allows — what it holds, or one request it made |
 // | `internal` | a VM invariant was violated, or a Go panic was contained at the run boundary |
 // | `host` | a host setup mistake: `SetValueType` on a builtin slot, an unregistered module ID |
 //
@@ -319,9 +321,20 @@ var TypeError = ValueTypeDescr{
 }
 
 func errorTypeEncodeJSON(v Value) ([]byte, error) {
+	return errorEncodeJSON(jsonWalk(), v, 0)
+}
+
+// errorEncodeJSON is the error's JSON at nesting level depth (encodeJSONAt).
+func errorEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
+	if err := w.visit(1); err != nil {
+		return nil, err
+	}
 	// the payload's render (total: a non-string payload renders as its string form), encoded exactly as a string
 	// is — JSON escaping, and the same refusal of text holding octets that are not symbols
-	s, _ := errorTypeAsString(v)
+	s, err := errorPayloadText(v, "json.encode", depth)
+	if err != nil {
+		return nil, err
+	}
 	b, err := stringTypeEncodeJSON(NewStringValue(s))
 	if err != nil {
 		return nil, err
@@ -330,9 +343,18 @@ func errorTypeEncodeJSON(v Value) ([]byte, error) {
 }
 
 func errorTypeEncodeBinary(v Value) ([]byte, error) {
+	return errorEncodeBinary(v, 0)
+}
+
+// errorEncodeBinary is the error's binary body at nesting level depth (encodeBinaryAt): its payload one level
+// deeper.
+func errorEncodeBinary(v Value, depth int) ([]byte, error) {
 	o := (*Error)(v.Ptr)
-	pb, err := o.Payload.EncodeBinary()
+	pb, err := encodeBinaryAt(o.Payload, depth+1)
 	if err != nil {
+		if isFatalError(err) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("error (payload): %w", err)
 	}
 
@@ -378,11 +400,25 @@ func errorTypeDecodeBinary(v *Value, data []byte) error {
 }
 
 func errorTypeString(v Value) string {
+	return renderText(v)
+}
+
+// errorRender appends the error's render at nesting level depth (renderer.render): its payload one level deeper.
+func errorRender(r *renderer, v Value, depth int) error {
 	o := (*Error)(v.Ptr)
 	if o.Payload.Type == value.Undefined {
-		return "error()"
+		return r.write("error()")
 	}
-	return fmt.Sprintf("error(%s)", o.Payload.String())
+	if err := r.walk.visit(1); err != nil {
+		return err
+	}
+	if err := r.write("error("); err != nil {
+		return err
+	}
+	if err := r.render(o.Payload, depth+1); err != nil {
+		return err
+	}
+	return r.write(")")
 }
 
 func errorTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
@@ -391,11 +427,14 @@ func errorTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 	}
 	switch sp.Verb {
 	case 0:
-		s, _ := errorTypeAsString(v) // total: a non-string payload renders as its string form
+		s, err := errorPayloadText(v, "format", 0) // total: a non-string payload renders as its string form
+		if err != nil {
+			return "", err
+		}
 		return fspec.ApplyGenerics(s, sp, fspec.AlignLeft), nil
 
 	case 'v':
-		return errorTypeString(v), nil
+		return Render(nil, v, "format")
 
 	case 'T':
 		return fspec.ApplyGenerics(errorTypeName, sp, fspec.AlignLeft), nil
@@ -407,13 +446,26 @@ func errorTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 
 // deep=true recursively copies the payload (today's copy() semantics); deep=false only allocates a new Error
 // wrapper, leaving the payload sharing the source (copy_shallow()).
-func errorTypeCopy(v Value, deep bool) (Value, error) {
-	o := (*Error)(v.Ptr)
-	if !deep {
-		return o.withPayload(o.Payload, o.Fatal), nil
+func errorTypeCopy(vm VM, v Value, deep bool) (Value, error) {
+	if deep {
+		return copyDeep(vm, v)
 	}
-	pl, err := o.Payload.Copy(true)
+	o := (*Error)(v.Ptr)
+	return o.withPayload(o.Payload, o.Fatal), nil
+}
+
+// errorCopyDeep is the error's deep copy at nesting level depth (copier.copy): its payload copied one level deeper,
+// the new error charged to the copy's cumulative size.
+func errorCopyDeep(cp *copier, v Value, depth int) (Value, error) {
+	o := (*Error)(v.Ptr)
+	if err := cp.walk.visit(1); err != nil {
+		return Undefined, err
+	}
+	pl, err := cp.copy(o.Payload, depth+1)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := cp.grow(errorSize); err != nil {
 		return Undefined, err
 	}
 	return o.withPayload(pl, o.Fatal), nil
@@ -434,9 +486,7 @@ func (e *Error) WithFatal(fatal bool) Value {
 func errorTypeEqual(v Value, other Value, final bool) bool {
 	switch other.Type {
 	case value.Error:
-		o := (*Error)(v.Ptr)
-		x := (*Error)(other.Ptr)
-		return o.Payload.Equal(x.Payload)
+		return equalHook(v, other)
 	}
 
 	// default to false if final
@@ -449,23 +499,41 @@ func errorTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func errorTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func errorTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // PURE by contract.
 // error has no unary operations.
-func errorTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func errorTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	return Undefined, errs.NewInvalidUnaryOperatorError(op.String(), v.TypeName())
 }
 
 func errorTypeAsString(v Value) (string, bool) {
-	o := (*Error)(v.Ptr)
-	if s, ok := o.Payload.AsString(); ok {
-		return s, true
+	s, err := errorPayloadText(v, "string", 0)
+	if err != nil {
+		return "<" + err.Error() + ">", true // past the nesting bound: the bound's message (no error to answer)
 	}
-	return o.Payload.String(), true
+	return s, true
+}
+
+// errorPayloadText is the error's text at nesting level depth: its payload's own text when it is text, an error
+// payload's text one level deeper, else the payload's render one level deeper.
+func errorPayloadText(v Value, op string, depth int) (string, error) {
+	p := (*Error)(v.Ptr).Payload
+	if p.Type == value.Error {
+		if depth+1 >= MaxNestingDepth {
+			return "", NestingError(op)
+		}
+		return errorPayloadText(p, op, depth+1)
+	}
+	if s, ok := p.AsString(); ok {
+		return s, nil
+	}
+	r := renderer{walk: valueWalk{op: op}}
+	err := r.render(p, depth+1)
+	return string(r.b), err
 }

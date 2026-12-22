@@ -218,7 +218,7 @@ func yearFractionTypeEqual(v core.Value, other core.Value, final bool) bool {
 }
 
 // PURE by contract
-func yearFractionTypeBinaryOp(v core.Value, other core.Value, op token.Token, reflected bool) (core.Value, error) {
+func yearFractionTypeBinaryOp(vm core.VM, v core.Value, other core.Value, op token.Token, reflected bool) (core.Value, error) {
 	f := YearFractionOf(v)
 	if reflected {
 		// n * f
@@ -248,5 +248,5 @@ func yearFractionTypeBinaryOp(v core.Value, other core.Value, op token.Token, re
 			return yearFractionResult("*", f.Scaled(int64(other.Data)))
 		}
 	}
-	return core.ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return core.ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }

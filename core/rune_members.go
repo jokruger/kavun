@@ -23,8 +23,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func runeFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func runeFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness: NUL is falsy (`!!x` ⟺ `x != rune()`).

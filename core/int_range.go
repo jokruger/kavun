@@ -737,7 +737,7 @@ func intRangeNeedle(name, test string, needle Value) error {
 
 // intRangeLocate is the body of index and index_last; name is the member called and test its test form, for the
 // errors.
-func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
+func intRangeLocate(vm VM, name, test string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -746,7 +746,7 @@ func intRangeLocate(name, test string, v Value, args []Value, last bool) (Value,
 		return Undefined, err
 	}
 
-	elems, err := intRangeMaterialize(name, v)
+	elems, err := intRangeMaterialize(vm, name, v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -845,9 +845,12 @@ func intRangeProgressionSum(n, first, last int64) (int64, error) {
 // materialize.
 //
 // PURE by contract.
-func intRangeCodePoints(name string, v Value) (rs []rune, bad error, err error) {
-	elems, err := intRangeMaterialize(name, v)
+func intRangeCodePoints(vm VM, name string, v Value) (rs []rune, bad error, err error) {
+	elems, err := intRangeMaterialize(vm, name, v)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := Charge(vm, name, int64(len(elems))*4); err != nil {
 		return nil, nil, err
 	}
 	rs = make([]rune, len(elems))
@@ -862,7 +865,10 @@ func intRangeCodePoints(name string, v Value) (rs []rune, bad error, err error) 
 
 // PURE by contract — x@(k1, …, kn): a range holds no subset of its own, so its parts come back as a new array of
 // the kept ints, in key order
-func intRangeTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+func intRangeTypeGather(vm VM, _ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	if err := Charge(vm, "subset", ArrayFootprint(keptCount(kept))); err != nil {
+		return Undefined, err
+	}
 	return NewArrayValue(keptValues(vals, kept), false), nil
 }
 
@@ -881,7 +887,7 @@ func intRangeTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
-func intRangeTypeIterator(v Value) (Value, error) {
+func intRangeTypeIterator(vm VM, v Value) (Value, error) {
 	o := (*IntRange)(v.Ptr)
 	return NewIntRangeIteratorValue(o.Start, o.Stop, o.Step), nil
 }
@@ -946,10 +952,15 @@ func RangeFromComponents(from string, m map[string]Value) (Value, error) {
 // intRangeMaterialize expands the range's elements for members that need positional scans, holding the count to
 // seq.MaxSequenceLen. The loop runs by count, not by comparing against Stop: the value after the last element may
 // lie past int64 and wrap, which a `t < Stop` loop would read as more elements.
-func intRangeMaterialize(name string, v Value) ([]int64, error) {
+//
+// The buffer is a count-driven request to vm's memory budget, charged before its make.
+func intRangeMaterialize(vm VM, name string, v Value) ([]int64, error) {
 	o := (*IntRange)(v.Ptr)
 	n, err := seq.AllocLen(name, o.Len())
 	if err != nil {
+		return nil, err
+	}
+	if err := Charge(vm, name, int64(n)*8); err != nil {
 		return nil, err
 	}
 	elems := make([]int64, n)
@@ -981,11 +992,15 @@ func intRangeWalk(name string, v Value) (first, step int64, n int, err error) {
 }
 
 // intRangeElements is intRangeMaterialize answering the elements as values — the range's array form — built
-// directly rather than through an []int64.
-func intRangeElements(name string, v Value) ([]Value, error) {
+// directly rather than through an []int64. The array is a count-driven request to vm's memory budget (nil: none),
+// charged before its make.
+func intRangeElements(vm VM, name string, v Value) ([]Value, error) {
 	o := (*IntRange)(v.Ptr)
 	n, err := seq.AllocLen(name, o.Len())
 	if err != nil {
+		return nil, err
+	}
+	if err := Charge(vm, name, ArrayFootprint(n)); err != nil {
 		return nil, err
 	}
 	arr := make([]Value, n)
@@ -1018,16 +1033,17 @@ func intRangeTypeAsIntRange(v Value) (IntRange, bool) {
 }
 
 // intRangeTypeAsArray declines (false) a range past seq.MaxSequenceLen: the hook has no error channel, so a caller
-// that converts a range must check ok rather than read an empty array.
+// that converts a range must check ok rather than read an empty array. The hook has no VM: a caller charges (a range's
+// own conversion is its array member, which does).
 func intRangeTypeAsArray(v Value) ([]Value, bool) {
-	arr, err := intRangeElements("array", v)
+	arr, err := intRangeElements(nil, "array", v)
 	return arr, err == nil
 }
 
 // intRangeTypeContains is the `in` operator: an int — or a byte, or a bool as 0 / 1 (intRangeElementArg) — is the
 // element (a closed form on Start/Stop/Step); the piece reading is deferred with the member's own wording; a
 // function raises.
-func intRangeTypeContains(v Value, e Value) (bool, error) {
+func intRangeTypeContains(_ VM, v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}

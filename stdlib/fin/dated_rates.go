@@ -133,6 +133,9 @@ var TypeDatedRates = core.ValueTypeDescr{
 		return core.ValueTypes[other.Type].Equal(other, v, true)
 	},
 	AsString: func(v core.Value) (string, bool) { return DatedRatesOf(v).String(), true }, // PURE by contract
+	Footprint: func(v core.Value, _ func(core.Value)) int64 { // PURE by contract: the table and its bands
+		return tableFootprint(unsafe.Sizeof(fin128.DatedRates{}), DatedRatesOf(v).Len(), unsafe.Sizeof(fin128.DatedRateBand{}))
+	},
 
 	Methods: datedRatesMethods,
 }

@@ -25,8 +25,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func enumFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func enumFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Raise: an element is neither true nor false.
@@ -98,12 +98,15 @@ func enumString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member array pure func([array ?default]) array ?value
-func enumArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func enumArray(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault(id.String(), "array"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	if IsEnumTypeValue(v) { // array(status): the compiler passes the enum's namespace — its elements, a new array
+		if err := Charge(vm, id.String(), ArrayFootprint(len((*Enum)(v.Ptr).elems))); err != nil {
+			return Undefined, err
+		}
 		return NewArrayValue((*Enum)(v.Ptr).Elements(), false), nil
 	}
 	return ConvMember(id.String(), v.TypeName(), args, true, NewArrayValue([]Value{v}, false))

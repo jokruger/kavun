@@ -1,11 +1,9 @@
 package exec
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -112,6 +110,9 @@ func execLookPath(vm core.VM, args []core.Value) (core.Value, error) {
 			return core.Undefined, errs.NewNotFoundError(name, err.Error())
 		}
 		return modkit.RaiseIO(name, err)
+	}
+	if err := core.Charge(vm, name, core.StringFootprint(len(res))); err != nil {
+		return core.Undefined, err
 	}
 	return core.NewStringValue(res), nil
 }
@@ -236,21 +237,25 @@ func runCommand(vm core.VM, c *exec.Cmd) error {
 // commandOutputOf is exec.Cmd.Output made cancellable: stdout captured, "Stdout already set" refused. Stderr the
 // script left unset goes to the null device (Output's capture of it into ExitError.Stderr is not observable: the
 // io error keeps only the error's text).
-func commandOutputOf(vm core.VM, c *exec.Cmd) ([]byte, error) {
-	return captureOutput(vm, c, false)
+func commandOutputOf(vm core.VM, name string, c *exec.Cmd) ([]byte, error) {
+	return captureOutput(vm, name, c, false)
 }
 
 // commandCombinedOutputOf is exec.Cmd.CombinedOutput made cancellable: stdout and stderr into one buffer, "Stdout
 // already set" / "Stderr already set" refused.
-func commandCombinedOutputOf(vm core.VM, c *exec.Cmd) ([]byte, error) {
-	return captureOutput(vm, c, true)
+func commandCombinedOutputOf(vm core.VM, name string, c *exec.Cmd) ([]byte, error) {
+	return captureOutput(vm, name, c, true)
 }
 
 // captureOutput runs c with its stdout (and, when combined, its stderr) writing into a pipe of our own, read by our
 // own goroutine: the write end is an *os.File, so os/exec starts no copy goroutine of its own, and Wait does not
 // wait for one. That matters when the child leaves a grandchild holding the pipe — an abort kills the child and stops
 // reading; the grandchild is not ours to kill. Nothing is touched once the run is aborted.
-func captureOutput(vm core.VM, c *exec.Cmd, combined bool) ([]byte, error) {
+//
+// The reader hands each chunk to this goroutine — the run's — which charges the output's cumulative size to the run
+// (core.Growth, for name) before keeping it: a child printing more than the budget is killed, the pipe closed and the
+// charge's refusal (the fatal memory_limit) answered unchanged.
+func captureOutput(vm core.VM, name string, c *exec.Cmd, combined bool) ([]byte, error) {
 	ctx := vm.Context()
 	if ctx.Err() != nil {
 		return nil, core.ErrAborted
@@ -276,25 +281,71 @@ func captureOutput(vm core.VM, c *exec.Cmd, combined bool) ([]byte, error) {
 		return nil, err
 	}
 
-	// the reader owns buf until it closes read; an abandoned read leaves buf to it
-	var buf bytes.Buffer
-	read := make(chan struct{})
+	// The reader sends a chunk, then waits until it is taken (its buffer is reused) or it is told to stop; it closes
+	// chunks at end of file or on a read error (the pipe closed by us).
+	chunks := make(chan []byte)
+	taken := make(chan struct{})
+	stop := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(&buf, r)
-		close(read)
+		defer close(chunks)
+		buf := make([]byte, 32*1024) // transient: one chunk in flight
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				select {
+				case chunks <- buf[:n]:
+				case <-stop:
+					return
+				}
+				select {
+				case <-taken:
+				case <-stop:
+					return
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
 	}()
+	waited := make(chan error, 1)
+	go func() { waited <- c.Wait() }()
 
-	err = waitOrKill(vm, c.Process, c.Wait)
-	if errors.Is(err, core.ErrAborted) {
+	// abandon stops reading and kills the child, reaping it; a grandchild holding the pipe is left running.
+	abandon := func() {
+		close(stop)
 		_ = r.Close()
-		return nil, core.ErrAborted
+		_ = c.Process.Kill()
+		<-waited
 	}
-	select {
-	case <-read:
-	case <-ctx.Done():
-		_ = r.Close()
-		return nil, core.ErrAborted
+
+	var out []byte
+	var g core.Growth
+	for chunks != nil {
+		select {
+		case b, ok := <-chunks:
+			if !ok {
+				chunks = nil
+				continue
+			}
+			if err := g.Grow(vm, name, core.BytesFootprint(len(out)+len(b))); err != nil {
+				abandon()
+				return nil, err
+			}
+			out = append(out, b...)
+			taken <- struct{}{}
+		case <-ctx.Done():
+			abandon()
+			return nil, core.ErrAborted
+		}
 	}
 	_ = r.Close()
-	return buf.Bytes(), err
+	select {
+	case err = <-waited:
+		return out, err
+	case <-ctx.Done():
+		_ = c.Process.Kill()
+		<-waited
+		return nil, core.ErrAborted
+	}
 }

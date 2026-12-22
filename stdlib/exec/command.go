@@ -81,6 +81,17 @@ var TypeCommand = core.ValueTypeDescr{
 	Format: core.RenderFormat,                       // PURE by contract
 	IsTrue: core.Const2Hook[bool, error](true, nil), // PURE by contract
 	Equal:  core.SamePtrEqual,                       // PURE by contract
+	Footprint: func(v core.Value, _ func(core.Value)) int64 { // PURE by contract: the command and its texts
+		c := CommandOf(v)
+		n := int64(unsafe.Sizeof(*c)) + int64(len(c.Path)+len(c.Dir))
+		for _, s := range c.Args {
+			n += core.StringFootprint(len(s))
+		}
+		for _, s := range c.Env {
+			n += core.StringFootprint(len(s))
+		}
+		return n
+	},
 
 	Methods: commandMethods,
 }

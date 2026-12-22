@@ -1,7 +1,9 @@
 package fs
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/jokruger/kavun/core"
@@ -28,8 +30,8 @@ func fileIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Valu
 // Render the file per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func fileFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func fileFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the file itself: a handle cannot be duplicated (a frozen file's copy is that frozen file).
@@ -43,8 +45,8 @@ func fileCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value,
 // [Frozen files](#frozen-files)); the receiver is unaffected.
 //
 //kavun:member freeze pure func() fs.file
-func fileFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v.Freeze()
+func fileFreeze(vm core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -266,7 +268,7 @@ func fileChdir(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 // Answer up to `n` entry names of a directory, an array of `string`s (`n <= 0`: all).
 //
 //kavun:member read_dir_names impure func(int n) array
-func fileReadDirNames(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func fileReadDirNames(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if v.Immutable {
 		return core.Undefined, frozenError(id, v)
 	}
@@ -274,13 +276,40 @@ func fileReadDirNames(_ core.VM, v core.Value, id member.ID, args []core.Value) 
 	if err != nil {
 		return core.Undefined, err
 	}
-	names, err := FileOf(v).Readdirnames(int(n))
-	if err != nil {
-		return core.Undefined, errs.NewIOError(fileContext(id), err)
+	// Read in batches, each charged (core.Growth) before it is kept: the directory decides the size, and n is no
+	// allocation — Readdirnames(n) would make room for n names up front.
+	const batch = 256
+	f := FileOf(v)
+	var out []core.Value
+	var g core.Growth
+	total := core.ArrayHeaderSize
+	for n <= 0 || int64(len(out)) < n {
+		k := batch
+		if n > 0 {
+			k = int(min(int64(batch), n-int64(len(out))))
+		}
+		names, err := f.Readdirnames(k)
+		for _, name := range names {
+			total += core.ValueSize + core.StringFootprint(len(name))
+		}
+		if gerr := g.Grow(vm, fileContext(id), total); gerr != nil {
+			return core.Undefined, gerr
+		}
+		for _, name := range names {
+			out = append(out, core.NewStringValue(name))
+		}
+		if errors.Is(err, io.EOF) {
+			if n > 0 && len(out) == 0 { // nothing left to answer: end of the directory, as Readdirnames(n) reports it
+				return core.Undefined, errs.NewIOError(fileContext(id), err)
+			}
+			break
+		}
+		if err != nil {
+			return core.Undefined, errs.NewIOError(fileContext(id), err)
+		}
 	}
-	out := make([]core.Value, 0, len(names))
-	for _, name := range names {
-		out = append(out, core.NewStringValue(name))
+	if out == nil {
+		out = []core.Value{}
 	}
 	return core.NewArrayValue(out, false), nil
 }

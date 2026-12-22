@@ -19,8 +19,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func undefinedFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func undefinedFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness, which is always `false` for `undefined`.

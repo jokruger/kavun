@@ -2347,8 +2347,10 @@ Errors are split into two **severities**:
 - **Recoverable** — the script or its data is wrong, the world refused, or a declared limit was hit. Catchable
   by `recover()`. Everything raised by a builtin, a member, a stdlib module, `raise()` or `require()` is
   recoverable unless the script explicitly asked otherwise with `raise(x, true)`.
-- **Fatal** — the VM cannot continue: stack overflow, an internal invariant violation (a Go panic caught at the
-  boundary included), a host setup mistake. Not catchable; they always terminate the script and reach the host.
+- **Fatal** — the VM cannot continue: stack overflow (a call chain too deep, or a value nested too deep for an
+  operation that walks it), the host's memory budget exhausted (`memory_limit`), an internal invariant violation
+  (a Go panic caught at the boundary included), a host setup mistake.
+  Not catchable; they always terminate the script and reach the host.
 
 Independently, every error has a **category** saying where it came from — `is_runtime()`, `is_user()`,
 `is_requirement()`, and a fourth, *system*, that is always fatal and therefore never reaches a script. See

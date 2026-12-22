@@ -55,7 +55,8 @@ scripts and queries written by AI agents.
   `re"[0-9]+"`) are builtin types.
 - **Deterministic and sandboxed**: single-threaded with no goroutines exposed. Pure modules (`math`, `json`,
   `regex`, `fin`, …) are importable by default, while world modules (`os`, `fs`, `exec`, `io`, `clock`) need an
-  explicit grant from the host.
+  explicit grant from the host. The host bounds every run: call depth, operand stack, the memory it holds
+  (estimated, refused before an allocation that would pass it) and a deadline.
 - **Built to embed and extend**: a small Go API (`Script`, `Compiled`, `Eval`), host types and modules declared
   with typed function headers, and a reference generated from the source. An AST optimizer does purity-driven
   constant folding (see the [purity contract](docs/purity.md)).

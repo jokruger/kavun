@@ -37,8 +37,8 @@ type Runner struct {
 	// not call SetSource, SetBindings or AddBindings, and host values cannot be bound; a binding the harness cannot
 	// set is reported as a Problem. nil: s.AllowAllModules().
 	Script func(s *kavun.Script)
-	// VM answers a fresh VM for each example (a nil VM is reported as a Problem). nil: vm.NewVM(vm.DefaultMaxFrames,
-	// vm.DefaultStackSize) with every module granted, an empty standard input and the standard output discarded.
+	// VM answers a fresh VM for each example (a nil VM is reported as a Problem). nil: vm.NewVM(vm.Limits{}) (the
+	// default limits) with every module granted, an empty standard input and the standard output discarded.
 	VM func() *vm.VM
 	// Timeout bounds one example's run. 0: DefaultTimeout.
 	Timeout time.Duration
@@ -422,7 +422,10 @@ func (r Runner) newVM() *vm.VM {
 	if r.VM != nil {
 		return r.VM()
 	}
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		return nil // reported as a Problem, as a hook's nil VM is
+	}
 	machine.AllowAllModules()
 	machine.SetStdin(strings.NewReader("")) // an io example reads an empty input, never the terminal
 	machine.SetStdout(&bytes.Buffer{})      // and prints nowhere

@@ -24,8 +24,8 @@ func tieredChargesIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (
 // Render the table per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func tieredChargesFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func tieredChargesFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the table itself — it is immutable.
@@ -62,9 +62,9 @@ func tieredChargesArray(_ core.VM, v core.Value, id member.ID, args []core.Value
 // Answer the text form.
 //
 //kavun:member string pure func([string ?default]) string ?value
-func tieredChargesString(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func tieredChargesString(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := TieredChargesOf(v)
-	return tableString(v, t.String(), args)
+	return tableString(vm, v, t.String(), args)
 }
 
 // Answer the text form as `runes`; see [`string`](#string).
@@ -74,9 +74,9 @@ func tieredChargesString(_ core.VM, v core.Value, id member.ID, args []core.Valu
 // ```
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func tieredChargesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func tieredChargesRunes(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := TieredChargesOf(v)
-	return tableRunes(v, t.String(), args)
+	return tableRunes(vm, v, t.String(), args)
 }
 
 // Answer the bands as records in constructor shape, so the table rebuilds from them with its bounds.
@@ -84,9 +84,12 @@ func tieredChargesRunes(_ core.VM, v core.Value, id member.ID, args []core.Value
 // `b := t.bounds(); fin.tiered_charges(t.bands(), b.min, b.max) == t`.
 //
 //kavun:member bands pure func() array
-func tieredChargesBands(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func tieredChargesBands(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	t := TieredChargesOf(v)
 	bs := t.Bands()
+	if err := chargeRecords(vm, id.String(), len(bs), 3, "from", "rate", "fixed"); err != nil {
+		return core.Undefined, err
+	}
 	out := make([]core.Value, len(bs))
 	for i, b := range bs {
 		out[i] = chargeBandValue(b)
@@ -166,7 +169,7 @@ func tieredChargesCharge(_ core.VM, v core.Value, id member.ID, args []core.Valu
 // Answer each band's slice of the charge; see [`charge`](#charge).
 //
 //kavun:member charge_parts pure func(decimal amount, fin.banding rule, int scale, rounding mode) array
-func tieredChargesChargeParts(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func tieredChargesChargeParts(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	name := id.String()
 	t := TieredChargesOf(v)
 	amount, rule, out, err := chargeArgs(name, args)
@@ -177,5 +180,5 @@ func tieredChargesChargeParts(_ core.VM, v core.Value, id member.ID, args []core
 	if err != nil {
 		return core.Undefined, Error(name, err)
 	}
-	return tierPartsValue(parts), nil
+	return tierPartsValue(vm, name, parts)
 }

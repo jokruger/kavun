@@ -60,6 +60,9 @@ var constDevNull = core.NewStringValue(os.DevNull)
 //
 //kavun:fn args slot=0 impure func() array
 func osArgs(vm core.VM, args []core.Value) (core.Value, error) {
+	if err := chargeStrings(vm, "os.args", os.Args); err != nil {
+		return core.Undefined, err
+	}
 	arr := make([]core.Value, 0, len(os.Args))
 	for _, osArg := range os.Args {
 		arr = append(arr, core.NewStringValue(osArg))
@@ -86,6 +89,9 @@ func osExit(vm core.VM, args []core.Value) (ret core.Value, err error) {
 //kavun:fn environ slot=2 impure func() array
 func osEnviron(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	env := os.Environ()
+	if err := chargeStrings(vm, "os.environ", env); err != nil {
+		return core.Undefined, err
+	}
 	arr := make([]core.Value, 0, len(env))
 	for _, elem := range env {
 		arr = append(arr, core.NewStringValue(elem))
@@ -132,6 +138,9 @@ func osGetenv(vm core.VM, args []core.Value) (core.Value, error) {
 			}
 			return "pass a default: os.get_env(key, default)"
 		})
+	}
+	if err := core.Charge(vm, "os.get_env", core.StringFootprint(len(s))); err != nil {
+		return core.Undefined, err
 	}
 	return core.NewStringValue(s), nil
 }
@@ -196,6 +205,15 @@ func osExpandEnv(vm core.VM, args []core.Value) (core.Value, error) {
 	if err != nil {
 		return core.Undefined, err
 	}
+	// the result's size first: the text around the references (a dry expansion), then each value
+	values := 0
+	around := os.Expand(s1, func(k string) string {
+		values += len(os.Getenv(k))
+		return ""
+	})
+	if err := core.Charge(vm, "os.expand_env", core.StringFootprint(len(around)+values)); err != nil {
+		return core.Undefined, err
+	}
 	s := os.Expand(s1, func(k string) string {
 		return os.Getenv(k)
 	})
@@ -218,6 +236,9 @@ func osHostname(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if err != nil {
 		return modkit.RaiseIO("os.hostname", err)
 	}
+	if err := core.Charge(vm, "os.hostname", core.StringFootprint(len(res))); err != nil {
+		return core.Undefined, err
+	}
 	return core.NewStringValue(res), nil
 }
 
@@ -228,6 +249,9 @@ func osGetwd(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	res, err := os.Getwd()
 	if err != nil {
 		return modkit.RaiseIO("os.get_wd", err)
+	}
+	if err := core.Charge(vm, "os.get_wd", core.StringFootprint(len(res))); err != nil {
+		return core.Undefined, err
 	}
 	return core.NewStringValue(res), nil
 }
@@ -295,6 +319,9 @@ func osGetgroups(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	if err != nil {
 		return modkit.RaiseIO("os.get_groups", err)
 	}
+	if err := core.Charge(vm, "os.get_groups", core.ArrayFootprint(len(res))); err != nil {
+		return core.Undefined, err
+	}
 	arr := make([]core.Value, 0, len(res))
 	for _, v := range res {
 		arr = append(arr, core.IntValue(int64(v)))
@@ -361,4 +388,14 @@ func osUUIDV4(_ core.VM, args []core.Value) (core.Value, error) {
 //kavun:fn uuid_v7 slot=23 impure func() uuid
 func osUUIDV7(_ core.VM, args []core.Value) (core.Value, error) {
 	return core.UUIDValue(uuid.NewV7()), nil
+}
+
+// chargeStrings charges, for name, an array of the strings ss before it is built: the world's strings (the process
+// arguments, the environment) become values the run holds.
+func chargeStrings(vm core.VM, name string, ss []string) error {
+	n := core.ArrayFootprint(len(ss))
+	for _, s := range ss {
+		n += core.StringFootprint(len(s))
+	}
+	return core.Charge(vm, name, n)
 }

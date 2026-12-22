@@ -56,12 +56,20 @@ func (v *VM) tryRecover(stopAt int) bool {
 		if len(f.defers) == 0 {
 			continue
 		}
+		// The raise ends f's expression: nothing resumes mid-expression in f (a recovery resumes at its end or returns
+		// from it), so its operands and the slots of the frames above are left before its defers run — cleared, and
+		// the defers run from f's locals up. A trace reads the frames' functions and positions, never these slots.
+		if top := f.basePointer + f.fn.NumLocals; v.sp > top {
+			v.vacate(top, v.sp)
+			v.sp = top
+		}
 		f.inFlightErr = errVal
 		// Run f's defers on its behalf. We don't move v.curFrame/v.curInsts/v.ip here: deferred bodies don't access
 		// f's locals directly — they access them through closure free vars (boxed *core.Value), and invokeDeferred
 		// sets up its own frame for the deferred body and restores dispatch state on exit.
 		for len(f.defers) > 0 {
 			d := f.defers[len(f.defers)-1]
+			f.defers[len(f.defers)-1] = deferred{} // taken: the queue keeps no reference to it
 			f.defers = f.defers[:len(f.defers)-1]
 			v.invokeDeferred(idx, d)
 			if v.err != nil {
@@ -145,16 +153,14 @@ func moduleValueAt(fn *core.CompiledFunction) int {
 // resumeAtEnd pops the frames above frameIdx and resumes that frame at its NoResults instruction (at), with an empty
 // operand stack: the raise of the end its recovered exit reached, positioned and traced as the end is.
 func (v *VM) resumeAtEnd(frameIdx int, at int) {
-	for i := frameIdx + 1; i < v.framesIndex; i++ {
-		v.frames[i].defers = nil
-		v.frames[i].inFlightErr = core.Undefined
-		v.frames[i].deferredFor = nil
-	}
+	v.dropFrames(frameIdx+1, v.framesIndex)
 	v.framesIndex = frameIdx + 1
 	v.curFrame = &v.frames[frameIdx]
 	v.curInsts = v.curFrame.fn.Instructions
 	v.ip = at - 1
-	v.sp = v.curFrame.basePointer + v.curFrame.fn.NumLocals
+	sp := v.curFrame.basePointer + v.curFrame.fn.NumLocals
+	v.vacate(sp, max(v.sp, sp)) // the operands of the raise and the frames above
+	v.sp = sp
 	v.recoveredEnd = true
 }
 
@@ -278,18 +284,16 @@ func recoveredResultHint(params, typ string) string {
 // execution in the caller of frameIdx with `res` placed in the callee result slot. Mirrors the Return handler's tail
 // logic.
 func (v *VM) unwindToFrameAndReturn(frameIdx int, res core.Value) {
-	// Clear state on all popped frames.
-	for i := frameIdx; i < v.framesIndex; i++ {
-		v.frames[i].defers = nil
-		v.frames[i].inFlightErr = core.Undefined
-		v.frames[i].deferredFor = nil
-	}
+	// The popped frames drop their references, and the slots they used are cleared.
+	sp := v.frames[frameIdx].basePointer
+	v.vacate(sp, max(v.sp, sp))
+	v.dropFrames(frameIdx, v.framesIndex)
 	v.framesIndex = frameIdx
 	v.curFrame = &v.frames[v.framesIndex-1]
 	v.curInsts = v.curFrame.fn.Instructions
 	v.ip = v.curFrame.ip
-	v.sp = v.frames[frameIdx].basePointer
-	v.stack[v.sp-1] = res
+	v.sp = sp
+	v.stack[sp-1] = res
 }
 
 // invokeDeferred runs a single deferred call belonging to frames[ownerIdx]. While it runs, the call is recorded in
@@ -393,8 +397,8 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 	v.framesIndex++
 
 	// Push callee + args (matches CallFunction layout: callee slot, then args).
-	// Ownership transfers from the defer queue into the stack slots (no Retain); Return releases the callee
-	// slot, and releaseFrameLocals releases each arg local.
+	// Ownership transfers from the defer queue into the stack slots; Return clears the call's locals, and the restore
+	// below the callee slot.
 	v.stack[v.sp] = callee
 	v.sp++
 	for _, a := range args {
@@ -416,12 +420,17 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 				arr[i-spStart] = v.stack[i]
 			}
 			v.stack[spStart] = core.NewArrayValue(arr, true)
+			if v.sp > spStart+1 {
+				v.vacate(spStart+1, v.sp) // the arguments now in the rest array
+			}
 			v.sp = spStart + 1
 			numArgs = realArgs + 1
 		}
 	}
 	if numArgs != int(cfn.NumParameters) {
 		v.err = cfn.ArgCountError(args)
+		v.vacate(savedSp, v.sp)
+		v.dropFrames(savedFramesIndex, v.framesIndex) // the trampoline
 		v.framesIndex = savedFramesIndex
 		v.sp = savedSp
 		v.ip = savedIp
@@ -432,7 +441,8 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 	if cfn.ParamChecks != nil {
 		// typed parameters: a refusal is the deferred call's, at its defer statement (invokeDeferred)
 		if err := v.checkArgs(cfn, v.sp-numArgs, len(args)); err != nil {
-			clear(v.stack[savedSp:v.sp])
+			v.vacate(savedSp, v.sp)
+			v.dropFrames(savedFramesIndex, v.framesIndex) // the trampoline
 			v.err = err
 			v.framesIndex = savedFramesIndex
 			v.sp = savedSp
@@ -474,20 +484,15 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 		v.err = v.withCalleeTrace(v.err)
 	}
 
-	// Restore the outer dispatch state regardless of how the inner run exited.
-	// Trampoline + any remaining frames above are dropped.
+	// Restore the outer dispatch state regardless of how the inner run exited. The trampoline and any frames still
+	// above it are dropped, and the slots the call used are cleared.
+	v.vacate(savedSp, max(v.sp, savedSp))
+	v.dropFrames(savedFramesIndex, v.framesIndex)
 	v.framesIndex = savedFramesIndex
 	v.sp = savedSp
 	v.ip = savedIp
 	v.curInsts = savedCurInsts
 	v.curFrame = savedCurFrame
-
-	// Reset the trampoline slot for cleanliness.
-	tf.fn = nil
-	tf.freeVars = nil
-	tf.defers = nil
-	tf.inFlightErr = core.Undefined
-	tf.deferredFor = nil
 }
 
 // runFrameDefers executes the defers of frames[idx] in LIFO order at normal return time. Mirrors the unwind path but
@@ -498,6 +503,7 @@ func (v *VM) runFrameDefers(idx int) (from core.Value, ct *calleeTraceError) {
 	f := &v.frames[idx]
 	for len(f.defers) > 0 {
 		d := f.defers[len(f.defers)-1]
+		f.defers[len(f.defers)-1] = deferred{} // taken: the queue keeps no reference to it
 		f.defers = f.defers[:len(f.defers)-1]
 		v.invokeDeferred(idx, d)
 		if v.err != nil {
@@ -603,17 +609,15 @@ type kavunErrorWrap struct {
 func unwrapKavunError(v core.Value) error {
 	if v.Type != value.Error {
 		// The unwinder only ever carries error values; anything else is a VM invariant violation, not a script fault.
-		return errs.NewInternalError(fmt.Sprintf("non-error value on the unwind path: %s", v.String()))
+		return errs.NewInternalError("non-error value on the unwind path: " + core.RenderCapped(v, core.MaxMessageLen))
 	}
 	o := (*core.Error)(v.Ptr)
 
 	// Reproduce the *errs.Error "kind: message" formatting so that runtime errors flowing back to the host
 	// (via formatRuntimeError) keep the stable display form scripts and tests expect.
 	var str string
-	if s, ok := o.Payload.AsString(); ok {
-		str = s
-	} else if o.Payload.Type != value.Undefined {
-		str = o.Payload.String()
+	if o.Payload.Type != value.Undefined {
+		str = core.MessageText(o.Payload) // capped (core.MaxMessageLen): the value itself is carried whole
 	}
 	msg := str
 	if o.Kind != "" && o.Kind != core.KindUser {

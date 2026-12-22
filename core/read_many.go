@@ -45,6 +45,13 @@ type ReadScratch struct {
 	// value (`ks := [0, 5]; a[ks]`, `a[0..5]`): the list is marked soft as a whole (`x[?ks]`).
 	missHint     func() string
 	listMissHint func() string
+
+	// The memory budget of the read running (readMany): each run of keys charges the result's growth before it is
+	// appended (readRun), per bytes per key, under the name ctx.
+	vm     VM
+	ctx    string
+	per    int64
+	growth Growth
 }
 
 // missError is the strict miss of key in a read of many keys: the single read's miss (MissError), with the hint of
@@ -91,16 +98,17 @@ func (sc *ReadScratch) keysBuf(n int) []Value {
 // list that is itself a list raises. A miss of a soft key (mask, per written item; a soft list makes all its keys
 // soft) answers undefined at its position; the first miss of a strict key raises the single read's miss
 // (MissError). Every other error of the single read raises as it does, whatever the softness. The result length is
-// checked against seq.MaxSequenceLen before anything is allocated.
+// checked against seq.MaxSequenceLen before anything is allocated, and charged to vm's memory budget (a result sized
+// by the count of keys is a count-driven request, refused before its make; nil vm: no budget).
 //
 // items is only read — it may be the VM's stack. sc may be nil (a fresh scratch is used).
 // PURE by contract
-func ReadMany(recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
+func ReadMany(vm VM, recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
 	if sc == nil {
 		sc = &ReadScratch{}
 	}
 	sc.missHint, sc.listMissHint = keyListMissHint, softKeyListHint
-	res, err := readManyArray(keyListContext, recv, items, mask, sc)
+	res, err := readManyArray(vm, keyListContext, recv, items, mask, sc)
 	sc.missHint, sc.listMissHint = nil, nil
 	return res, err
 }
@@ -109,8 +117,8 @@ func ReadMany(recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, 
 const keyListContext = "key list"
 
 // readManyArray is ReadMany, ctx naming the form (the syntax, or a member) in the length guard's error.
-func readManyArray(ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
-	vals, err := readMany(ctx, recv, items, mask, sc, nil)
+func readManyArray(vm VM, ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
+	vals, err := readMany(vm, ctx, recv, items, mask, sc, nil)
 	if err != nil {
 		return Undefined, err
 	}
@@ -124,7 +132,7 @@ func readManyArray(ctx string, recv Value, items []Value, mask KeyMask, sc *Read
 //
 // items is only read — it may be the VM's stack. sc may be nil (a fresh scratch is used).
 // PURE by contract
-func ReadSubset(recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
+func ReadSubset(vm VM, recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
 	if sc == nil {
 		sc = &ReadScratch{}
 	}
@@ -132,16 +140,16 @@ func ReadSubset(recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value
 		// a receiver without the hook raises not_accessible however the keys are marked
 		sc.missHint, sc.listMissHint = subsetMissHint, softSubsetHint
 	}
-	res, err := readSubset(keyListContext, recv, items, mask, sc)
+	res, err := readSubset(vm, keyListContext, recv, items, mask, sc)
 	sc.missHint, sc.listMissHint = nil, nil
 	return res, err
 }
 
 // readSubset is ReadSubset, ctx naming the form (the syntax, or a member) in the length guard's error. A soft miss
 // is dropped as it is read, so only the kept parts are held.
-func readSubset(ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
+func readSubset(vm VM, ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScratch) (Value, error) {
 	g := &gathered{drop: true}
-	vals, err := readMany(ctx, recv, items, mask, sc, g)
+	vals, err := readMany(vm, ctx, recv, items, mask, sc, g)
 	if err != nil {
 		return Undefined, err
 	}
@@ -149,7 +157,7 @@ func readSubset(ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScr
 	if gather == nil {
 		return Undefined, errs.NewNoSubsetError(recv.TypeName())
 	}
-	return gather(recv, g.keys, vals, g.kept)
+	return gather(vm, recv, g.keys, vals, g.kept)
 }
 
 // gathered collects, for the subset access, the flattened keys of a key list and whether each was kept (false: a
@@ -162,8 +170,10 @@ type gathered struct {
 }
 
 // readMany reads a key list into a fresh slice of values (a soft miss holds undefined); g, when not nil, collects
-// the flattened keys and the found flags beside them. ctx names the form in the length guard's error.
-func readMany(ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScratch, g *gathered) ([]Value, error) {
+// the flattened keys and the found flags beside them. ctx names the form in the length guard's error and the budget's.
+// The result is charged to vm's memory budget before it is made: allocated at once for every key, its whole size up
+// front; grown as it reads, each run of keys before it is appended, against the cumulative size (Growth).
+func readMany(vm VM, ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScratch, g *gathered) ([]Value, error) {
 	if sc == nil {
 		sc = &ReadScratch{}
 	}
@@ -198,6 +208,20 @@ func readMany(ctx string, recv Value, items []Value, mask KeyMask, sc *ReadScrat
 	capacity := total
 	if (anyStrict || g != nil && g.drop) && capacity > readChunk {
 		capacity = readChunk
+	}
+	per := ValueSize // a value per key, and with g its key and found flag
+	if g != nil {
+		per += ValueSize + 1
+	}
+	saved := sc.vm
+	sc.vm, sc.ctx, sc.per, sc.growth = vm, ctx, per, Growth{}
+	defer func() { sc.vm = saved }()
+	if capacity != total {
+		if err := sc.growth.Grow(vm, ctx, ArrayHeaderSize+capacity*per); err != nil {
+			return nil, err
+		}
+	} else if err := sc.growth.Grow(vm, ctx, ArrayHeaderSize+total*per); err != nil {
+		return nil, err
 	}
 	vals := make([]Value, 0, capacity)
 	if g != nil {
@@ -301,6 +325,11 @@ func (sc *ReadScratch) readKeys(recv Value, keys []Value, vals []Value, mask Key
 // for all of them (uniform). g, when not nil, collects the keys and their found flags once the run passed.
 func (sc *ReadScratch) readRun(recv Value, keys []Value, vals []Value, mask KeyMask, base int, uniform bool, g *gathered) ([]Value, error) {
 	start := len(vals)
+	if sc.vm != nil {
+		if err := sc.growth.Grow(sc.vm, sc.ctx, ArrayHeaderSize+int64(start+len(keys))*sc.per); err != nil {
+			return nil, err
+		}
+	}
 	vals = slices.Grow(vals, len(keys))[:start+len(keys)]
 	dst := vals[start:]
 	found := sc.foundBuf(len(keys))
@@ -461,7 +490,7 @@ func keptMap(keys []Value, vals []Value, kept []bool) map[string]Value {
 // key raises before the default is looked at, as a script function's parameters are checked in order —, then the
 // default (undefined as it is), whether a miss happens or not, then the answer. One read of the keys.
 // PURE by contract
-func memberGet(v Value, args []Value, read func(Value) (Value, error)) (Value, error) {
+func memberGet(vm VM, v Value, args []Value, read func(Value) (Value, error)) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -477,11 +506,11 @@ func memberGet(v Value, args []Value, read func(Value) (Value, error)) (Value, e
 	}
 	if IsKeyList(key) {
 		if len(args) == 1 {
-			r, err := readManyArray("get", v, args[:1], KeyMask{}, nil)
+			r, err := readManyArray(vm, "get", v, args[:1], KeyMask{}, nil)
 			return r, memberKeyHint("get", v, args, err)
 		}
 		g := &gathered{}
-		vals, err := readMany("get", v, args[:1], KeyMask{Bits: 1}, nil, g)
+		vals, err := readMany(vm, "get", v, args[:1], KeyMask{Bits: 1}, nil, g)
 		if err != nil {
 			return Undefined, memberKeyHint("get", v, args, err)
 		}
@@ -522,7 +551,7 @@ func memberGet(v Value, args []Value, read func(Value) (Value, error)) (Value, e
 // is filled (a refused key raises first, as a script function's parameters are checked in order; the default is read
 // whether a miss happens or not). One read of the keys.
 // PURE by contract
-func memberPick(name string, v Value, args []Value, fill func(Value) ([]Value, error)) (Value, error) {
+func memberPick(vm VM, name string, v Value, args []Value, fill func(Value) ([]Value, error)) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -530,11 +559,11 @@ func memberPick(name string, v Value, args []Value, fill func(Value) ([]Value, e
 		return Undefined, err
 	}
 	if len(args) == 1 {
-		r, err := readSubset(name, v, args[:1], KeyMask{}, nil)
+		r, err := readSubset(vm, name, v, args[:1], KeyMask{}, nil)
 		return r, memberKeyHint(name, v, args, err)
 	}
 	g := &gathered{}
-	vals, err := readMany(name, v, args[:1], KeyMask{Bits: 1}, nil, g)
+	vals, err := readMany(vm, name, v, args[:1], KeyMask{Bits: 1}, nil, g)
 	if err != nil {
 		return Undefined, memberKeyHint(name, v, args, err)
 	}
@@ -544,11 +573,15 @@ func memberPick(name string, v Value, args []Value, fill func(Value) ([]Value, e
 	}
 	missed := len(g.kept) - keptCount(g.kept)
 	if missed == 0 {
-		return ValueTypes[v.Type].Gather(v, g.keys, vals, g.kept)
+		return ValueTypes[v.Type].Gather(vm, v, g.keys, vals, g.kept)
 	}
 	total := int64(len(g.kept)-missed) + int64(missed)*int64(len(parts))
 	n, err := seq.AllocLen(name, total)
 	if err != nil {
+		return Undefined, err
+	}
+	// count-driven: a default's parts repeated per miss
+	if err := Charge(vm, name, int64(n)*(2*ValueSize+1)); err != nil {
 		return Undefined, err
 	}
 	keys, out, kept := make([]Value, 0, n), make([]Value, 0, n), make([]bool, 0, n)
@@ -561,7 +594,7 @@ func memberPick(name string, v Value, args []Value, fill func(Value) ([]Value, e
 			keys, out, kept = append(keys, k), append(out, f), append(kept, true)
 		}
 	}
-	return ValueTypes[v.Type].Gather(v, keys, out, kept)
+	return ValueTypes[v.Type].Gather(vm, v, keys, out, kept)
 }
 
 // memberKeyHint answers err, raised while the member name (get, pick) read the keys args[0] of v, with the member's

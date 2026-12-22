@@ -44,6 +44,23 @@ type VM interface {
 	// first import in a run) is running, the innermost; "" when none is: a world module's function refuses to run
 	// while one is (docs/language.md § Modules).
 	InitialisingModule() string
+	// Charge charges n bytes for the operation name to the run's memory budget (vm.Limits.MaxMemory) BEFORE the
+	// allocation they pay for: always counted (vm.Usage.Allocated), and a charge that cannot fit is refused with
+	// the fatal memory_limit. Call it through core.Charge (nil-safe); answer a non-nil error unchanged.
+	Charge(name string, n int64) error
+	// PushRoot makes the values *vs points at — read through the pointer at each measurement, so a slice that grows
+	// is seen whole — part of what the run holds until the matching PopRoot: a native that keeps values across the
+	// callbacks it makes (map's results, sort_by's keys, reduce's accumulator) registers them for the duration of the
+	// call, or a callback's allocations are measured without them. LIFO: pop on every exit (defer), never reorder.
+	// Call it through core.PushRoot / PushRootFixed / PushRootValue / PopRoot (nil-safe).
+	PushRoot(vs *[]Value)
+	// PushRootFixed is PushRoot for a slice filled in place, whose length does not change while it is pushed (a
+	// map's results written by index): no pointer to keep, so nothing escapes to the heap.
+	PushRootFixed(vs []Value)
+	// PushRootValue is PushRoot for one value (*v read at each measurement).
+	PushRootValue(v *Value)
+	// PopRoot ends the innermost PushRoot / PushRootValue.
+	PopRoot()
 }
 
 type NativeFunc = func(VM, []Value) (Value, error)
@@ -158,27 +175,27 @@ func (s *Static) BuildStringLens() {
 // ValueTypeDescr is a Kavun data type descriptor structure.
 // See docs/purity.md for purity contract.
 type ValueTypeDescr struct {
-	Name         func(v Value) string                                                      // PURE by contract
-	String       func(v Value) string                                                      // PURE by contract
-	Format       func(v Value, sp fspec.FormatSpec) (string, error)                        // PURE by contract
-	Interface    func(v Value) any                                                         // PURE by contract
-	EncodeJSON   func(v Value) ([]byte, error)                                             // PURE by contract
-	EncodeBinary func(v Value) ([]byte, error)                                             // PURE by contract
-	DecodeBinary func(v *Value, data []byte) error                                         // IMPURE by contract (mutates target)
-	IsTrue       func(v Value) (bool, error)                                               // PURE by contract
-	Copy         func(v Value, deep bool) (Value, error)                                   // PURE by contract: deep=true recursively copies nested Values (copy()); deep=false copies only the top-level container/wrapper, sharing nested structure (copy_shallow())
-	Equal        func(v Value, other Value, final bool) bool                               // PURE by contract
-	UnaryOp      func(v Value, op token.Token) (Value, error)                              // PURE by contract
-	BinaryOp     func(v Value, other Value, op token.Token, reflected bool) (Value, error) // PURE by contract
+	Name         func(v Value) string                                                             // PURE by contract
+	String       func(v Value) string                                                             // PURE by contract
+	Format       func(v Value, sp fspec.FormatSpec) (string, error)                               // PURE by contract
+	Interface    func(v Value) any                                                                // PURE by contract
+	EncodeJSON   func(v Value) ([]byte, error)                                                    // PURE by contract
+	EncodeBinary func(v Value) ([]byte, error)                                                    // PURE by contract
+	DecodeBinary func(v *Value, data []byte) error                                                // IMPURE by contract (mutates target)
+	IsTrue       func(v Value) (bool, error)                                                      // PURE by contract
+	Copy         func(vm VM, v Value, deep bool) (Value, error)                                   // PURE by contract: deep=true recursively copies nested Values (copy()); deep=false copies only the top-level container/wrapper, sharing nested structure (copy_shallow())
+	Equal        func(v Value, other Value, final bool) bool                                      // PURE by contract
+	UnaryOp      func(vm VM, v Value, op token.Token) (Value, error)                              // PURE by contract
+	BinaryOp     func(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) // PURE by contract
 
-	IsIterable func(v Value) bool                                                         // PURE by contract
-	Iterator   func(v Value) (Value, error)                                               // PURE by contract (constructs fresh iterator)
-	Len        func(v Value) int64                                                        // PURE by contract
-	Contains   func(v Value, e Value) (bool, error)                                       // PURE by contract — the `in` operator: contains' VALUE readings (element | run | family), raising on an unacceptable operand; a callable raises, an operator operand is always a value
-	Append     func(v Value, args []Value, mutate bool) (Value, error)                    // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (concat_in_place()) — not_mutable on an immutable receiver, not_resizable on a view; mutate=false returns an independent value with the items joined (concat())
-	Delete     func(v Value, key Value, mutate bool) (Value, error)                       // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (delete_in_place()); mutate=false returns an independent container without the key (delete())
-	Slice      func(v Value, s Value, e Value, soft SliceSoft) (Value, error)             // PURE by contract — an undefined bound is omitted; soft marks the bounds written x[?lo:?hi] (see SliceSoft)
-	SliceStep  func(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) // PURE by contract — step is never undefined: Value.SliceStep answers an undefined (omitted) step through Slice
+	IsIterable func(v Value) bool                                                                // PURE by contract
+	Iterator   func(vm VM, v Value) (Value, error)                                               // PURE by contract (constructs fresh iterator)
+	Len        func(v Value) int64                                                               // PURE by contract
+	Contains   func(vm VM, v Value, e Value) (bool, error)                                       // PURE by contract — the `in` operator: contains' VALUE readings (element | run | family), raising on an unacceptable operand; a callable raises, an operator operand is always a value
+	Append     func(vm VM, v Value, args []Value, mutate bool) (Value, error)                    // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (concat_in_place()) — not_mutable on an immutable receiver, not_resizable on a view; mutate=false returns an independent value with the items joined (concat())
+	Delete     func(vm VM, v Value, key Value, mutate bool) (Value, error)                       // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (delete_in_place()); mutate=false returns an independent container without the key (delete())
+	Slice      func(vm VM, v Value, s Value, e Value, soft SliceSoft) (Value, error)             // PURE by contract — an undefined bound is omitted; soft marks the bounds written x[?lo:?hi] (see SliceSoft)
+	SliceStep  func(vm VM, v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) // PURE by contract — step is never undefined: Value.SliceStep answers an undefined (omitted) step through Slice
 
 	IsCallable func(v Value) bool                                // PURE by contract
 	IsVariadic func(v Value) bool                                // PURE by contract
@@ -210,7 +227,7 @@ type ValueTypeDescr struct {
 	// receiver, unless the type is immutable by construction (a string) — its parts shared shallowly as x[k] answers
 	// them; keys, vals and kept are the caller's: never mutated, never retained. Optional — without it x@(…) raises
 	// not_accessible.
-	Gather func(v Value, keys []Value, vals []Value, kept []bool) (Value, error) // PURE by contract — x@(k1, …, kn)
+	Gather func(vm VM, v Value, keys []Value, vals []Value, kept []bool) (Value, error) // PURE by contract — x@(k1, …, kn)
 
 	// Positional says how x[k] reads the type's parts: true — by position, as a sequence does (an int index,
 	// negative counting from the end; a miss is a position outside it and raises index_out_of_bounds); false — by
@@ -254,6 +271,14 @@ type ValueTypeDescr struct {
 	AsArray    func(v Value) ([]Value, bool)          // PURE by contract
 	AsDict     func(v Value) (map[string]Value, bool) // PURE by contract
 	AsIntRange func(v Value) (IntRange, bool)         // PURE by contract
+
+	// Footprint reports what a value of a host type holds, for the memory walk of a run with a memory limit
+	// (vm.Limits.MaxMemory, core/held.go): it answers the bytes of v's own body, estimated (the footprint.go sizes
+	// help), and calls visit once for each Value it references, so the walk counts those with everything else the
+	// run holds — a body shared by several values counted once. It must not retain visit, call back into a run or
+	// change v; it runs on the run's goroutine, during a pause of that run only. Optional: without it a value of the
+	// type counts HostValueSize and nothing it references is seen.
+	Footprint func(v Value, visit func(Value)) int64 // PURE by contract
 
 	// Member functions and properties by member ID (core/member). Each is a keyed slice literal — the literal is
 	// the table — and a zero entry (nil Fn/Get/Set) is the miss that falls through to the named hook.
@@ -391,16 +416,16 @@ var DefaultValueType = ValueTypeDescr{
 	EncodeBinary: func(v Value) ([]byte, error) { return nil, errs.NewBinaryEncodingError(v.TypeName()) }, // PURE by contract
 	DecodeBinary: func(v *Value, _ []byte) error { return errs.NewBinaryEncodingError(v.TypeName()) },     // IMPURE by contract (mutates target)
 	IsTrue:       Const2Hook[bool, error](false, nil),                                                     // PURE by contract
-	Copy:         func(v Value, _ bool) (Value, error) { return v, nil },                                  // PURE by contract
+	Copy:         func(vm VM, v Value, _ bool) (Value, error) { return v, nil },                           // PURE by contract
 	Equal:        defaultEqual,                                                                            // PURE by contract
 	UnaryOp:      defaultUnaryOp,                                                                          // PURE by contract
 	BinaryOp:     defaultBinaryOp,                                                                         // PURE by contract
 
-	IsIterable: ConstHook(false),          // PURE by contract
-	Iterator:   ValueHook(Undefined, nil), // PURE by contract (constructs fresh iterator)
-	Len:        ConstHook(int64(0)),       // PURE by contract
+	IsIterable: ConstHook(false),                                         // PURE by contract
+	Iterator:   func(VM, Value) (Value, error) { return Undefined, nil }, // PURE by contract (constructs fresh iterator)
+	Len:        ConstHook(int64(0)),                                      // PURE by contract
 
-	Contains: func(v Value, e Value) (bool, error) { // PURE by contract — a type with no membership raises, never a silent false
+	Contains: func(_ VM, v Value, e Value) (bool, error) { // PURE by contract — a type with no membership raises, never a silent false
 		return false, errs.NewInvalidBinaryOperatorError("in", e.TypeName(), v.TypeName())
 	},
 

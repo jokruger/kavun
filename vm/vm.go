@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/core"
@@ -47,6 +48,9 @@ type deferred struct {
 	name string
 	ip   int // the Defer/DeferMember instruction in the owner's code: the defer statement's trace line
 }
+
+// deferredSize is one entry of a frame's defer queue, its arguments not included (the memory budget's estimate).
+const deferredSize = int64(unsafe.Sizeof(deferred{}))
 
 // activeDefer is a deferred call being run: the frame that owns it, the ip of its defer statement in the owner's code,
 // and the frame slot of the trampoline its frames start at (the deferred call's own trampoline, or a native deferred
@@ -125,6 +129,23 @@ type VM struct {
 	stdin     *bufio.Reader
 	stdout    io.Writer
 
+	// Limits (vm/limits.go): those in effect, those SetLimits asked for (applied at the next Reset), and what the
+	// current or last run used (cleared by Reset).
+	limits        Limits
+	nextLimits    Limits
+	limitsPending bool
+	usage         Usage
+
+	// Memory budget (vm/limits.go): Charge measures what the run holds when usage.Allocated reaches chargeNext
+	// (math.MaxInt64 without a limit: never).
+	chargeNext int64
+	measured   bool            // a measurement ran in the current run
+	measuredAt int64           // usage.Allocated at the last measurement, its pending request not counted (the end measurement is made when it moved)
+	endPending bool            // a run ended: the first Usage call measures what it left (measureAtEnd)
+	walker     core.HeldWalker // the measurement's storage, reused across walks
+	roots      []root          // the values natives keep across their callbacks (PushRoot), innermost last
+	walks      int             // the measurements of the current run (for the pacing's tests)
+
 	// concurrent state
 	abort  int64      // flag for aborting execution
 	runMu  sync.Mutex // guards runCtx/cancel: Abort may come from another goroutine
@@ -132,24 +153,21 @@ type VM struct {
 	cancel context.CancelFunc
 }
 
-// NewVM creates a VM.
-func NewVM(maxFrames int, maxStack int) *VM {
-	if maxFrames <= 0 {
-		maxFrames = DefaultMaxFrames
+// NewVM creates a VM with the limits l (a zero field takes its default). A negative field is refused with a host
+// error naming it.
+func NewVM(l Limits) (*VM, error) {
+	r, err := l.resolved("NewVM")
+	if err != nil {
+		return nil, err
 	}
-
-	if maxStack <= 0 {
-		maxStack = DefaultStackSize
-	}
-
 	v := &VM{
-		frames: make([]frame, maxFrames),
-		stack:  make([]core.Value, maxStack),
 		stdin:  defaultStdin,
 		stdout: os.Stdout,
 	}
+	v.applyLimits(r)
+	v.startBudget()
 	v.runCtx, v.cancel = context.WithCancel(context.Background())
-	return v
+	return v, nil
 }
 
 // Reset resets the VM state to run new main function. Every run starts here, so it seals the registries
@@ -159,6 +177,12 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 	if globals == nil {
 		globals = make([]core.Value, GlobalsSize)
 	}
+
+	if v.limitsPending {
+		v.applyLimits(v.nextLimits)
+		v.limitsPending = false
+	}
+	v.startBudget()
 
 	v.ip = -1
 	v.sp = 0
@@ -194,9 +218,10 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 	}
 }
 
-// Clear drops the VM's Go references to bytecode, globals, and per-frame state so the Go garbage collector can reclaim
-// them. Clear is optional and only useful when the same VM is reused for multiple runs and you want to break Go
-// references between runs to reduce live-heap pressure.
+// Clear drops the VM's Go references to the last run's bytecode, globals, source modules and error, so the Go garbage
+// collector can reclaim them while the VM stays idle. A run leaves no references on the operand stack or in the call
+// frames (every slot and frame it leaves is cleared as it is left); what it keeps as a whole until the next Reset is
+// what Clear drops. Clear is optional: Reset replaces all of it anyway.
 func (v *VM) Clear() {
 	v.static = nil
 	v.modules = nil
@@ -330,12 +355,31 @@ func (v *VM) initFrameLocals(f *frame, numArgs int) {
 	}
 }
 
-// releaseFrameLocals releases every local slot of f and clears it to Undefined.
-func (v *VM) releaseFrameLocals(f *frame) {
-	start := f.basePointer
-	end := f.basePointer + f.fn.NumLocals
-	for i := start; i < end; i++ {
-		v.stack[i] = core.Undefined
+// vacate clears the stack slots [from, to) the run has left (from <= to; Undefined is the zero Value).
+//
+// Every decrease of sp drops the references held by the slots it leaves, on every path, so the VM references nothing
+// the run has dropped: the Go GC can free it, and everything the run still holds is in stack[:sp] and the live frames.
+// A range is cleared here; a single slot in place, and only when the value left there references something (Ptr set)
+// — an int or a bool left above sp references nothing, and the test costs less than the store. An opcode that raises
+// has cleared what it popped, or leaves its operands below sp for the unwinder (or the end of the run) to clear —
+// either way nothing is left above sp. The loop is kept this simple on
+// purpose: run is too large for the compiler to inline anything costlier into it.
+func (v *VM) vacate(from, to int) {
+	for ; from < to; from++ {
+		v.stack[from] = core.Value{}
+	}
+}
+
+// dropFrames clears the references of the frames [from, to) the run has left: their function, free variables,
+// deferred calls, in-flight error and owner. Their scalar fields are rewritten when a frame is entered.
+func (v *VM) dropFrames(from, to int) {
+	for i := from; i < to; i++ {
+		f := &v.frames[i]
+		f.fn = nil
+		f.freeVars = nil
+		f.defers = nil
+		f.inFlightErr = core.Undefined
+		f.deferredFor = nil
 	}
 }
 
@@ -414,7 +458,7 @@ func (v *VM) checkArgs(fn *core.CompiledFunction, base, passed int) error {
 	nf := fn.NumFixed()
 	for i := range min(passed, nf) {
 		if ix := checks[i]; ix >= 0 {
-			s, err := v.static.TypeChecks[ix].Check(v.stack[base+i])
+			s, err := v.static.TypeChecks[ix].CheckCharged(v, v.stack[base+i])
 			if err != nil {
 				return err
 			}
@@ -425,7 +469,7 @@ func (v *VM) checkArgs(fn *core.CompiledFunction, base, passed int) error {
 		tc := &v.static.TypeChecks[checks[nf]]
 		elems := (*core.Array)(v.stack[base+nf].Ptr).Elements
 		for j, e := range elems {
-			s, err := tc.Check(e)
+			s, err := tc.CheckCharged(v, e)
 			if err != nil {
 				return err
 			}
@@ -470,6 +514,9 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	passed, omitted := numArgs, false
 	if fn.VarArgs && numArgs >= fn.NumParameters-1 {
 		realArgs := fn.NumParameters - 1
+		if err := v.Charge("rest", core.ArrayFootprint(numArgs-realArgs)); err != nil {
+			return core.Undefined, err
+		}
 		// the rest array is a value the callee keeps, so it gets its own elements: args is the caller's
 		// buffer (a callback member reuses one for every element)
 		newArgs := make([]core.Value, realArgs+1)
@@ -537,7 +584,8 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	if fn.ParamChecks != nil {
 		// typed parameters: a refusal is the call's — answered to the caller, the VM as it was
 		if err := v.checkArgs(fn, v.sp-numArgs, passed); err != nil {
-			clear(v.stack[savedSp:v.sp])
+			v.vacate(savedSp, v.sp)
+			v.dropFrames(savedFramesIndex, v.framesIndex) // the trampoline
 			v.ip, v.sp, v.framesIndex, v.err = savedIp, savedSp, savedFramesIndex, savedErr
 			return core.Undefined, err
 		}
@@ -583,7 +631,11 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 		v.err = v.withCalleeTrace(v.err)
 	}
 
-	// Restore VM state
+	// Restore VM state: the slots and frames the call used are left — the result slot, and after a raise or an abort
+	// whatever the callee's frames still held — so they are cleared
+	v.vacate(savedSp, max(v.sp, savedSp+1))
+	v.frames[savedFramesIndex].fn = nil // the trampoline: it holds nothing else
+	v.dropFrames(savedFramesIndex+1, v.framesIndex)
 	v.ip = savedIp
 	v.sp = savedSp
 	v.curInsts = savedCurInsts
@@ -616,6 +668,9 @@ func (v *VM) hostCall(cfv core.Value, args []core.Value) (res core.Value, err er
 			return
 		}
 		res, err = core.Undefined, v.panicError(p) // the trace reads the callee's frames, still in place
+		// a panic leaves no record of how far the call reached: everything above where it started is cleared
+		v.vacate(savedSp, len(v.stack))
+		v.dropFrames(savedFramesIndex, len(v.frames))
 		v.ip, v.sp, v.curInsts, v.curFrame = savedIp, savedSp, savedCurInsts, savedCurFrame
 		v.framesIndex, v.err = savedFramesIndex, savedErr
 	}()
@@ -640,7 +695,7 @@ func (v *VM) checkBindings() error {
 			continue
 		}
 		g := v.globals[slot]
-		s, err := v.static.TypeChecks[ix].Check(g)
+		s, err := v.static.TypeChecks[ix].CheckCharged(v, g)
 		if err != nil {
 			return err
 		}
@@ -674,9 +729,18 @@ func (v *VM) Run() (err error) {
 		v.contained = false
 		p := recover()
 		if p == nil {
+			v.dropRoots()
+			v.endPending = true // measured if the host asks (Usage)
 			return
 		}
+		v.dropRoots()
 		err = v.panicError(p)
+		// a panic leaves no record of how far the run reached: everything it may have used is cleared
+		clear(v.stack)
+		v.sp = 0
+		v.dropFrames(1, len(v.frames))
+		v.frames[0].defers = nil
+		v.frames[0].inFlightErr = core.Undefined
 	}()
 
 	// reset VM states
@@ -726,6 +790,7 @@ func (v *VM) Run() (err error) {
 		v.frames[0].defers = nil
 		v.frames[0].inFlightErr = core.Undefined
 		if v.err == nil {
+			v.endChain() // an abort leaves the frames it stopped in, and no trace reads them
 			return nil
 		}
 		return v.runError()
@@ -766,6 +831,7 @@ func (v *VM) runRootDefers(from *core.Value, ct **calleeTraceError) {
 	f := &v.frames[0]
 	for len(f.defers) > 0 {
 		d := f.defers[len(f.defers)-1]
+		f.defers[len(f.defers)-1] = deferred{} // taken: the queue keeps no reference to it
 		f.defers = f.defers[:len(f.defers)-1]
 		v.invokeDeferred(0, d)
 		if v.err == nil {
@@ -791,9 +857,18 @@ func (v *VM) runError() error {
 			return v.formatRuntimeError(v.err)
 		}
 		v.err = nil
+		v.endChain() // the abort is no error: no trace reads the frames it stopped in
 		return nil
 	}
 	return v.formatRuntimeError(v.err)
+}
+
+// endChain winds the frame chain back to the main frame once nothing reads it any more (no trace is taken): the
+// frames above it are left, and drop their references.
+func (v *VM) endChain() {
+	v.dropFrames(1, v.framesIndex)
+	v.framesIndex = 1
+	v.curFrame = &v.frames[0]
 }
 
 // readError answers a single read that did not produce a part: the hook's error when it raised one, else the miss
@@ -822,12 +897,13 @@ func (v *VM) readKeyList(recv core.Value, soft bool) error {
 	if soft {
 		mask.Bits = 1
 	}
-	res, err := core.ReadMany(recv, v.stack[v.sp-1:v.sp], mask, &v.readScratch)
+	res, err := core.ReadMany(v, recv, v.stack[v.sp-1:v.sp], mask, &v.readScratch)
 	if err != nil {
 		return err
 	}
 	v.sp--
 	v.stack[v.sp-1] = res
+	v.stack[v.sp] = core.Value{}
 	return nil
 }
 
@@ -837,8 +913,9 @@ func (v *VM) readKeyList(recv core.Value, soft bool) error {
 //
 //go:noinline
 func (v *VM) writeKeyList(recv, val core.Value) error {
-	err := core.WriteMany(recv, v.stack[v.sp-1:v.sp], val)
+	err := core.WriteMany(v, recv, v.stack[v.sp-1:v.sp], val)
 	v.sp -= 3
+	v.vacate(v.sp, v.sp+3)
 	return err
 }
 
@@ -855,14 +932,15 @@ func (v *VM) accessIndexN(ci bc.Instruction) error {
 	var res core.Value
 	var err error
 	if ci.Op2&bc.KeyGather != 0 {
-		res, err = core.ReadSubset(v.stack[base], v.stack[base+1:v.sp], mask, &v.readScratch)
+		res, err = core.ReadSubset(v, v.stack[base], v.stack[base+1:v.sp], mask, &v.readScratch)
 	} else {
-		res, err = core.ReadMany(v.stack[base], v.stack[base+1:v.sp], mask, &v.readScratch)
+		res, err = core.ReadMany(v, v.stack[base], v.stack[base+1:v.sp], mask, &v.readScratch)
 	}
 	if err != nil {
 		return err
 	}
 	v.stack[base] = res
+	v.vacate(base+1, v.sp)
 	v.sp = base + 1
 	return nil
 }
@@ -885,7 +963,8 @@ func (v *VM) accessPropertyN(ci bc.Instruction) error {
 //go:noinline
 func (v *VM) assignIndexN(ci bc.Instruction) error {
 	base := v.sp - 2 - int(ci.Op1)
-	err := core.WriteMany(v.stack[base+1], v.stack[base+2:v.sp], v.stack[base])
+	err := core.WriteMany(v, v.stack[base+1], v.stack[base+2:v.sp], v.stack[base])
+	v.vacate(base, v.sp)
 	v.sp = base
 	return err
 }
@@ -895,9 +974,15 @@ func (v *VM) assignIndexN(ci bc.Instruction) error {
 //
 //go:noinline
 func (v *VM) assignPropertyN(ci bc.Instruction) error {
-	err := core.WriteNames(v, v.stack[v.sp-1], v.static.Unpacks[ci.Op3], v.stack[v.sp-2])
+	names := v.static.Unpacks[ci.Op3]
+	err := v.Charge("multi-write", core.MapWriteCharge(v.stack[v.sp-1], len(names))) // the written entries, as AssignProperty
+	if err == nil {
+		err = core.WriteNames(v, v.stack[v.sp-1], names, v.stack[v.sp-2])
+	}
 	v.sp -= 2
+	v.vacate(v.sp, v.sp+2)
 	return err
+
 }
 
 // unpack makes a destructuring. Stack: the value, replaced by one part per named target (N = Op1), the first on top;
@@ -926,6 +1011,9 @@ func (v *VM) unpack(in bc.Instruction) error {
 	for i, p := range parts {
 		v.stack[base+n-1-i] = p
 	}
+	if n == 0 {
+		v.stack[base] = core.Value{}
+	}
 	v.sp = base + n
 	return nil
 }
@@ -941,9 +1029,9 @@ func (v *VM) checkType(ci bc.Instruction) error {
 	var s core.Value
 	var err error
 	if ci.Op2&bc.CheckElements != 0 {
-		s, err = tc.CheckElements(v.stack[i])
+		s, err = tc.CheckElementsCharged(v, v.stack[i])
 	} else {
-		s, err = tc.Check(v.stack[i])
+		s, err = tc.CheckCharged(v, v.stack[i])
 	}
 	if err != nil {
 		return err
@@ -955,6 +1043,9 @@ func (v *VM) checkType(ci bc.Instruction) error {
 // readNames answers the name form x.(a, ?b): an array of the selector reads x.a, x.?b — each exactly the single
 // selector (a member read as a bound member, a field as its value), a strict miss raising as x.a does.
 func (v *VM) readNames(recv core.Value, names []core.UnpackTarget) (core.Value, error) {
+	if err := v.Charge("name list", core.ArrayFootprint(len(names))); err != nil {
+		return core.Undefined, err
+	}
 	vals := make([]core.Value, len(names))
 	for i, t := range names {
 		r, found, err := recv.AccessProperty(v, member.Lookup(t.Name), t.Name)
@@ -1026,16 +1117,30 @@ func (v *VM) run() {
 					res = v.readNamedResult(v.curFrame)
 				}
 			}
-			v.releaseFrameLocals(v.curFrame)
+			// the callee's locals and operands are left: cleared, and the frame drops its references
+			// (each reference field is read first: a store costs more than the test, and most are nil)
+			f := v.curFrame
+			bp := f.basePointer
+			v.vacate(bp, max(v.sp, bp+f.fn.NumLocals))
+			f.fn = nil
+			if f.freeVars != nil {
+				f.freeVars = nil
+			}
+			if f.defers != nil {
+				f.defers = nil
+			}
+			if f.inFlightErr.Ptr != nil {
+				f.inFlightErr = core.Value{}
+			}
+			if f.deferredFor != nil {
+				f.deferredFor = nil
+			}
 			v.framesIndex--
-			v.frames[v.framesIndex].defers = nil
-			v.frames[v.framesIndex].inFlightErr = core.Undefined
-			v.frames[v.framesIndex].deferredFor = nil
 			v.curFrame = &v.frames[v.framesIndex-1]
 			v.curInsts = v.curFrame.fn.Instructions
 			v.ip = v.curFrame.ip
-			v.sp = v.frames[v.framesIndex].basePointer
-			v.stack[v.sp-1] = res
+			v.sp = bp
+			v.stack[bp-1] = res
 
 		case opcodes.Jump:
 			v.ip = int(v.curInsts[v.ip].Op3) - 1
@@ -1048,8 +1153,11 @@ func (v *VM) run() {
 					v.sp++ // a ?? b: the defined value is the result
 				} else {
 					v.sp -= int(ci.Op1)
+					v.vacate(v.sp, v.sp+int(ci.Op1)+1)
 				}
 				v.ip = int(ci.Op3) - 1
+			} else {
+				v.stack[v.sp] = core.Value{}
 			}
 
 		case opcodes.SpreadResults:
@@ -1067,6 +1175,12 @@ func (v *VM) run() {
 			elems := (*core.Array)(xs.Ptr).Elements
 			if ci.Op2&bc.SpreadCopy != 0 {
 				// no result declared: a new array of the elements, never xs itself
+				if n := core.ArrayFootprint(len(elems)); v.charge(n) {
+					if err := v.memoryCheck("return", n); err != nil {
+						v.err = err
+						return
+					}
+				}
 				v.stack[v.sp-1] = core.NewArrayValue(append(make([]core.Value, 0, len(elems)), elems...), false)
 				break
 			}
@@ -1075,6 +1189,7 @@ func (v *VM) run() {
 				return
 			}
 			v.sp--
+			v.stack[v.sp] = core.Value{}        // the array's slot: the elements overwrite it, none (k = 0) leaves it
 			v.sp += copy(v.stack[v.sp:], elems) // MaxStack counts the k elements
 
 		case opcodes.NoResults:
@@ -1092,11 +1207,12 @@ func (v *VM) run() {
 			v.sp--
 			l := v.stack[v.sp]
 			switch l.Type {
-			case value.Bool: // fast track for booleans
+			case value.Bool: // fast track for booleans; the bool left in the vacated slot references nothing
 				if l.Data == 0 {
 					v.ip = int(v.curInsts[v.ip].Op3) - 1
 				}
 			default:
+				v.stack[v.sp] = core.Value{}
 				lt, lerr := l.IsTrue()
 				if lerr != nil {
 					v.err = lerr
@@ -1110,7 +1226,7 @@ func (v *VM) run() {
 		case opcodes.AndJump:
 			l := v.stack[v.sp-1]
 			switch l.Type {
-			case value.Bool: // fast track for booleans
+			case value.Bool: // fast track for booleans; a popped bool references nothing
 				if l.Data == 0 {
 					v.ip = int(v.curInsts[v.ip].Op3) - 1
 				} else {
@@ -1126,13 +1242,14 @@ func (v *VM) run() {
 					v.ip = int(v.curInsts[v.ip].Op3) - 1
 				} else {
 					v.sp--
+					v.stack[v.sp] = core.Value{}
 				}
 			}
 
 		case opcodes.OrJump:
 			l := v.stack[v.sp-1]
 			switch l.Type {
-			case value.Bool: // fast track for booleans
+			case value.Bool: // fast track for booleans; a popped bool references nothing
 				if l.Data == 0 {
 					v.sp--
 				} else {
@@ -1146,6 +1263,7 @@ func (v *VM) run() {
 				}
 				if !lt {
 					v.sp--
+					v.stack[v.sp] = core.Value{}
 				} else {
 					v.ip = int(v.curInsts[v.ip].Op3) - 1
 				}
@@ -1153,6 +1271,9 @@ func (v *VM) run() {
 
 		case opcodes.Pop:
 			v.sp--
+			if v.stack[v.sp].Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.Unpack:
 			if err := v.unpack(v.curInsts[v.ip]); err != nil {
@@ -1163,7 +1284,10 @@ func (v *VM) run() {
 		case opcodes.Immutable:
 			if v.curInsts[v.ip].Op1 == 1 {
 				// Deep form (export): flips Immutable on the slot and everything reachable through it in place.
-				v.stack[v.sp-1].MarkImmutableDeep()
+				if err := v.stack[v.sp-1].MarkImmutableDeep(); err != nil {
+					v.err = err
+					return
+				}
 			} else {
 				val := v.stack[v.sp-1]
 				t, err := val.ToImmutable()
@@ -1176,44 +1300,39 @@ func (v *VM) run() {
 			}
 
 		case opcodes.UnaryNeg:
-			v.sp--
-			l := v.stack[v.sp]
+			// the result replaces the operand in place; a raise leaves the operand on the stack, for the unwinder to drop
+			l := v.stack[v.sp-1]
 			switch l.Type {
 			case value.Int: // fast track for integers; MinInt64 has no negation and takes the raising slow path
 				if int64(l.Data) == math.MinInt64 {
-					res, err := l.UnaryOp(tokens.Sub)
+					res, err := l.UnaryOp(v, tokens.Sub)
 					if err != nil {
 						v.err = err
 						return
 					}
-					v.stack[v.sp] = res
-					v.sp++
+					v.stack[v.sp-1] = res
 					continue
 				}
-				v.stack[v.sp] = core.IntValue(-int64(l.Data))
-				v.sp++
+				v.stack[v.sp-1] = core.IntValue(-int64(l.Data))
 			case value.Float: // fast track for floats — a stored NaN/Inf must still raise, so only finite values take it
 				f := math.Float64frombits(l.Data)
 				if math.IsNaN(f) || math.IsInf(f, 0) {
-					res, err := l.UnaryOp(tokens.Sub)
+					res, err := l.UnaryOp(v, tokens.Sub)
 					if err != nil {
 						v.err = err
 						return
 					}
-					v.stack[v.sp] = res
-					v.sp++
+					v.stack[v.sp-1] = res
 					continue
 				}
-				v.stack[v.sp] = core.FloatValue(-f)
-				v.sp++
+				v.stack[v.sp-1] = core.FloatValue(-f)
 			default:
-				res, err := l.UnaryOp(tokens.Sub)
+				res, err := l.UnaryOp(v, tokens.Sub)
 				if err != nil {
 					v.err = core.UnaryOperatorHint(err, l)
 					return
 				}
-				v.stack[v.sp] = res
-				v.sp++
+				v.stack[v.sp-1] = res
 			}
 
 		case opcodes.UnaryPlus:
@@ -1222,7 +1341,7 @@ func (v *VM) run() {
 			case value.Int, value.Byte: // fast track: the identity, in place
 			case value.Float: // fast track for finite floats — a stored NaN/Inf must still raise, as for UnaryNeg
 				if f := math.Float64frombits(l.Data); math.IsNaN(f) || math.IsInf(f, 0) {
-					res, err := l.UnaryOp(tokens.Add)
+					res, err := l.UnaryOp(v, tokens.Add)
 					if err != nil {
 						v.err = err
 						return
@@ -1230,7 +1349,7 @@ func (v *VM) run() {
 					v.stack[v.sp-1] = res
 				}
 			default:
-				res, err := l.UnaryOp(tokens.Add)
+				res, err := l.UnaryOp(v, tokens.Add)
 				if err != nil {
 					v.err = core.UnaryOperatorHint(err, l)
 					return
@@ -1239,116 +1358,114 @@ func (v *VM) run() {
 			}
 
 		case opcodes.UnaryNot:
-			v.sp--
-			l := v.stack[v.sp]
+			l := v.stack[v.sp-1]
 			switch l.Type {
 			case value.Bool: // fast track for booleans
-				v.stack[v.sp] = core.BoolValue(l.Data == 0)
-				v.sp++
+				v.stack[v.sp-1] = core.BoolValue(l.Data == 0)
 			default:
 				lt, lerr := l.IsTrue()
 				if lerr != nil {
 					v.err = lerr
 					return
 				}
-				v.stack[v.sp] = core.BoolValue(!lt)
-				v.sp++
+				v.stack[v.sp-1] = core.BoolValue(!lt)
 			}
 
 		case opcodes.UnaryBitNot:
-			v.sp--
-			l := v.stack[v.sp]
+			l := v.stack[v.sp-1]
 			switch l.Type {
 			case value.Int: // fast track for integer
-				v.stack[v.sp] = core.IntValue(^int64(l.Data))
-				v.sp++
+				v.stack[v.sp-1] = core.IntValue(^int64(l.Data))
 			default:
-				res, err := l.UnaryOp(tokens.Xor)
+				res, err := l.UnaryOp(v, tokens.Xor)
 				if err != nil {
 					v.err = core.UnaryOperatorHint(err, l)
 					return
 				}
-				v.stack[v.sp] = res
-				v.sp++
+				v.stack[v.sp-1] = res
 			}
 
 		case opcodes.Equal:
 			r := v.stack[v.sp-1]
 			l := v.stack[v.sp-2]
-			v.sp -= 2
-			eq, err := core.EqualOperator(l, r, tokens.Equal)
+			eq, err := core.EqualOperator(v, l, r, tokens.Equal)
 			if err != nil {
-				v.err = err
+				v.err = err // the operands stay on the stack, for the unwinder to drop
 				return
 			}
-			v.stack[v.sp] = core.BoolValue(eq)
-			v.sp++
+			v.sp--
+			v.stack[v.sp-1] = core.BoolValue(eq)
+			if r.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.NotEqual:
 			r := v.stack[v.sp-1]
 			l := v.stack[v.sp-2]
-			v.sp -= 2
-			eq, err := core.EqualOperator(l, r, tokens.NotEqual)
+			eq, err := core.EqualOperator(v, l, r, tokens.NotEqual)
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = core.BoolValue(!eq)
-			v.sp++
+			v.sp--
+			v.stack[v.sp-1] = core.BoolValue(!eq)
+			if r.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.Contains:
 			r := v.stack[v.sp-1]
 			l := v.stack[v.sp-2]
-			found, err := r.Contains(l)
+			found, err := r.Contains(v, l)
 			if err != nil {
-				v.sp -= 2
 				v.err = err
 				return
 			}
-			v.stack[v.sp-2] = core.BoolValue(found)
 			v.sp--
+			v.stack[v.sp-1] = core.BoolValue(found)
+			if r.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.Slice:
 			high := v.stack[v.sp-1]
 			low := v.stack[v.sp-2]
 			l := v.stack[v.sp-3]
-			v.sp -= 3
-			res, err := l.Slice(low, high, core.SliceSoft(v.curInsts[v.ip].Op1))
+			res, err := l.Slice(v, low, high, core.SliceSoft(v.curInsts[v.ip].Op1))
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = res
-			v.sp++
+			v.sp -= 2
+			v.stack[v.sp-1] = res
+			v.vacate(v.sp, v.sp+2)
 
 		case opcodes.SliceStep:
 			step := v.stack[v.sp-1]
 			high := v.stack[v.sp-2]
 			low := v.stack[v.sp-3]
 			l := v.stack[v.sp-4]
-			v.sp -= 4
-			res, err := l.SliceStep(low, high, step, core.SliceSoft(v.curInsts[v.ip].Op1))
+			res, err := l.SliceStep(v, low, high, step, core.SliceSoft(v.curInsts[v.ip].Op1))
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = res
-			v.sp++
+			v.sp -= 3
+			v.stack[v.sp-1] = res
+			v.vacate(v.sp, v.sp+3)
 
 		case opcodes.IterInit:
 			l := v.stack[v.sp-1]
-			v.sp--
 			if !l.IsIterable() {
 				v.err = errs.NewNotIterableError(l.TypeName())
 				return
 			}
-			it, err := l.Iterator()
+			it, err := l.Iterator(v)
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = it
-			v.sp++
+			v.stack[v.sp-1] = it
 
 		case opcodes.IterNext:
 			it := v.stack[v.sp-1]
@@ -1357,38 +1474,32 @@ func (v *VM) run() {
 
 		case opcodes.IterKey:
 			it := v.stack[v.sp-1]
-			v.sp--
 			val, err := it.Key()
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = val
-			v.sp++
+			v.stack[v.sp-1] = val
 
 		case opcodes.IterValue:
 			it := v.stack[v.sp-1]
-			v.sp--
 			val, err := it.Value()
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = val
-			v.sp++
+			v.stack[v.sp-1] = val
 
 		case opcodes.IterElem:
 			// the single-variable for-in binding: the container's element — the value
 			// everywhere except maps, whose element is the key
 			it := v.stack[v.sp-1]
-			v.sp--
 			val, err := it.Elem()
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = val
-			v.sp++
+			v.stack[v.sp-1] = val
 
 		case opcodes.AccessIndex:
 			flags := v.curInsts[v.ip].Op1
@@ -1414,9 +1525,6 @@ func (v *VM) run() {
 				}
 				continue
 			}
-			if flags&bc.ReadKeep == 0 {
-				v.sp -= 2
-			}
 			res, found, err := l.AccessIndex(n)
 			if !found || err != nil {
 				if err != nil || flags&bc.ReadSoft == 0 {
@@ -1425,8 +1533,16 @@ func (v *VM) run() {
 				}
 				res = core.Undefined // the soft slot: a miss answers undefined
 			}
-			v.stack[v.sp] = res
-			v.sp++
+			if flags&bc.ReadKeep != 0 {
+				v.stack[v.sp] = res
+				v.sp++
+				continue
+			}
+			v.sp--
+			v.stack[v.sp-1] = res
+			if n.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.AccessProperty:
 			ci := v.curInsts[v.ip]
@@ -1475,7 +1591,21 @@ func (v *VM) run() {
 			if flags&bc.WriteValueOnTop != 0 {
 				recv, key, val = val, recv, key
 			}
+			// a written entry may be a new one (every growth of held data feeds the trigger): an overwrite is
+			// overcharged, which a trigger allows; a map's write charges the step of its layout where one is due
+			// (core.MapGrowth)
+			n := core.MapEntrySize
+			if recv.Type == value.Dict || recv.Type == value.Record {
+				n = core.MapWriteCharge(recv, 1)
+			}
+			if v.charge(n) {
+				if err := v.memoryCheck("index write", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			v.sp -= 3
+			v.vacate(v.sp, v.sp+3)
 			if err := recv.AssignIndex(key, val); err != nil {
 				v.err = err
 				return
@@ -1500,7 +1630,18 @@ func (v *VM) run() {
 			if ci.Op1&bc.WriteValueOnTop != 0 {
 				recv, val = val, recv
 			}
+			n := core.MapEntrySize
+			if recv.Type == value.Record || recv.Type == value.Dict {
+				n = core.MapWriteCharge(recv, 1) // the step of its layout where one is due (core.MapGrowth)
+			}
+			if v.charge(n) {
+				if err := v.memoryCheck("selector write", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			v.sp -= 2
+			v.vacate(v.sp, v.sp+2)
 			if err := recv.AssignProperty(v, member.ID(ci.Op2), v.static.Strings[ci.Op3], val); err != nil {
 				v.err = err
 				return
@@ -1516,6 +1657,7 @@ func (v *VM) run() {
 				switch tok {
 				// the checked forms: an overflowing pair falls through to the slow
 				// path, which raises int overflow (int wraps nowhere in the language)
+				// the fast paths leave the right operand, an int, in the vacated slot: it references nothing
 				case tokens.Add:
 					if s, ok := core.IntAddChecked(li, ri); ok {
 						v.stack[v.sp-2] = core.IntValue(s)
@@ -1536,8 +1678,7 @@ func (v *VM) run() {
 					}
 				case tokens.Quo:
 					if ri == 0 {
-						v.sp -= 2
-						v.err = errs.NewDivisionByZeroError()
+						v.err = errs.NewDivisionByZeroError() // the operands stay on the stack, for the unwinder to drop
 						return
 					}
 					if ri == -1 && li == math.MinInt64 {
@@ -1548,7 +1689,6 @@ func (v *VM) run() {
 					continue
 				case tokens.Rem:
 					if ri == 0 {
-						v.sp -= 2
 						v.err = errs.NewDivisionByZeroError()
 						return
 					}
@@ -1573,14 +1713,16 @@ func (v *VM) run() {
 					continue
 				}
 			}
-			res, err := l.BinaryOp(tok, r)
+			res, err := l.BinaryOp(v, tok, r)
 			if err != nil {
-				v.sp -= 2
-				v.err = core.OperatorHint(err, tok, l, r)
+				v.err = core.OperatorHint(err, tok, l, r) // the operands stay on the stack, for the unwinder to drop
 				return
 			}
 			v.stack[v.sp-2] = res
 			v.sp--
+			if r.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.CallFunction:
 			numArgs := int(v.curInsts[v.ip].Op2)
@@ -1618,13 +1760,23 @@ func (v *VM) run() {
 						v.err = errs.NewStackOverflowError("operand stack")
 						return
 					}
+					if n := core.ArrayFootprint(total - realArgs); v.charge(n) {
+						if err := v.memoryCheck("rest", n); err != nil {
+							v.err = err
+							return
+						}
+					}
 					spStart := v.sp - max(numArgs-realArgs, 0)
 					args := make([]core.Value, total-realArgs)
 					n := copy(args, v.stack[spStart:v.sp])
 					copy(args[n:], spread[fill:])
+					oldSp := v.sp
 					v.sp = spStart + copy(v.stack[spStart:], spread[:fill])
 					v.stack[v.sp] = core.NewArrayValue(args, true)
 					v.sp++
+					if oldSp > v.sp {
+						v.vacate(v.sp, oldSp) // the literal arguments now in the rest array
+					}
 					numArgs = callee.NumParameters
 				} else if total == callee.NumParameters {
 					if v.sp+len(spread) > len(v.stack) {
@@ -1663,10 +1815,10 @@ func (v *VM) run() {
 							v.stack[v.curFrame.basePointer-1] = v.stack[v.sp-numArgs-1]
 						}
 						v.sp -= numArgs + 1
-						// a new call: its named results start undefined (the prologue sets those with a value)
-						for p := range callee.NamedResults {
-							v.stack[v.curFrame.basePointer+callee.NamedResultSlot()+p] = core.Undefined
-						}
+						v.vacate(v.sp, v.sp+numArgs+1)
+						// a new call: its other locals start undefined, the named results among them (the prologue
+						// sets those with a value), as a call's do (initFrameLocals)
+						v.vacate(v.curFrame.basePointer+numArgs, v.curFrame.basePointer+callee.NumLocals)
 						v.ip = -1 // reset IP to beginning of the frame
 						continue
 					}
@@ -1710,36 +1862,36 @@ func (v *VM) run() {
 				} else {
 					res, err = fn.Call(v, v.callArgs(numArgs, spread, hasSpread))
 				}
-				v.sp -= numArgs + 1
 				if err != nil {
 					if hasSpread && numArgs+len(spread) == 0 && isFreeMinMax(fn) {
 						err = core.SpreadEmptyHint(err, fn.Name) // the spread left no argument: advise the member form
 					}
-					v.err = err
+					v.err = err // the callee and its arguments stay on the stack, for the unwinder to drop
 					return
 				}
-				v.stack[v.sp] = res
-				v.sp++
+				v.sp -= numArgs
+				v.stack[v.sp-1] = res
+				v.vacate(v.sp, v.sp+numArgs)
 
 			case value.BuiltinClosure: // fast track for built-in closure
 				res, err := (*core.BuiltinClosure)(val.Ptr).Call(v, v.callArgs(numArgs, spread, hasSpread))
-				v.sp -= numArgs + 1
 				if err != nil {
 					v.err = err
 					return
 				}
-				v.stack[v.sp] = res
-				v.sp++
+				v.sp -= numArgs
+				v.stack[v.sp-1] = res
+				v.vacate(v.sp, v.sp+numArgs)
 
 			default:
 				res, err := val.Call(v, v.callArgs(numArgs, spread, hasSpread))
-				v.sp -= numArgs + 1
 				if err != nil {
 					v.err = err
 					return
 				}
-				v.stack[v.sp] = res
-				v.sp++
+				v.sp -= numArgs
+				v.stack[v.sp-1] = res
+				v.vacate(v.sp, v.sp+numArgs)
 			}
 
 		case opcodes.CallMember:
@@ -1747,13 +1899,13 @@ func (v *VM) run() {
 			numArgs := int(ci.Op1)
 			receiver := v.stack[v.sp-1-numArgs]
 			res, err := receiver.CallMember(v, member.ID(ci.Op2), v.static.Strings[ci.Op3], v.stack[v.sp-numArgs:v.sp])
-			v.sp -= numArgs + 1
 			if err != nil {
-				v.err = err
+				v.err = err // the receiver and the arguments stay on the stack, for the unwinder to drop
 				return
 			}
-			v.stack[v.sp] = res
-			v.sp++
+			v.sp -= numArgs
+			v.stack[v.sp-1] = res
+			v.vacate(v.sp, v.sp+numArgs)
 
 		case opcodes.CallMemberSpread:
 			ci := v.curInsts[v.ip]
@@ -1764,13 +1916,13 @@ func (v *VM) run() {
 			}
 			receiver := v.stack[v.sp-1-numArgs]
 			res, err := receiver.CallMember(v, member.ID(ci.Op2), v.static.Strings[ci.Op3], v.callArgs(numArgs, spread, true))
-			v.sp -= numArgs + 1
 			if err != nil {
 				v.err = err
 				return
 			}
-			v.stack[v.sp] = res
-			v.sp++
+			v.sp -= numArgs
+			v.stack[v.sp-1] = res
+			v.vacate(v.sp, v.sp+numArgs)
 
 		case opcodes.Defer:
 			numArgs := int(v.curInsts[v.ip].Op2)
@@ -1778,6 +1930,13 @@ func (v *VM) run() {
 			argsStart := v.sp - numArgs
 			calleeIdx := argsStart - 1
 			callee := v.stack[calleeIdx]
+			// a defer in a loop grows the frame's queue: each entry is held until the function returns (charged)
+			if n := deferredSize + int64(numArgs)*core.ValueSize; v.charge(n) {
+				if err := v.memoryCheck("defer", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			// Copy args out of the operand stack into a fresh slice so later stack operations cannot mutate them.
 			var capturedArgs []core.Value
 			if numArgs > 0 {
@@ -1785,6 +1944,7 @@ func (v *VM) run() {
 				copy(capturedArgs, v.stack[argsStart:v.sp])
 			}
 			v.curFrame.defers = append(v.curFrame.defers, deferred{fn: callee, args: capturedArgs, ip: v.ip})
+			v.vacate(calleeIdx, v.sp)
 			v.sp = calleeIdx
 
 		case opcodes.DeferMember:
@@ -1793,18 +1953,26 @@ func (v *VM) run() {
 			argsStart := v.sp - numArgs
 			recvIdx := argsStart - 1
 			recv := v.stack[recvIdx]
+			if n := deferredSize + int64(numArgs)*core.ValueSize; v.charge(n) {
+				if err := v.memoryCheck("defer", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			var capturedArgs []core.Value
 			if numArgs > 0 {
 				capturedArgs = make([]core.Value, numArgs)
 				copy(capturedArgs, v.stack[argsStart:v.sp])
 			}
 			v.curFrame.defers = append(v.curFrame.defers, deferred{fn: recv, args: capturedArgs, id: member.ID(ci.Op2), name: v.static.Strings[ci.Op3], ip: v.ip})
+			v.vacate(recvIdx, v.sp)
 			v.sp = recvIdx
 
 		case opcodes.FormatRuntimeSpec:
 			specVal := v.stack[v.sp-1]
 			val := v.stack[v.sp-2]
 			v.sp -= 2
+			v.vacate(v.sp, v.sp+2)
 			if specVal.Type != value.String {
 				v.err = errs.NewInvalidArgumentTypeError("f-string", "spec", "string", specVal.TypeName())
 				return
@@ -1813,6 +1981,10 @@ func (v *VM) run() {
 			parsed, err := fspec.Parse(specText)
 			if err != nil {
 				v.err = errs.FromFormatSpecError(fmt.Sprintf("f-string %q", specText), err)
+				return
+			}
+			if err := core.ChargeFormat(v, "f-string", val, parsed); err != nil { // before the render is built
+				v.err = err
 				return
 			}
 			s, err := val.Format(parsed)
@@ -1826,10 +1998,13 @@ func (v *VM) run() {
 		case opcodes.FormatStaticSpec:
 			fs := v.static.FormatSpecs[v.curInsts[v.ip].Op3]
 			val := v.stack[v.sp-1]
-			s, err := val.Format(fs.Spec)
+			err := core.ChargeFormat(v, "f-string", val, fs.Spec) // before the render is built
+			var s string
+			if err == nil {
+				s, err = val.Format(fs.Spec)
+			}
 			if err != nil {
-				v.sp--
-				v.err = err
+				v.err = err // the value stays on the stack, for the unwinder to drop
 				return
 			}
 			v.stack[v.sp-1] = core.NewStringValue(s)
@@ -1842,7 +2017,11 @@ func (v *VM) run() {
 		case opcodes.DefineLocal:
 			v.sp--
 			sp := v.curFrame.basePointer + int(v.curInsts[v.ip].Op3)
-			v.stack[sp] = v.stack[v.sp] // move value from stack (sp is decremented)
+			val := v.stack[v.sp] // move value from stack (sp is decremented)
+			v.stack[sp] = val
+			if val.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.StoreLocal:
 			sp := v.curFrame.basePointer + int(v.curInsts[v.ip].Op3)
@@ -1850,6 +2029,9 @@ func (v *VM) run() {
 			// this is needed because there can be free variables referencing the same local variables.
 			v.sp--
 			val := v.stack[v.sp] // move value from stack to local slot (sp is decremented)
+			if val.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 			if v.stack[sp].Type == value.ValuePtr {
 				// if target slot is a free variable, update the pointee value so all referencing free variables can observe the change
 				*(*core.Value)(v.stack[sp].Ptr) = val
@@ -1865,19 +2047,35 @@ func (v *VM) run() {
 			}
 			fv.Value = v.stack[v.sp-1] // move value from stack to free variable (sp is decremented)
 			v.sp--
+			if fv.Value.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.StoreGlobal:
 			v.sp--
-			v.globals[v.curInsts[v.ip].Op3] = v.stack[v.sp] // move value from stack to global (sp is decremented)
+			val := v.stack[v.sp] // move value from stack to global (sp is decremented)
+			v.globals[v.curInsts[v.ip].Op3] = val
+			if val.Ptr != nil {
+				v.stack[v.sp] = core.Value{}
+			}
 
 		case opcodes.MakeClosure:
 			numFree := int(v.curInsts[v.ip].Op2)
+			if n := core.ClosureFootprint(numFree); v.charge(n) {
+				if err := v.memoryCheck("closure", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			free := make([]*core.FreeVar, numFree)
 			for i := 0; i < numFree; i++ {
 				// Compiler guarantees each free-var operand is a ValuePtr pushed by LoadLocalPtr/LoadFreePtr, which point
 				// at a FreeVar's Value, its first field.
 				ptr := v.stack[v.sp-numFree+i]
 				free[i] = (*core.FreeVar)(ptr.Ptr)
+			}
+			if numFree > 1 {
+				v.vacate(v.sp-numFree+1, v.sp)
 			}
 			v.sp -= numFree
 			// the closure shares its literal's proto: nothing static is copied
@@ -1886,9 +2084,18 @@ func (v *VM) run() {
 
 		case opcodes.MakeArray:
 			n := int(v.curInsts[v.ip].Op3)
+			if n := core.ArrayFootprint(n); v.charge(n) {
+				if err := v.memoryCheck("array", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			elements := make([]core.Value, 0, n)
 			for i := v.sp - n; i < v.sp; i++ {
 				elements = append(elements, v.stack[i])
+			}
+			if n > 1 {
+				v.vacate(v.sp-n+1, v.sp)
 			}
 			v.sp -= n
 			v.stack[v.sp] = core.NewArrayValue(elements, false)
@@ -1896,6 +2103,13 @@ func (v *VM) run() {
 
 		case opcodes.MakeRecord:
 			n := int(v.curInsts[v.ip].Op3)
+			// keys: static strings, shared
+			if n := core.MapFootprint(n/2, 0); v.charge(n) {
+				if err := v.memoryCheck("record", n); err != nil {
+					v.err = err
+					return
+				}
+			}
 			kv := make(map[string]core.Value, n)
 			for i := v.sp - n; i < v.sp; i += 2 {
 				l := v.stack[i]
@@ -1911,6 +2125,9 @@ func (v *VM) run() {
 					}
 					kv[key] = e
 				}
+			}
+			if n > 1 {
+				v.vacate(v.sp-n+1, v.sp)
 			}
 			v.sp -= n
 			v.stack[v.sp] = core.NewRecordValue(kv, false)
@@ -1950,6 +2167,13 @@ func (v *VM) run() {
 			if v.stack[sp].Type == value.ValuePtr {
 				freeVar = (*core.Value)(v.stack[sp].Ptr)
 			} else {
+				// the captured variable's cell, made once
+				if n := core.FreeVarSize; v.charge(n) {
+					if err := v.memoryCheck("closure", n); err != nil {
+						v.err = err
+						return
+					}
+				}
 				freeVar = &core.NewFreeVar(v.stack[sp]).Value // every ValuePtr points into a FreeVar (MakeClosure)
 				v.stack[sp] = core.NewValuePtrValue(freeVar)
 			}
@@ -2067,7 +2291,10 @@ func (v *VM) run() {
 			if slot >= len(v.modules) {
 				v.modules = append(v.modules, make([]core.Value, slot+1-len(v.modules))...)
 			}
-			core.FreezeModule(v.stack[v.sp-1])
+			if err := core.FreezeModule(v.stack[v.sp-1]); err != nil {
+				v.err = err
+				return
+			}
 			v.modules[slot] = v.stack[v.sp-1]
 			if len(v.inits) > 0 {
 				v.inits = v.inits[:len(v.inits)-1]

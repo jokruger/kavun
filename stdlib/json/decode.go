@@ -24,6 +24,14 @@ import (
 // encoding/json). checkValid should make that unreachable, but nothing enforces the two staying in step, so the panic
 // is contained here and reported as a fatal internal error rather than crossing into the host.
 func Decode(data []byte) (res core.Value, err error) {
+	return decode(nil, data)
+}
+
+// decode is Decode charging what it builds to vm's run (nil: nothing) — every string, array element and record
+// entry before it is made, against the cumulative size of the result (core.Growth), so a small input that would
+// build far more than its size (`[[],[],…]`, `["",…]`: an element per two or three octets) is refused at the step
+// that would pass the budget. A charge's refusal (the fatal memory_limit) is answered unchanged.
+func decode(vm core.VM, data []byte) (res core.Value, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			res = core.Undefined
@@ -31,7 +39,7 @@ func Decode(data []byte) (res core.Value, err error) {
 		}
 	}()
 
-	var d decodeState
+	d := decodeState{vm: vm}
 	err = checkValid(data, &d.scan)
 	if err != nil {
 		return core.Undefined, err
@@ -48,6 +56,28 @@ type decodeState struct {
 	off    int // next read offset in data
 	opcode int // last read result
 	scan   scanner
+
+	vm    core.VM     // the run charged for what is built (nil: nothing is charged)
+	total int64       // the estimated size of everything built so far
+	grow  core.Growth // the charges of total
+	depth int         // the arrays and objects open around the value being decoded
+}
+
+// nest opens one more array or object, before the decoder recurses into it (once per level): past
+// core.MaxNestingDepth the input is nested deeper than any value may be — malformed input, which json.decode
+// raises as the recoverable json_decoding (a script decoding untrusted text can answer it).
+func (d *decodeState) nest() error {
+	if d.depth >= core.MaxNestingDepth {
+		return fmt.Errorf("nesting deeper than %d levels", core.MaxNestingDepth)
+	}
+	d.depth++
+	return nil
+}
+
+// charge counts n more bytes about to be built and charges the cumulative total (core.Growth) before they are.
+func (d *decodeState) charge(n int64) error {
+	d.total += n
+	return d.grow.Grow(d.vm, "json.decode", d.total)
 }
 
 // readIndex returns the position of the last byte read.
@@ -101,14 +131,22 @@ func (d *decodeState) value() (core.Value, error) {
 	default:
 		panic(phasePanicMsg)
 	case scanBeginArray:
+		if err := d.nest(); err != nil {
+			return core.Undefined, err
+		}
 		o, err := d.array()
+		d.depth--
 		if err != nil {
 			return core.Undefined, err
 		}
 		d.scanNext()
 		return o, nil
 	case scanBeginObject:
+		if err := d.nest(); err != nil {
+			return core.Undefined, err
+		}
 		o, err := d.object()
+		d.depth--
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -120,6 +158,9 @@ func (d *decodeState) value() (core.Value, error) {
 }
 
 func (d *decodeState) array() (core.Value, error) {
+	if err := d.charge(core.ArrayHeaderSize); err != nil {
+		return core.Undefined, err
+	}
 	var arr []core.Value
 	for {
 		// Look ahead for ] - can only happen on first iteration.
@@ -129,6 +170,9 @@ func (d *decodeState) array() (core.Value, error) {
 		}
 		o, err := d.value()
 		if err != nil {
+			return core.Undefined, err
+		}
+		if err := d.charge(core.ValueSize); err != nil {
 			return core.Undefined, err
 		}
 		arr = append(arr, o)
@@ -148,6 +192,9 @@ func (d *decodeState) array() (core.Value, error) {
 }
 
 func (d *decodeState) object() (core.Value, error) {
+	if err := d.charge(core.MapHeaderSize); err != nil {
+		return core.Undefined, err
+	}
 	m := make(map[string]core.Value)
 	for {
 		// Read opening " of string key or closing }.
@@ -164,6 +211,9 @@ func (d *decodeState) object() (core.Value, error) {
 		start := d.readIndex()
 		d.scanWhile(scanContinue)
 		item := d.data[start:d.readIndex()]
+		if err := d.charge(core.MapEntrySize + int64(len(item))); err != nil { // the quoted key bounds its octets
+			return core.Undefined, err
+		}
 		key, ok := unquote(item)
 		if !ok {
 			panic(phasePanicMsg)
@@ -215,6 +265,9 @@ func (d *decodeState) literal() (core.Value, error) {
 		return core.BoolValue(c == 't'), nil
 
 	case '"': // string
+		if err := d.charge(core.StringFootprint(len(item))); err != nil { // the quoted text bounds its octets
+			return core.Undefined, err
+		}
 		s, ok := unquote(item)
 		if !ok {
 			panic(phasePanicMsg)

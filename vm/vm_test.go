@@ -859,7 +859,7 @@ func TestBytecodeConstRegex(t *testing.T) {
 
 func runVM(t *testing.T, instructions bc.Instructions, st core.Static) []core.Value {
 	t.Helper()
-	m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	m := defaultVM()
 	globals := make([]core.Value, vm.GlobalsSize)
 	m.Reset(bytecode(instructions, st), globals)
 	require.NoError(t, m.Run())
@@ -1000,7 +1000,7 @@ func TestVM_MultiReads(t *testing.T) {
 	require.Equal(t, "[<bound-member:array.len/0>, undefined]", globals[4].String())
 
 	// a strict miss raises the single read's error
-	m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	m := defaultVM()
 	m.Reset(bytecode(arr(compiler.NewPushInt(0), compiler.NewPushInt(5),
 		compiler.NewAccessIndexN(2, 0b01, false), compiler.NewPop(), compiler.NewSuspend()), core.Static{}), make([]core.Value, vm.GlobalsSize))
 	err := m.Run()
@@ -1040,7 +1040,7 @@ func TestVM_SubsetReads(t *testing.T) {
 	require.True(t, globals[3].Type == value.Undefined, "a list under ReadKeep reads as absent")
 
 	// a receiver without parts raises as its single read does
-	m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	m := defaultVM()
 	m.Reset(bytecode(concatInsts(compiler.NewPushInt(5), compiler.NewPushInt(0),
 		compiler.NewAccessSubsetN(1, 0, false), compiler.NewPop(), compiler.NewSuspend()),
 		core.Static{}), make([]core.Value, vm.GlobalsSize))
@@ -1092,7 +1092,7 @@ func TestVM_MultiWrites(t *testing.T) {
 			"invalid_index_type: (index assign) expected int, got array"},
 	} {
 		globals := make([]core.Value, vm.GlobalsSize)
-		m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		m := defaultVM()
 		m.Reset(bytecode(slices.Concat(arr, tc.ins, concatInsts(compiler.NewSuspend())), core.Static{}), globals)
 		err := m.Run()
 		require.Error(t, err)
@@ -1161,7 +1161,7 @@ func scriptValues(t *testing.T, src string, names ...string) (*vm.VM, map[string
 	t.Helper()
 	c, err := kavun.NewScript([]byte(src), names...).Compile()
 	require.NoError(t, err)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	require.NoError(t, c.Run(machine))
 	values := make(map[string]core.Value, len(names))
 	for _, name := range names {
@@ -1225,7 +1225,7 @@ global = func() { return seed }
 			require.Equal(t, errs.KindHost, e.Kind)
 			require.True(t, strings.Contains(e.Message, "holds no bytecode"), "got %v", err)
 		}
-		fresh := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		fresh := defaultVM()
 		_, err := fresh.Call(fns["add"], []core.Value{core.IntValue(4), core.IntValue(5)})
 		requireNoBytecode(err)
 		// a member call reads its name from the static pool, a global read the globals
@@ -1292,7 +1292,9 @@ func TestVM_DeferredCallStackHeadroom(t *testing.T) {
 			"f := func(n) {\n\tdefer wide(n)\n\tif n > 0 {\n\t\tf(n - 1)\n\t}\n}\nf(%d)\n", locals.String(), sum.String(), depth)
 		c, err := kavun.NewScript([]byte(src)).Compile()
 		require.NoError(t, err)
-		err = c.Run(vm.NewVM(vm.DefaultMaxFrames, stackSize))
+		machine, err := vm.NewVM(vm.Limits{StackSize: stackSize})
+		require.NoError(t, err)
+		err = c.Run(machine)
 		if err == nil {
 			continue
 		}
@@ -1325,7 +1327,7 @@ func TestBytecode_FormatStaticsQuotesText(t *testing.T) {
 // Reset, and safe to read while Abort comes from another goroutine.
 func TestVM_Context(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	ctx := machine.Context()
 	require.True(t, ctx != nil, "Context() is nil on a fresh VM")
 	require.NoError(t, ctx.Err())
@@ -1361,7 +1363,7 @@ func TestVM_Context(t *testing.T) {
 // answering no error, instead of clearing it and looping forever.
 func TestVM_AbortBetweenResetAndRunIsKept(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.Reset(bytecode(concatInsts(compiler.NewAbortCheck(), compiler.NewJump(0), compiler.NewSuspend()), core.Static{}), nil)
 	machine.Abort()
 
@@ -1374,5 +1376,386 @@ func TestVM_AbortBetweenResetAndRunIsKept(t *testing.T) {
 		machine.Abort()
 		<-done
 		t.Fatal("Run cleared an abort made after Reset")
+	}
+}
+
+// Every slot the VM vacates is cleared: a stack slot when sp decreases (on every path, a raise included), a frame's
+// references when the frame is left — so the Go GC can free what the run dropped, and nothing the run no longer holds
+// is parked out of sight above sp. probe() checks it mid-run, above its own call's slots; after Run the whole stack
+// and every frame above the main one are checked.
+func TestVM_VacatedSlotsAreCleared(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		src    string
+		raises bool
+	}{
+		{"pops and operators", `
+a := [1, 2] + [3]; b := "x" + "y"; [a, b]; c := a[0] == 1; d := {k: a}; e := a[1:]; probe()
+x := undefined; x ?= [5]; y := a.len() > 0 && b != ""; z := -a[0]; w := f"{a}{b:>4}"; probe()`, false},
+		{"deep recursion that returns", `
+f := func(n) { a := [n, "s"]; if n == 0 { return [a] }; return f(n - 1) + [a] }
+r := f(60); probe(); r = undefined; probe()`, false},
+		{"recursion probed at its deepest", `
+f := func(n) { a := [n]; if n == 0 { probe(); return a }; return f(n - 1) + a }
+f(40); probe()`, false},
+		{"a raise unwound through frames and recovered", `
+g := func(n) { a := [n, "s"]; if n == 0 { return a.no_such_member() }; return [a] + g(n - 1) }
+h := func() any r { defer func() { recover(); probe() }(); r = g(30) }
+h(); probe()`, false},
+		{"a raise in an operator, recovered", `
+g := func(n) { a := [n]; if n == 0 { return a + "x" }; return [a] + g(n - 1) }
+h := func() any r { defer func() { recover() }(); r = g(10) }
+h(); probe()`, false},
+		{"callback members", `
+xs := [1, 2, 3, 4].map(func(x) { return [x, "a" + "b"] }).keep_if(func(p) { return p[0] % 2 == 0 }); probe()
+s := 0; [1, 2, 3].for_each(func(x) { s += [x].len(); probe() }); probe()`, false},
+		{"a raise in a callback, recovered", `
+h := func() any r { defer func() { recover() }(); r = [1, 2].map(func(x) { return [x].no_such_member() }) }
+h(); probe()`, false},
+		{"deferred calls", `
+k := func() { defer func(a) { probe() }([1]); defer func() { probe() }(); return [2] }
+k(); probe()`, false},
+		{"tail calls", `
+t := func(n, acc) { if n == 0 { return acc }; b := [n]; return t(n - 1, acc + b) }
+t(30, []); probe()`, false},
+		{"a raise that escapes", `
+g := func(n) { a := [n, "s"]; if n == 0 { return a.no_such_member() }; return [a] + g(n - 1) }
+g(30)`, true},
+		{"a raise that escapes a callback", `
+[1, 2].map(func(x) { return [[x], "s"] + [x].no_such_member() })`, true},
+		{"an abort deep in recursion and callbacks", `
+f := func(n) { a := [n, "s"]; if n == 0 { [1].for_each(func(x) { stop(); for {} }) }; return f(n - 1) + [a] }
+f(20)`, false},
+		{"a critical error that escapes", `
+f := func(n) { a := [n, "s"]; return f(n + 1) + [a] }
+f(0)`, true},
+		{"a recovered raise resumed at the end", `
+g := func(n) any, any { defer func() { recover(); probe() }(); a := [n]; return a + "x", 1 }
+k := func() int r { defer func() { recover() }(); a := ["s"]; return a + 1 }
+h := func(f) any r { defer func() { recover(); probe() }(); r = f() }
+h(func() { x, y := g(1); return x }); h(k); probe()`, false},
+		{"typed parameter refusals, recovered", `
+f := func(int n) { return n }
+k := func() { defer func(int n) { }(["s"]); return [1] }
+h := func(f) any r { defer func() { recover() }(); r = f() }
+h(func() { return f(["s"]) }); h(k); probe()`, false},
+		{"a deferred call's argument count, recovered", `
+d := func(a, b) { }
+k := func() { defer d(["s"]); return [1] }
+h := func(f) any r { defer func() { recover() }(); r = f() }
+h(k); probe()`, false},
+		{"spread and rest roll-up", `
+f := func(a, ...r) { return [a, r] }
+xs := [[1], [2], [3]]
+p := f([0], [9], xs...); q := f([0], [8], [9]); s := f(xs...); probe()`, false},
+		{"multi-writes", `
+x := [[1], [2], [3]]; x[0, 1] = [[5], ["s"]]; x[[1, 2]] = [[6], [7]]
+r := {a: [1], b: 2}; r.(a, b) = [[3], "t"]; probe()`, false},
+		{"deferred member calls", `
+k := func() { xs := [[1]]; defer xs.push_in_place([2], "s"); return [3] }
+k(); probe()`, false},
+		{"conditional assignment", `
+x := [1]; x ?= [2]; y := undefined; y ?= [3]; z := undefined ?? [4]; probe()`, false},
+		{"destructuring", `
+a, b := [[1], ["s"]]; c, ...d := [[3], [4], [5]]; rec := {e: [6], g: [7]}; e, ...f := rec; probe()`, false},
+		{"raises in slice, equality and index, recovered", `
+fn := func() { }
+h := func(f) any r { defer func() { recover() }(); r = f() }
+h(func() { return [[1], "s"][5:9] }); h(func() { return fn == [1] }); h(func() { return [[1], "s"][7] }); probe()`, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := kavun.NewScript([]byte(tc.src), "probe", "stop").Compile()
+			require.NoError(t, err)
+			var stale []string
+			probe := core.NewBuiltinClosureValue("probe", core.MustSignature("()"), func(m core.VM, _ []core.Value) (core.Value, error) {
+				if slots, frames := m.(*vm.VM).StaleRefs(); len(slots)+len(frames) > 0 {
+					stale = append(stale, fmt.Sprintf("slots %v, frames %v", slots, frames))
+				}
+				return core.Undefined, nil
+			})
+			require.NoError(t, c.Set("probe", probe))
+			stop := core.NewBuiltinClosureValue("stop", core.MustSignature("()"), func(m core.VM, _ []core.Value) (core.Value, error) {
+				m.(*vm.VM).Abort()
+				return core.Undefined, nil
+			})
+			require.NoError(t, c.Set("stop", stop))
+			machine := defaultVM()
+			err = c.Run(machine)
+			if tc.raises {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.True(t, len(stale) == 0, "stale references during the run: %v", stale)
+			require.True(t, machine.IsStackEmpty())
+			slots, frames := machine.StaleRefs()
+			require.True(t, len(slots)+len(frames) == 0, "stale references after the run: slots %v, frames %v", slots, frames)
+		})
+	}
+}
+
+// A host VM.Call outside a run leaves nothing referenced either: after a result, a raise, a typed parameter's refusal
+// and a Go panic caught by the host call's backstop.
+func TestVM_VacatedSlotsAfterHostCalls(t *testing.T) {
+	t.Parallel()
+	machine, fns := scriptValues(t, `
+f = func(a) { b := [a, "s"]; return [b] }
+g = func(int n) { return [n] }
+bad = func(a) { b := [a, "s"]; return [b] + b.no_such_member() }
+`, "f", "g", "bad")
+	_, foreign := scriptValues(t, `x = func() { s := ["gamma"]; return s + ["delta", "epsilon"] }`, "x")
+	requireClean := func(t *testing.T) {
+		t.Helper()
+		require.True(t, machine.IsStackEmpty())
+		slots, frames := machine.StaleRefs()
+		require.True(t, len(slots)+len(frames) == 0, "stale references: slots %v, frames %v", slots, frames)
+	}
+	arg := []core.Value{core.NewArrayValue([]core.Value{core.NewStringValue("v")}, false)}
+
+	res, err := machine.Call(fns["f"], arg)
+	require.NoError(t, err)
+	require.Equal(t, `[[["v"], "s"]]`, res.String())
+	requireClean(t)
+
+	_, err = machine.Call(fns["bad"], arg)
+	require.Error(t, err)
+	requireClean(t)
+
+	_, err = machine.Call(fns["g"], arg)
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "invalid_argument_type"), "got %v", err)
+	requireClean(t)
+
+	// a function of another bytecode indexes a static pool this VM does not hold: a Go panic, contained
+	_, err = machine.Call(foreign["x"], nil)
+	var rt *vm.RuntimeError
+	require.True(t, errors.As(err, &rt), "got %v", err)
+	require.Equal(t, errs.KindInternal, rt.Kind)
+	requireClean(t)
+}
+
+// A raise handled in a frame drops the frame's operands (and the slots of the frames it raised through) before the
+// frame's defers run, so the defers run from the frame's locals up: a recoverable raise near a full stack is
+// recovered, never turned into a stack overflow of its deferred call.
+func TestVM_RecoverNearFullStack(t *testing.T) {
+	t.Parallel()
+	var elems []string
+	for i := 1; i <= 12; i++ {
+		elems = append(elems, fmt.Sprintf("[%d]", i))
+	}
+	src := `h := func() any r { defer func(a, b, c, d) { recover() }(1, 2, 3, 4); r = [1].concat(` +
+		strings.Join(elems, ", ") + `, 5) }
+out = h()`
+	c, err := kavun.NewScript([]byte(src), "out").Compile()
+	require.NoError(t, err)
+	for size := 16; size <= 21; size++ {
+		t.Run(fmt.Sprintf("stack %d", size), func(t *testing.T) {
+			machine, err := vm.NewVM(vm.Limits{StackSize: size})
+			require.NoError(t, err)
+			require.NoError(t, c.Run(machine))
+			slots, frames := machine.StaleRefs()
+			require.True(t, len(slots)+len(frames) == 0, "stale references: slots %v, frames %v", slots, frames)
+		})
+	}
+}
+
+// TestLimits pins the Limits API: a zero field takes its default, a negative one is refused naming it, SetLimits
+// takes effect at the next Reset (the frames and the stack sized then), and Usage is zero after a run.
+func TestLimits(t *testing.T) {
+	t.Parallel()
+	defaults := vm.Limits{MaxFrames: vm.DefaultMaxFrames, StackSize: vm.DefaultStackSize}
+	compile := func(src string) *kavun.Compiled {
+		c, err := kavun.NewScript([]byte(src)).Compile()
+		require.NoError(t, err)
+		return c
+	}
+	requireOverflow := func(t *testing.T, err error) {
+		t.Helper()
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindStackOverflow, rt.Kind)
+	}
+
+	t.Run("zero takes the defaults", func(t *testing.T) {
+		m, err := vm.NewVM(vm.Limits{})
+		require.NoError(t, err)
+		require.True(t, m.Limits() == defaults, "%+v", m.Limits())
+		m, err = vm.NewVM(vm.Limits{MaxFrames: 7, MaxMemory: 1 << 20})
+		require.NoError(t, err)
+		want := vm.Limits{MaxFrames: 7, StackSize: vm.DefaultStackSize, MaxMemory: 1 << 20}
+		require.True(t, m.Limits() == want, "%+v", m.Limits())
+	})
+
+	t.Run("a negative field is refused", func(t *testing.T) {
+		for _, tc := range []struct {
+			field string
+			l     vm.Limits
+		}{
+			{"MaxFrames", vm.Limits{MaxFrames: -1}},
+			{"StackSize", vm.Limits{StackSize: -1}},
+			{"MaxMemory", vm.Limits{MaxMemory: -1}},
+		} {
+			m, err := vm.NewVM(tc.l)
+			require.True(t, m == nil, tc.field)
+			var e *errs.Error
+			require.True(t, errors.As(err, &e), "%s: %v", tc.field, err)
+			require.Equal(t, errs.KindHost, e.Kind)
+			require.True(t, strings.Contains(e.Message, "(NewVM) Limits."+tc.field+" is negative"), e.Message)
+
+			m = defaultVM()
+			err = m.SetLimits(vm.Limits{MaxFrames: 5})
+			require.NoError(t, err)
+			err = m.SetLimits(tc.l) // refused: the earlier request stays pending, unchanged
+			require.True(t, errors.As(err, &e), "%s: %v", tc.field, err)
+			require.True(t, strings.Contains(e.Message, "(SetLimits) Limits."+tc.field+" is negative"), e.Message)
+			require.NoError(t, compile("x := 1").Run(m))
+			require.Equal(t, 5, m.Limits().MaxFrames)
+		}
+	})
+
+	t.Run("SetLimits takes effect at the next Reset", func(t *testing.T) {
+		recursive := compile("f := func(n) { return if n > 0 then 1 + f(n - 1) else 0 }\nf(20)") // no tail call: a frame per call
+		m := defaultVM()
+		require.NoError(t, m.SetLimits(vm.Limits{MaxFrames: 4}))
+		require.True(t, m.Limits() == defaults, "applied before Reset: %+v", m.Limits())
+		requireOverflow(t, recursive.Run(m))
+		require.Equal(t, 4, m.Limits().MaxFrames)
+		requireOverflow(t, recursive.Run(m)) // kept across runs
+		require.NoError(t, m.SetLimits(vm.Limits{}))
+		require.NoError(t, recursive.Run(m))
+		require.True(t, m.Limits() == defaults, "%+v", m.Limits())
+
+		elems := make([]string, 40)
+		for i := range elems {
+			elems[i] = fmt.Sprint(i)
+		}
+		wide := compile("x := [" + strings.Join(elems, ", ") + "]")
+		require.NoError(t, wide.Run(m))
+		require.NoError(t, m.SetLimits(vm.Limits{StackSize: 16}))
+		requireOverflow(t, wide.Run(m))
+		require.Equal(t, 16, m.Limits().StackSize)
+		require.Equal(t, vm.DefaultMaxFrames, m.Limits().MaxFrames)
+	})
+
+	t.Run("Usage counts the bytes charged, without a limit too", func(t *testing.T) {
+		m := defaultVM()
+		require.True(t, m.Usage() == vm.Usage{}, "%+v", m.Usage())
+		build := func(n int) *kavun.Compiled {
+			return compile(fmt.Sprintf(`xs := []; for i := 0; i < %d; i++ { xs = xs + [i] }`, n))
+		}
+		require.NoError(t, build(10).Run(m))
+		small := m.Usage()
+		require.True(t, small.Allocated > 0 && small.PeakHeld == 0, "%+v", small)
+		require.NoError(t, build(100).Run(m))
+		large := m.Usage()
+		require.True(t, large.Allocated > small.Allocated && large.PeakHeld == 0, "grows with the work: %+v, %+v", small, large)
+
+		// a run that makes nothing per evaluation charges nothing; Reset starts the count afresh
+		require.NoError(t, compile(`x := 0; for i := 0; i < 100; i++ { x += i }`).Run(m))
+		require.True(t, m.Usage() == vm.Usage{}, "%+v", m.Usage())
+	})
+}
+
+// TestVM_MemoryWalkRoots pins the roots of the memory walk (measureHeld): a value the run reaches only through a
+// deferred call's arguments, a closure's captured cell, an error in flight through a deferred call or the operand
+// stack is counted while the run holds it — each run allocates and drops enough meanwhile to be measured
+// several times, and Usage.PeakHeld must include the 50 000-element array (1.2 MB).
+func TestVM_MemoryWalkRoots(t *testing.T) {
+	t.Parallel()
+	const churn = `for i := 0; i < 100; i++ { t := [0] * 10_000 }`
+	cases := []struct{ name, src string }{
+		{"deferred call's arguments", `f := func() { defer func(x) {}([0] * 50_000); ` + churn + ` }; f()`},
+		{"captured cell", `f := func() { a := [0] * 50_000; g := func() { ` + churn + `; return a.len() }; return g() }; f()`},
+		{"error in flight", `f := func() { defer func() { ` + churn + `; recover() }(); raise(error([0] * 50_000)) }; f()`},
+		{"operand stack", `f := func(x, y) { return x.len() + y }; f([0] * 50_000, func() { ` + churn + `; return 1 }())`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, err := kavun.NewScript([]byte(tc.src)).Compile()
+			require.NoError(t, err)
+			m, err := vm.NewVM(vm.Limits{MaxMemory: 64 << 20})
+			require.NoError(t, err)
+			require.NoError(t, c.Run(m))
+			got := m.Usage().PeakHeld
+			require.True(t, got >= core.ArrayFootprint(50_000) && got < 2*core.ArrayFootprint(50_000), "measured %d", got)
+		})
+	}
+
+	t.Run("a dropped value is not counted", func(t *testing.T) {
+		t.Parallel()
+		// the array is dropped before the churn: no slot keeps it (vacated slots are cleared)
+		c, err := kavun.NewScript([]byte(`f := func() { a := [0] * 50_000; return a.len() }; f(); ` + churn)).Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(vm.Limits{MaxMemory: 64 << 20})
+		require.NoError(t, err)
+		require.NoError(t, c.Run(m))
+		got := m.Usage().PeakHeld
+		require.True(t, got < core.ArrayFootprint(50_000), "measured %d", got)
+	})
+}
+
+// defaultVM answers a VM with the default limits, which NewVM never refuses.
+func defaultVM() *vm.VM {
+	m, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
+
+// TestVM_MemoryPacingFloor pins the pacing's floor (memoryCheck): a run holding all but a few KB of its limit and
+// charging in small steps is measured about once per MaxMemory/64 (at least 64 KB) charged, not at every charge — and
+// a single request larger than the floor that cannot fit still reaches a check and is refused.
+func TestVM_MemoryPacingFloor(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	// 43 arrays of 1000 elements (room for 1500 each: 24 040 bytes): about 1 034 000 bytes held, about 14 KB left
+	// (built in pieces: each piece's charge must fit)
+	const big = `big := []; for i := 0; i < 43; i++ { big.push_in_place([0] * 1000) }; `
+	run := func(src string) (*vm.VM, error) {
+		c, err := kavun.NewScript([]byte(big + src)).Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(vm.Limits{MaxMemory: limit})
+		require.NoError(t, err)
+		return m, c.Run(m)
+	}
+
+	// 100 000 one-element arrays, about 5.6 MB charged in steps of 56 bytes
+	m, err := run(`for i := 0; i < 100_000; i++ { t := [i] }`)
+	require.NoError(t, err)
+	charged := m.Usage().Allocated
+	require.True(t, charged > 5_000_000, "charged %d", charged)
+	floor := int64(64 << 10)
+	require.True(t, m.Walks() >= int(charged/(2*floor)) && m.Walks() <= int(charged/floor)+8, "%d walks for %d bytes", m.Walks(), charged)
+	require.True(t, m.Usage().PeakHeld <= limit+floor, "measured %d", m.Usage().PeakHeld)
+	require.Equal(t, 0, m.Roots())
+
+	// one request of 80 KB: more than the floor, more than is left
+	_, err = run(`x := [0] * 5000`)
+	var rt *vm.RuntimeError
+	require.True(t, errors.As(err, &rt), "%v", err)
+	require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+}
+
+// TestVM_NativeRootsAreDropped pins the native roots (core.VM.PushRoot): popped on every exit of the native that
+// pushed them — an answer, a raise inside a callback, the memory_limit refusal — so a run leaves none behind.
+func TestVM_NativeRootsAreDropped(t *testing.T) {
+	t.Parallel()
+	srcs := []string{
+		`out := [1, 2].map(func(x) { return x * 2 })`,
+		`try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+		 out := try(func() { return [1, 2].sort_by(func(x) { raise("no") }) })`,
+		`out := ([0] * 10_000).map(func(x) { return [x] * 100 })`,
+	}
+	for _, src := range srcs {
+		c, err := kavun.NewScript([]byte(src)).Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(vm.Limits{MaxMemory: 1 << 20})
+		require.NoError(t, err)
+		_ = c.Run(m)
+		require.Equal(t, 0, m.Roots())
 	}
 }

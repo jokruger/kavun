@@ -57,8 +57,8 @@ func intIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func intFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func intFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver — an `int` is always immutable.

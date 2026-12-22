@@ -305,7 +305,9 @@ func TestDescriptorHookValidation(t *testing.T) {
 	resetRegistry(t)
 	read := func(core.Value, core.Value) (core.Value, bool, error) { return core.Undefined, false, nil }
 	readMany := func(core.Value, []core.Value, []core.Value, []bool) (int, error) { return 0, nil }
-	gather := func(core.Value, []core.Value, []core.Value, []bool) (core.Value, error) { return core.Undefined, nil }
+	gather := func(core.VM, core.Value, []core.Value, []core.Value, []bool) (core.Value, error) {
+		return core.Undefined, nil
+	}
 	write := func(core.Value, core.Value, core.Value) error { return nil }
 	writeMany := func(core.Value, []core.Value, []core.Value) error { return nil }
 	length := func(core.Value) int64 { return 0 }
@@ -368,7 +370,7 @@ func TestWriteManyRefusals(t *testing.T) {
 		{[]core.Value{core.NewArrayValue([]core.Value{core.IntValue(1)}, false)}, one},
 		{[]core.Value{none}, none},
 	} {
-		err := core.WriteMany(x, c.items, c.v)
+		err := core.WriteMany(nil, x, c.items, c.v)
 		require.Equal(t, "not_assignable: type cells does not support the multi-write x[k1, k2] = v", err.Error())
 	}
 	err := core.WriteNames(nil, x, []core.UnpackTarget{{Name: "a"}, {Name: "b"}}, ab)
@@ -376,7 +378,7 @@ func TestWriteManyRefusals(t *testing.T) {
 	require.True(t, cells[0] == "a" && cells[1] == "b", "a refused multi-write wrote %v", cells)
 
 	// a builtin receiver refuses as its single write does
-	err = core.WriteMany(core.NewStringValue("ab"), []core.Value{core.IntValue(0)}, one)
+	err = core.WriteMany(nil, core.NewStringValue("ab"), []core.Value{core.IntValue(0)}, one)
 	require.Equal(t, "not_assignable: type string does not support assignment via indexing or field access", err.Error())
 	err = core.WriteNames(nil, core.NewDictValue(map[string]core.Value{}, false), []core.UnpackTarget{{Name: "a"}}, one)
 	require.Equal(t, `invalid_selector: type dict has no property a`, err.Error())
@@ -856,60 +858,60 @@ func TestSliceHooks(t *testing.T) {
 			require.Error(t, err, name)
 			require.True(t, strings.Contains(err.Error(), kind), "%s: %v", name, err)
 		}
-		r, err := recv.Slice(i(1), i(3), 0)
+		r, err := recv.Slice(nil, i(1), i(3), 0)
 		ok(r, err, 2)
-		r, err = recv.Slice(i(-3), u, 0)
+		r, err = recv.Slice(nil, i(-3), u, 0)
 		ok(r, err, 3)
-		r, err = recv.Slice(i(3), i(3), 0)
+		r, err = recv.Slice(nil, i(3), i(3), 0)
 		ok(r, err, 0)
-		r, err = recv.Slice(i(1), i(4), 0)
+		r, err = recv.Slice(nil, i(1), i(4), 0)
 		raises(r, err, "index_out_of_bounds: (slice) end 4 out of range [-3, 3] for length 3")
-		r, err = recv.Slice(i(-4), u, 0)
+		r, err = recv.Slice(nil, i(-4), u, 0)
 		raises(r, err, "index_out_of_bounds: (slice) start -4 out of range")
-		r, err = recv.Slice(i(2), i(1), 0)
+		r, err = recv.Slice(nil, i(2), i(1), 0)
 		raises(r, err, "index_out_of_bounds: (slice) start 2 is after end 1")
-		r, err = recv.Slice(i(1), i(99), core.SliceSoftHigh)
+		r, err = recv.Slice(nil, i(1), i(99), core.SliceSoftHigh)
 		ok(r, err, 2)
-		r, err = recv.Slice(i(-9), i(2), core.SliceSoftLow)
+		r, err = recv.Slice(nil, i(-9), i(2), core.SliceSoftLow)
 		ok(r, err, 2)
-		r, err = recv.Slice(i(-9), i(2), core.SliceSoftHigh) // the soft mark is per bound
+		r, err = recv.Slice(nil, i(-9), i(2), core.SliceSoftHigh) // the soft mark is per bound
 		raises(r, err, "start -9 out of range")
-		r, err = recv.Slice(i(2), i(1), core.SliceSoftHigh)
+		r, err = recv.Slice(nil, i(2), i(1), core.SliceSoftHigh)
 		ok(r, err, 0)
-		r, err = recv.Slice(i(9), i(1), soft)
+		r, err = recv.Slice(nil, i(9), i(1), soft)
 		ok(r, err, 0)
-		r, err = recv.SliceStep(u, u, i(-1), 0)
+		r, err = recv.SliceStep(nil, u, u, i(-1), 0)
 		ok(r, err, 3)
-		r, err = recv.SliceStep(i(2), i(0), i(-1), 0)
+		r, err = recv.SliceStep(nil, i(2), i(0), i(-1), 0)
 		ok(r, err, 2)
-		r, err = recv.SliceStep(i(0), i(2), i(-1), 0)
+		r, err = recv.SliceStep(nil, i(0), i(2), i(-1), 0)
 		raises(r, err, "index_out_of_bounds: (slice) start 0 is before end 2 for step -1")
-		r, err = recv.SliceStep(i(0), i(2), i(-1), core.SliceSoftLow)
+		r, err = recv.SliceStep(nil, i(0), i(2), i(-1), core.SliceSoftLow)
 		ok(r, err, 0)
-		r, err = recv.SliceStep(i(0), i(99), i(2), 0)
+		r, err = recv.SliceStep(nil, i(0), i(99), i(2), 0)
 		raises(r, err, "end 99 out of range")
-		r, err = recv.SliceStep(i(0), i(99), i(2), core.SliceSoftHigh)
+		r, err = recv.SliceStep(nil, i(0), i(99), i(2), core.SliceSoftHigh)
 		ok(r, err, 2)
-		r, err = recv.SliceStep(i(2), i(-99), i(-1), core.SliceSoftHigh) // clamped past position 0: reaches it
+		r, err = recv.SliceStep(nil, i(2), i(-99), i(-1), core.SliceSoftHigh) // clamped past position 0: reaches it
 		ok(r, err, 3)
-		r, err = recv.SliceStep(u, u, i(0), soft)
+		r, err = recv.SliceStep(nil, u, u, i(0), soft)
 		raises(r, err, "step cannot be zero")
-		r, err = recv.SliceStep(i(1), i(3), u, 0) // an undefined step is the two-part slice
+		r, err = recv.SliceStep(nil, i(1), i(3), u, 0) // an undefined step is the two-part slice
 		ok(r, err, 2)
 	}
 
-	_, err := core.Undefined.Slice(i(0), i(1), 0)
+	_, err := core.Undefined.Slice(nil, i(0), i(1), 0)
 	require.True(t, err != nil && strings.Contains(err.Error(), "key_not_found: (slice) [0:1] not found in undefined"), "%v", err)
-	_, err = core.Undefined.SliceStep(u, u, i(2), 0)
+	_, err = core.Undefined.SliceStep(nil, u, u, i(2), 0)
 	require.True(t, err != nil && strings.Contains(err.Error(), "key_not_found: (slice) [::2] not found in undefined"), "%v", err)
-	r, err := core.Undefined.Slice(i(0), i(1), core.SliceSoftHigh)
+	r, err := core.Undefined.Slice(nil, i(0), i(1), core.SliceSoftHigh)
 	require.NoError(t, err)
 	require.Equal(t, value.Undefined, r.Type)
-	r, err = core.Undefined.SliceStep(i(0), i(1), i(2), core.SliceSoftLow)
+	r, err = core.Undefined.SliceStep(nil, i(0), i(1), i(2), core.SliceSoftLow)
 	require.NoError(t, err)
 	require.Equal(t, value.Undefined, r.Type)
 
-	_, err = core.IntValue(5).Slice(u, u, soft)
+	_, err = core.IntValue(5).Slice(nil, u, u, soft)
 	require.True(t, err != nil && strings.Contains(err.Error(), "not_sliceable"), "%v", err)
 
 	// the exported resolvers an embedder's hook calls
@@ -1575,4 +1577,18 @@ func TestTypeSetModuleIsLive(t *testing.T) {
 	require.True(t, set.AcceptsType(231))
 	_, err = mustTypeSet(t, false, "function").Store(m, storeAtX)
 	require.Equal(t, "invalid_type: (x) expects type function, got module", err.Error())
+}
+
+// TestMapGrowthMatchesFootprint pins MapGrowth's fast path (one entry below a step of MapFootprint's model is
+// MapEntrySize, decided without computing the model) against the model itself, across the group, the table
+// doublings and the splits.
+func TestMapGrowthMatchesFootprint(t *testing.T) {
+	t.Parallel()
+	for n := 0; n < 300_000; n++ {
+		want := max(core.MapEntrySize, core.MapFootprint(n+1, 0)-core.MapFootprint(n, 0))
+		if got := core.MapGrowth(n, 1); got != want {
+			t.Fatalf("MapGrowth(%d, 1) = %d, want %d", n, got, want)
+		}
+	}
+	require.Equal(t, core.MapFootprint(1000, 0)-core.MapFootprint(0, 0), core.MapGrowth(0, 1000))
 }

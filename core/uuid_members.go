@@ -38,8 +38,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func uuidFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func uuidFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness: `uuid()`, the Nil uuid, is falsy (`!!x` ⟺ `x != uuid()`).

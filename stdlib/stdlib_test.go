@@ -1,11 +1,13 @@
 package stdlib_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -201,7 +203,7 @@ func compileGranted(src string, bindings ...string) (*kavun.Compiled, error) {
 }
 
 func newGrantedVM() *vm.VM {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.AllowAllModules()
 	return machine
 }
@@ -1026,7 +1028,7 @@ func TestPathModule(t *testing.T) {
 	} {
 		c2, err := kavun.NewScript([]byte(c.src)).Compile() // no grant: path is pure
 		require.NoError(t, err)
-		err = c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		err = c2.Run(defaultVM())
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "%s: got %T: %v", c.src, err, err)
 		require.Equal(t, c.kind, re.Kind, c.src)
@@ -1329,4 +1331,132 @@ out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, tru
 	require.NoError(t, err)
 	_, err = kavun.NewScript([]byte(`g := import("os").rand_generator()`)).Compile() // entropy is a world read
 	require.Error(t, err)
+}
+
+// defaultVM answers a VM with the default limits, which NewVM never refuses.
+func defaultVM() *vm.VM {
+	m, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
+
+// A module function charges what it builds to the run's memory budget (vm.Limits.MaxMemory) before it builds it —
+// a result whose size it knows up front in one charge, a decoder or reader as it grows — so under a 1 MB budget a
+// small input that would build far more, a big file, a long input or a child printing without end stops the run
+// with the fatal memory_limit, quickly, which no recover() sees; a call that fits answers as without a budget.
+func TestMemoryLimitModules(t *testing.T) {
+	const limit = 1 << 20
+	dir := t.TempDir()
+	big := filepath.Join(dir, "big.bin")
+	require.NoError(t, os.WriteFile(big, make([]byte, 10<<20), 0o600))
+	small := filepath.Join(dir, "small.txt")
+	require.NoError(t, os.WriteFile(small, []byte("hello"), 0o600))
+	const envName = "KAVUN_TEST_MEMORY_LIMIT_MODULES"
+	require.NoError(t, os.Setenv(envName, strings.Repeat("a", 100_000)))
+	defer os.Unsetenv(envName)
+	bigLine := strings.Repeat("x", 10<<20)
+
+	run := func(t *testing.T, src, stdin string, l vm.Limits) (*kavun.Compiled, error) {
+		t.Helper()
+		c, err := compileGranted(src, "out")
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		m.AllowAllModules()
+		m.SetStdin(strings.NewReader(stdin))
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		require.True(t, time.Since(start) < 5*time.Second, "refused while built: took %v", time.Since(start))
+		return c, err
+	}
+
+	refused := []struct{ name, src, stdin, op string }{
+		// amplification: a small input that would build far more than its size
+		{"json.decode elements", `out = import("json").decode("[" + "0," * 200_000 + "0]")`, "", "(json.decode)"},
+		{"json.decode strings", `out = import("json").decode("[" + "\"\"," * 150_000 + "0]")`, "", "(json.decode)"},
+		{"json.decode records", `out = import("json").decode("[" + "{\"a\":0}," * 60_000 + "0]")`, "", "(json.decode)"},
+		{"json.indent depth", `out = import("json").indent("[" * 5000 + "]" * 5000, "", " " * 10)`, "", "(json.indent)"},
+		{"json.html_escape", `out = import("json").html_escape("<" * 300_000)`, "", "(json.html_escape)"},
+		{"json.encode shared", `s := "a" * 10_000; out = import("json").encode([s] * 1000)`, "", "(json.encode)"},
+		{"base64.encode", `out = import("base64").encode("a" * 900_000)`, "", "(base64.encode)"},
+		{"hex.encode", `out = import("hex").encode("a" * 600_000)`, "", "(hex.encode)"},
+		{"path.join spread", `parts := ["a" * 10_000] * 200; out = import("path").join(parts...)`, "", "(path.join)"},
+		{"regex.escape", `out = import("regex").escape("." * 600_000)`, "", "(regex.escape)"},
+		{"os.expand_env", `out = import("os").expand_env("$` + envName + `" * 20)`, "", "(os.expand_env)"},
+		// readers: the input decides the size, charged as it grows
+		{"io.read", `out = import("io").read()`, bigLine, "(io.read)"},
+		{"io.read n", `out = import("io").read(20_000_000)`, bigLine, "(io.read)"},
+		{"io.read_line", `out = import("io").read_line()`, bigLine, "(io.read_line)"},
+		{"fs.read_file", fmt.Sprintf(`out = import("fs").read_file(%q)`, big), "", "(fs.read_file)"},
+	}
+	if runtime.GOOS != "windows" {
+		refused = append(refused,
+			struct{ name, src, stdin, op string }{"exec output", `out = import("exec").exec("sh", "-c", "head -c 10000000 /dev/zero").output()`, "", "(exec.command.output)"},
+			// a child that never stops printing is killed when its output passes the budget
+			struct{ name, src, stdin, op string }{"exec combined_output endless", `out = import("exec").exec("yes").combined_output()`, "", "(exec.command.combined_output)"},
+		)
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			// a deferred recover() sees nothing: the run stops with the fatal error, out never set
+			src := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n" +
+				"recovered := try(func() { " + tc.src + " })\nout = \"recovered\"\n_ := recovered"
+			c, err := run(t, src, tc.stdin, vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			want := tc.op + " the run would hold more than 1048576 bytes (MaxMemory)"
+			require.True(t, strings.Contains(rt.Message, want), "%q lacks %q", rt.Message, want)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+		})
+	}
+
+	// the same calls with inputs that fit answer as they do without a budget
+	fits := []struct{ name, src, stdin, want string }{
+		{"json.decode", `out = import("json").decode("{\"a\": [1, \"x\", {\"b\": null}]}")`, "", `{"a": [1, "x", {"b": undefined}]}`},
+		{"json.indent", `out = string(import("json").indent("{\"a\":[1,[]]}", ">", "  "))`, "", "\"{\\n>  \\\"a\\\": [\\n>    1,\\n>    []\\n>  ]\\n>}\""},
+		{"json.html_escape", `out = string(import("json").html_escape("<a>&\u2028"))`, "", `"\\u003ca\\u003e\\u0026\\u2028"`},
+		{"json.encode", `out = string(import("json").encode([1, "a"]))`, "", `"[1,\"a\"]"`},
+		{"base64", `b := import("base64"); out = string(b.decode(b.encode("hello")))`, "", `"hello"`},
+		{"hex", `h := import("hex"); out = string(h.decode(h.encode("hello")))`, "", `"hello"`},
+		{"path", `p := import("path"); out = [p.join("a", "b"), p.clean("a//b/../c"), p.rel("/a/b", "/a/c/d"), p.dir("/x/y")]`, "", `["a/b", "a/c", "../c/d", "/x"]`},
+		{"regex.escape", `out = import("regex").escape("a.b*c")`, "", `"a\\.b\\*c"`},
+		{"os.expand_env", `out = import("os").expand_env("<$` + envName + `>").len()`, "", "100002"},
+		{"io.read", `out = import("io").read()`, "ab\ncd", `"ab\ncd"`},
+		{"io.read n", `out = import("io").read(3)`, "ab\xffcd", `"ab\xff"`},
+		{"io.read_line", `io := import("io"); out = [io.read_line(), io.read_line()]`, strings.Repeat("y", 10_000) + "\r\nz", `["` + strings.Repeat("y", 10_000) + `", "z"]`},
+		{"fs.read_file", fmt.Sprintf(`out = string(import("fs").read_file(%q))`, small), "", `"hello"`},
+	}
+	if runtime.GOOS != "windows" {
+		fits = append(fits, struct{ name, src, stdin, want string }{"exec output", `out = string(import("exec").exec("sh", "-c", "printf hi; printf err >&2").combined_output())`, "", `"hierr"`})
+	}
+	for _, tc := range fits {
+		t.Run("fits "+tc.name, func(t *testing.T) {
+			c, err := run(t, tc.src, tc.stdin, vm.Limits{MaxMemory: limit})
+			require.NoError(t, err)
+			require.Equal(t, tc.want, c.MustGet("out").String())
+		})
+	}
+
+	// read_dir_names reads in batches: n > 0 answers up to n names and raises io at the end, n <= 0 answers every
+	// name past the batch size
+	t.Run("read_dir_names batches", func(t *testing.T) {
+		d := t.TempDir()
+		for i := range 300 {
+			require.NoError(t, os.WriteFile(filepath.Join(d, fmt.Sprintf("f%03d", i)), nil, 0o600))
+		}
+		src := fmt.Sprintf(`fs := import("fs")
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+a := fs.open(%[1]q); defer a.close()
+b := fs.open(%[1]q); defer b.close()
+out = [a.read_dir_names(0).len(), b.read_dir_names(290).len(), b.read_dir_names(290).len(), try(func() { return b.read_dir_names(1) })]`, d)
+		c, err := run(t, src, "", vm.Limits{MaxMemory: limit})
+		require.NoError(t, err)
+		require.Equal(t, `[300, 290, 10, "io"]`, c.MustGet("out").String())
+	})
 }

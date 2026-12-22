@@ -35,7 +35,11 @@ Notes:
   nothing answers a `true` that means "it worked". A function whose success has no result answers `undefined`.
   Each module page's **Failures** line names the kind it raises; catch one with `defer`/`recover()` (see
   [language.md § Errors and recovery](language.md#errors-and-recovery)) or let it reach the host. Every kind is
-  listed in [reference/types/error.md § Every error kind](reference/types/error.md#every-error-kind).
+  listed in [reference/types/error.md § Every error kind](reference/types/error.md#every-error-kind). Not listed
+  there because any function may raise them: the fatal `memory_limit`, when the run has a memory budget
+  (`vm.Limits.MaxMemory`) and what the function would build does not fit it — refused before it is built — and the
+  fatal `stack_overflow` on a value nested past 10 000 levels; neither reaches `recover()`. A decoder given input
+  nested that deep (`json.decode`) raises its own recoverable kind instead: that is malformed input.
 - **A lookup that finds nothing raises a miss**, never `undefined`: a key the world does not hold — an unset variable
   (`os.get_env`), a pid that names no process (`exec.get_process`) — is `key_not_found`; a selection with no answer —
   a dated table's `at` before its first band, a solver with no root in its bracket (`fin.rate`, `irr`, `xirr`,

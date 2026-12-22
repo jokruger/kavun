@@ -302,9 +302,14 @@ func tableFormat(v core.Value, typeName, text string, sp fspec.FormatSpec) (stri
 
 // tableString is string([string ?default]): the table's canonical text, the form its constructor reads back. Total:
 // the default is read (core.WithDefault) and never used.
-func tableString(v core.Value, text string, args []core.Value) (core.Value, error) {
+//
+// The text is built by fin128, which charges nothing: it is charged before the run holds it.
+func tableString(vm core.VM, v core.Value, text string, args []core.Value) (core.Value, error) {
 	args, err := core.WithDefault(args, 0, core.ConvDefault("string", "string"), nil)
 	if err != nil {
+		return core.Undefined, err
+	}
+	if err := core.Charge(vm, "string", core.StringFootprint(len(text))); err != nil {
 		return core.Undefined, err
 	}
 	return core.ConvMember("string", v.TypeName(), args, true, core.NewStringValue(text))
@@ -312,9 +317,12 @@ func tableString(v core.Value, text string, args []core.Value) (core.Value, erro
 
 // tableRunes is the tables' runes([runes ?default]): the text form as runes, total (the default is read and never
 // used).
-func tableRunes(v core.Value, s string, args []core.Value) (core.Value, error) {
+func tableRunes(vm core.VM, v core.Value, s string, args []core.Value) (core.Value, error) {
 	args, err := core.WithDefault(args, 0, core.ConvDefault("runes", "runes"), nil)
 	if err != nil {
+		return core.Undefined, err
+	}
+	if err := core.Charge(vm, "runes", core.RunesFootprint(len(s))); err != nil { // the text form is ASCII
 		return core.Undefined, err
 	}
 	return core.ConvMember("runes", v.TypeName(), args, true, core.NewRunesValue(text.DecodeText(s), false))
@@ -369,8 +377,12 @@ func accrualArgs(name string, args []core.Value) (accrual, error) {
 	return a, nil
 }
 
-// tierPartsValue answers ChargeParts' result: an array of {from, to, rate, fixed, amount}.
-func tierPartsValue(parts []fin128.TierPart) core.Value {
+// tierPartsValue answers ChargeParts' result for name: an array of {from, to, rate, fixed, amount}, charged before
+// it is built.
+func tierPartsValue(vm core.VM, name string, parts []fin128.TierPart) (core.Value, error) {
+	if err := chargeRecords(vm, name, len(parts), 5, "from", "to", "rate", "fixed", "amount"); err != nil {
+		return core.Undefined, err
+	}
 	out := make([]core.Value, len(parts))
 	for i, p := range parts {
 		out[i] = core.NewRecordValue(map[string]core.Value{
@@ -381,5 +393,37 @@ func tierPartsValue(parts []fin128.TierPart) core.Value {
 			"amount": core.NewDecimalValue(p.Amount),
 		}, false)
 	}
-	return core.NewArrayValue(out, false)
+	return core.NewArrayValue(out, false), nil
+}
+
+// chargeRecords charges, for name, an array of n records with the fields keys, decimals of them decimal bodies
+// (core.DecimalSize each), before it is built: a member answering a table's bands or a computation's parts.
+func chargeRecords(vm core.VM, name string, n, decimals int, keys ...string) error {
+	octets := 0
+	for _, k := range keys {
+		octets += len(k)
+	}
+	each := core.MapFootprint(len(keys), octets) + int64(decimals)*core.DecimalSize
+	return core.Charge(vm, name, core.ArrayFootprint(n)+int64(n)*each)
+}
+
+// chargeTable charges, for ctx, a table built from src — its text form or an array of band records — before it is
+// built: one band of bandSize bytes per record, or per comma-separated entry of the text (a few octets each).
+func chargeTable(vm core.VM, ctx string, src core.Value, bandSize int64) error {
+	n := 1
+	switch {
+	case src.Type == value.Array:
+		n = len((*core.Array)(src.Ptr).Elements)
+	case isTableText(src):
+		if s, ok := src.AsString(); ok {
+			n = strings.Count(s, ",") + 1
+		}
+	}
+	return core.Charge(vm, ctx, int64(n)*bandSize)
+}
+
+// tableFootprint is what a fin table holds, for the memory walk (core.ValueTypeDescr.Footprint): its Go value of
+// header bytes and its n bands of bandSize bytes each.
+func tableFootprint(header uintptr, n int, bandSize uintptr) int64 {
+	return int64(header) + int64(n)*int64(bandSize)
 }

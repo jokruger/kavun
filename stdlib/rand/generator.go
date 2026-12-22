@@ -177,7 +177,7 @@ func generatorTypeString(v core.Value) string {
 // generatorTypeCopy is copy(g) and g.copy(), and the copy freeze(g) freezes: a seeded generator's independent,
 // mutable clone at the same state, its uuid state with it; an entropy generator answers itself with a mutable
 // header — it holds no sequence a copy could detach (deep plays no role: a generator holds no values).
-func generatorTypeCopy(v core.Value, _ bool) (core.Value, error) {
+func generatorTypeCopy(vm core.VM, v core.Value, _ bool) (core.Value, error) {
 	g := GeneratorOf(v)
 	if g.pcg == nil {
 		v.Immutable = false

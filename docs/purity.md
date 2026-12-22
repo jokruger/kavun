@@ -13,6 +13,10 @@ entry's `Pure` flag, or `ValueTypeDescr.IsNamedMethodPure(name string) bool` for
 an `_in_place` member mutates while its siblings do not; `record`'s member dispatch redirects to an
 arbitrary stored callable of unknown purity). See "Method purity" below.
 
+A folded constant is part of the bytecode, not of a run: it is never charged to a run's memory budget
+(`vm.Limits.MaxMemory`), so the optimizer folds only results that build at most 64 KB and leaves a bigger one as
+written, for the run to build and charge.
+
 ## Definitions
 
 A function is **pure** in Kavun when all of the following hold:
@@ -58,6 +62,7 @@ breaks the contract is a bug.
 | `Copy` | Copy hook backing `copy()`/`copy_shallow()`. `deep=true` recursively copies nested `Value`s (`copy()`); `deep=false` only clones the top-level container/wrapper, leaving nested structure shared with the source (`copy_shallow()`). Sharing on the `deep=false` path doesn't make this impure — nothing is mutated or read from external state either way; returning a value that aliases the receiver's nested storage is not itself a write. |
 | `Iterator` | Constructs a fresh iterator. Iterator advancement is a separate hook — see below. |
 | `As*` | Value conversions. |
+| `Footprint` | The optional size report of a host type for the memory walk: the body's bytes, handing the walk every `Value` it holds; never changes the value. |
 
 Operators additionally must not mutate their receivers or arguments. When constructing a new value, prefer
 `slices.Concat` or an explicit `make + copy` over `append(receiver, ...)`, because `append` will silently write into

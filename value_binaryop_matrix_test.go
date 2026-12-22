@@ -37,7 +37,7 @@ import (
 func matrixOK(t *testing.T, name string, lhs core.Value, op token.Token, rhs core.Value, want core.Value) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {
-		got, err := lhs.BinaryOp(op, rhs)
+		got, err := lhs.BinaryOp(nil, op, rhs)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	})
@@ -46,7 +46,7 @@ func matrixOK(t *testing.T, name string, lhs core.Value, op token.Token, rhs cor
 func matrixErr(t *testing.T, name string, lhs core.Value, op token.Token, rhs core.Value) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {
-		_, err := lhs.BinaryOp(op, rhs)
+		_, err := lhs.BinaryOp(nil, op, rhs)
 		require.Error(t, err)
 	})
 }
@@ -96,7 +96,7 @@ func matrixOrder(t *testing.T, loName string, lo core.Value, hiName string, hi c
 func matrixUndefinedErr(t *testing.T, lhs core.Value, op token.Token, rhs core.Value) {
 	t.Helper()
 	t.Run(lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()+" -> vm error (undefined has no value)", func(t *testing.T) {
-		_, err := lhs.BinaryOp(op, rhs)
+		_, err := lhs.BinaryOp(nil, op, rhs)
 		require.Error(t, err)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 		require.True(t, strings.HasSuffix(err.Error(), ": "+lhs.TypeName()+" "+op.String()+" "+rhs.TypeName()), err.Error())
@@ -107,7 +107,7 @@ func matrixUndefinedErr(t *testing.T, lhs core.Value, op token.Token, rhs core.V
 func matrixUnaryOK(t *testing.T, name string, op token.Token, rhs core.Value, want core.Value) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {
-		got, err := rhs.UnaryOp(op)
+		got, err := rhs.UnaryOp(nil, op)
 		require.NoError(t, err)
 		require.Equal(t, want, got)
 	})
@@ -116,7 +116,7 @@ func matrixUnaryOK(t *testing.T, name string, op token.Token, rhs core.Value, wa
 func matrixUnaryErr(t *testing.T, name string, op token.Token, rhs core.Value) {
 	t.Helper()
 	t.Run(name, func(t *testing.T) {
-		_, err := rhs.UnaryOp(op)
+		_, err := rhs.UnaryOp(nil, op)
 		require.Error(t, err)
 	})
 }
@@ -166,17 +166,17 @@ func TestMatrix_Universal(t *testing.T) {
 	// membership: undefined as the element is a question about it (answers); as the container it has no
 	// elements to ask about (raises)
 	t.Run("undefined in [1, undefined] -> true", func(t *testing.T) {
-		found, err := core.NewArrayValue([]core.Value{i, core.Undefined}, false).Contains(core.Undefined)
+		found, err := core.NewArrayValue([]core.Value{i, core.Undefined}, false).Contains(nil, core.Undefined)
 		require.NoError(t, err)
 		require.True(t, found)
 	})
 	t.Run("undefined in [1] -> false", func(t *testing.T) {
-		found, err := arr.Contains(core.Undefined)
+		found, err := arr.Contains(nil, core.Undefined)
 		require.NoError(t, err)
 		require.False(t, found)
 	})
 	t.Run("int in undefined -> vm error", func(t *testing.T) {
-		_, err := core.Undefined.Contains(i)
+		_, err := core.Undefined.Contains(nil, i)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 	})
 
@@ -203,7 +203,7 @@ func TestMatrix_Universal(t *testing.T) {
 	// reports the pair as an error operand's refusal does
 	for _, c := range []struct{ l, r core.Value }{{e, core.Undefined}, {core.Undefined, e}} {
 		t.Run(c.l.TypeName()+" + "+c.r.TypeName()+" -> vm error (the error operand's refusal)", func(t *testing.T) {
-			_, err := c.l.BinaryOp(tokens.Add, c.r)
+			_, err := c.l.BinaryOp(nil, tokens.Add, c.r)
 			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 			require.Equal(t, c.l.TypeName()+" + "+c.r.TypeName(), err.(*errs.Error).Message)
 		})
@@ -257,7 +257,7 @@ func TestMatrix_Unary(t *testing.T) {
 	// a unary operator needs the value: on undefined it raises, with undefined's guidance
 	for _, op := range []token.Token{tokens.Add, tokens.Sub, tokens.Xor} {
 		t.Run(op.String()+" undefined -> vm error (undefined has no value)", func(t *testing.T) {
-			_, err := core.Undefined.UnaryOp(op)
+			_, err := core.Undefined.UnaryOp(nil, op)
 			require.Equal(t, errs.KindInvalidUnaryOperator, kindOfErr(err))
 			require.Equal(t, op.String()+" undefined", err.(*errs.Error).Message)
 			require.Equal(t, "undefined has no value: test for it with == / !=, or supply a fallback with ??", hintOfErr(err))
@@ -453,7 +453,7 @@ func TestMatrix_Bool(t *testing.T) {
 			{T, tokens.Sub, tm, "bool - time"},
 			{T, tokens.Add, core.NewStringValue("x"), "bool + string"},
 		} {
-			_, err := c.l.BinaryOp(c.op, c.r)
+			_, err := c.l.BinaryOp(nil, c.op, c.r)
 			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 			require.Equal(t, c.want, err.(*errs.Error).Message)
 		}
@@ -570,7 +570,7 @@ func TestMatrix_TextEquality(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, p := range [][2]core.Value{{l, r}, {r, l}} {
 				require.Equal(t, want, p[0].Equal(p[1]))
-				got, err := core.EqualOperator(p[0], p[1], tokens.Equal)
+				got, err := core.EqualOperator(nil, p[0], p[1], tokens.Equal)
 				require.NoError(t, err)
 				require.Equal(t, want, got)
 			}
@@ -611,7 +611,7 @@ func TestMatrix_TextEquality(t *testing.T) {
 	in := func(name string, recv, operand core.Value, want bool, wantKind string) {
 		t.Helper()
 		t.Run(name, func(t *testing.T) {
-			got, err := recv.Contains(operand)
+			got, err := recv.Contains(nil, operand)
 			if wantKind != "" {
 				require.Equal(t, wantKind, kindOfErr(err))
 				return
@@ -640,11 +640,11 @@ func TestMatrix_TextEquality(t *testing.T) {
 	in("byte(97) in dict -> true", d, core.ByteValue('a'), true, "")
 	in("u\"1\" in dict -> true", d, run("1"), true, "")
 	t.Run("in refusals carry the hint", func(t *testing.T) {
-		_, err := str("abc").Contains(core.IntValue(97))
+		_, err := str("abc").Contains(nil, core.IntValue(97))
 		require.Equal(t, "convert the code point: rune(n) in s", hintOfErr(err))
-		_, err = byt("abc").Contains(core.IntValue(98))
+		_, err = byt("abc").Contains(nil, core.IntValue(98))
 		require.Equal(t, "convert the octet: byte(n) in s", hintOfErr(err))
-		_, err = d.Contains(core.IntValue(1))
+		_, err = d.Contains(nil, core.IntValue(1))
 		require.Equal(t, "convert the key: string(k) in d", hintOfErr(err))
 	})
 }
@@ -687,9 +687,9 @@ func TestMatrix_SequenceConcat(t *testing.T) {
 	matrixOK(t, "high byte + string -> string", core.ByteValue(200), tokens.Add, str("a"), str("\xc8a"))
 	matrixOK(t, "high byte + runes -> runes", core.ByteValue(200), tokens.Add, run("a"), core.NewRunesValue([]rune{0xDCC8, 'a'}, false))
 	for _, recv := range []core.Value{str("a"), run("a")} {
-		viaByte, err := recv.BinaryOp(tokens.Add, core.ByteValue(200))
+		viaByte, err := recv.BinaryOp(nil, tokens.Add, core.ByteValue(200))
 		require.NoError(t, err)
-		viaBytes, err := recv.BinaryOp(tokens.Add, core.NewBytesValue([]byte{200}, false))
+		viaBytes, err := recv.BinaryOp(nil, tokens.Add, core.NewBytesValue([]byte{200}, false))
 		require.NoError(t, err)
 		require.True(t, viaByte.Equal(viaBytes), "%s + byte(200) = %s, + bytes([200]) = %s", recv.TypeName(), viaByte.String(), viaBytes.String())
 	}
@@ -739,7 +739,7 @@ func TestMatrix_SequenceRemoval(t *testing.T) {
 		for _, operand := range matrixOperands() {
 			name := recv.TypeName() + " - " + operand.TypeName() + " -> vm error (no - on a collection)"
 			t.Run(name, func(t *testing.T) {
-				_, err := recv.BinaryOp(tokens.Sub, operand)
+				_, err := recv.BinaryOp(nil, tokens.Sub, operand)
 				require.Error(t, err)
 				require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 				require.True(t, strings.HasSuffix(err.Error(), ": "+recv.TypeName()+" - "+operand.TypeName()), err.Error())
@@ -779,7 +779,7 @@ func TestMatrix_Collections(t *testing.T) {
 			continue
 		}
 		t.Run("array + "+operand.TypeName()+" -> vm error (+ joins two arrays)", func(t *testing.T) {
-			_, err := arr(1).BinaryOp(tokens.Add, operand)
+			_, err := arr(1).BinaryOp(nil, tokens.Add, operand)
 			require.Error(t, err)
 			require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 			require.True(t, strings.HasSuffix(err.Error(), ": array + "+operand.TypeName()), err.Error())
@@ -802,20 +802,20 @@ func TestMatrix_Collections(t *testing.T) {
 	d := func(m map[string]core.Value) core.Value { return core.NewDictValue(m, false) }
 	r := func(m map[string]core.Value) core.Value { return core.NewRecordValue(m, false) }
 
-	dictResult, err := d(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(tokens.Add, d(map[string]core.Value{"b": core.IntValue(2)}))
+	dictResult, err := d(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(nil, tokens.Add, d(map[string]core.Value{"b": core.IntValue(2)}))
 	require.NoError(t, err)
 	require.Equal(t, d(map[string]core.Value{"a": core.IntValue(1), "b": core.IntValue(2)}), dictResult)
 
-	recResult, err := r(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(tokens.Add, r(map[string]core.Value{"b": core.IntValue(2)}))
+	recResult, err := r(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(nil, tokens.Add, r(map[string]core.Value{"b": core.IntValue(2)}))
 	require.NoError(t, err)
 	require.Equal(t, r(map[string]core.Value{"a": core.IntValue(1), "b": core.IntValue(2)}), recResult)
 
 	// record + dict / dict + record -> dict, rhs wins collisions, regardless of which side triggered reflection
-	mixed1, err := r(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(tokens.Add, d(map[string]core.Value{"a": core.IntValue(2)}))
+	mixed1, err := r(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(nil, tokens.Add, d(map[string]core.Value{"a": core.IntValue(2)}))
 	require.NoError(t, err)
 	require.Equal(t, d(map[string]core.Value{"a": core.IntValue(2)}), mixed1)
 
-	mixed2, err := d(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(tokens.Add, r(map[string]core.Value{"a": core.IntValue(2)}))
+	mixed2, err := d(map[string]core.Value{"a": core.IntValue(1)}).BinaryOp(nil, tokens.Add, r(map[string]core.Value{"a": core.IntValue(2)}))
 	require.NoError(t, err)
 	require.Equal(t, d(map[string]core.Value{"a": core.IntValue(2)}), mixed2)
 
@@ -929,7 +929,7 @@ func TestMatrix_UUID(t *testing.T) {
 	matrixUndefinedErr(t, lo, tokens.Less, core.Undefined)
 	matrixUndefinedErr(t, core.Undefined, tokens.Less, lo)
 	t.Run("x in uuid -> vm error", func(t *testing.T) {
-		_, err := lo.Contains(core.IntValue(1))
+		_, err := lo.Contains(nil, core.IntValue(1))
 		require.Error(t, err)
 	})
 }
@@ -950,10 +950,10 @@ func TestMatrix_Regex(t *testing.T) {
 		require.False(t, a.Equal(re("a{1,}"))) // the same language, another source
 		require.False(t, a.Equal(b))
 		for _, op := range []token.Token{tokens.Equal, tokens.NotEqual} { // the operator's equality; != negates it
-			got, err := core.EqualOperator(a, re("a+"), op)
+			got, err := core.EqualOperator(nil, a, re("a+"), op)
 			require.NoError(t, err)
 			require.True(t, got)
-			got, err = core.EqualOperator(a, b, op)
+			got, err = core.EqualOperator(nil, a, b, op)
 			require.NoError(t, err)
 			require.False(t, got)
 		}
@@ -990,11 +990,11 @@ func TestMatrix_Regex(t *testing.T) {
 	matrixUnaryErr(t, "+regex -> vm error", tokens.Add, a)
 	matrixUnaryErr(t, "^regex -> vm error", tokens.Xor, a)
 	t.Run("x in regex -> vm error", func(t *testing.T) {
-		_, err := a.Contains(core.NewStringValue("a"))
+		_, err := a.Contains(nil, core.NewStringValue("a"))
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 	})
 	t.Run("regex in array -> the array's in", func(t *testing.T) {
-		found, err := core.NewArrayValue([]core.Value{b, re("a+")}, false).Contains(a)
+		found, err := core.NewArrayValue([]core.Value{b, re("a+")}, false).Contains(nil, a)
 		require.NoError(t, err)
 		require.True(t, found)
 	})
@@ -1018,10 +1018,10 @@ func TestMatrix_Enum(t *testing.T) {
 		require.False(t, p.Equal(s))
 		require.False(t, p.Equal(cp))                                     // the same name, another enum
 		for _, op := range []token.Token{tokens.Equal, tokens.NotEqual} { // the operator's equality; != negates it
-			got, err := core.EqualOperator(p, p, op)
+			got, err := core.EqualOperator(nil, p, p, op)
 			require.NoError(t, err)
 			require.True(t, got)
-			got, err = core.EqualOperator(p, cp, op)
+			got, err = core.EqualOperator(nil, p, cp, op)
 			require.NoError(t, err)
 			require.False(t, got)
 		}
@@ -1062,28 +1062,28 @@ func TestMatrix_Enum(t *testing.T) {
 	matrixUnaryErr(t, "^status -> vm error", tokens.Xor, p)
 	t.Run("name in status (the namespace) -> vm error: an enum is no container", func(t *testing.T) {
 		// a script never reaches it (`x in status` is a compile error); the namespace answers no `in` either
-		_, err := status.TypeValue().Contains(name)
+		_, err := status.TypeValue().Contains(nil, name)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
-		_, err = status.TypeValue().Contains(p)
+		_, err = status.TypeValue().Contains(nil, p)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 	})
 	t.Run("status in dict / record / text -> vm error: an element is no key and no text", func(t *testing.T) {
 		for _, recv := range []core.Value{core.NewDictValue(map[string]core.Value{"pending": core.IntValue(1)}, false),
 			core.NewRecordValue(map[string]core.Value{"pending": core.IntValue(1)}, false), name,
 			core.NewRunesValue([]rune("pending"), false), core.NewBytesValue([]byte("pending"), false)} {
-			_, err := recv.Contains(p)
+			_, err := recv.Contains(nil, p)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err), recv.TypeName())
 		}
 	})
 	t.Run("x in status (an element) -> vm error", func(t *testing.T) {
-		_, err := p.Contains(name)
+		_, err := p.Contains(nil, name)
 		require.Error(t, err)
 	})
 	t.Run("status in array -> the array's in", func(t *testing.T) {
-		found, err := core.NewArrayValue([]core.Value{cp, s, p}, false).Contains(p)
+		found, err := core.NewArrayValue([]core.Value{cp, s, p}, false).Contains(nil, p)
 		require.NoError(t, err)
 		require.True(t, found)
-		found, err = core.NewArrayValue([]core.Value{cp, name}, false).Contains(p)
+		found, err = core.NewArrayValue([]core.Value{cp, name}, false).Contains(nil, p)
 		require.NoError(t, err)
 		require.False(t, found)
 	})
@@ -1219,7 +1219,7 @@ func TestMatrix_Function(t *testing.T) {
 	t.Parallel()
 	c, err := kavun.NewScript([]byte("f = func(x) { return x }\nbm = \"ab\".upper"), "f", "bm").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 	closure := core.NewBuiltinClosureValue("clamp", core.SignatureOf(1, false), func(core.VM, []core.Value) (core.Value, error) { return core.True, nil })
 	fns := []struct {
 		name, hint string
@@ -1240,7 +1240,7 @@ func TestMatrix_Function(t *testing.T) {
 		for _, op := range []token.Token{tokens.Equal, tokens.NotEqual} {
 			for _, o := range operands {
 				t.Run(f.name+" "+op.String()+" "+o.TypeName()+" -> vm error", func(t *testing.T) {
-					_, err := core.EqualOperator(f.v, o, op)
+					_, err := core.EqualOperator(nil, f.v, o, op)
 					require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 					require.Equal(t, f.v.TypeName()+" "+op.String()+" "+o.TypeName(), err.(*errs.Error).Message)
 					require.Equal(t, f.hint, hintOfErr(err)) // the left function's, when both are
@@ -1249,7 +1249,7 @@ func TestMatrix_Function(t *testing.T) {
 					continue
 				}
 				t.Run(o.TypeName()+" "+op.String()+" "+f.name+" -> vm error", func(t *testing.T) {
-					_, err := core.EqualOperator(o, f.v, op)
+					_, err := core.EqualOperator(nil, o, f.v, op)
 					require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 					require.Equal(t, o.TypeName()+" "+op.String()+" "+f.v.TypeName(), err.(*errs.Error).Message)
 					require.Equal(t, f.hint, hintOfErr(err))
@@ -1257,10 +1257,10 @@ func TestMatrix_Function(t *testing.T) {
 			}
 			// the presence test answers, on either side
 			t.Run(f.name+" "+op.String()+" undefined -> answers", func(t *testing.T) {
-				eq, err := core.EqualOperator(f.v, core.Undefined, op)
+				eq, err := core.EqualOperator(nil, f.v, core.Undefined, op)
 				require.NoError(t, err)
 				require.False(t, eq)
-				eq, err = core.EqualOperator(core.Undefined, f.v, op)
+				eq, err = core.EqualOperator(nil, core.Undefined, f.v, op)
 				require.NoError(t, err)
 				require.False(t, eq)
 			})
@@ -1315,7 +1315,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 	parity := func(name string, recv core.Value, member string, op token.Token, operand core.Value) {
 		t.Helper()
 		t.Run(name, func(t *testing.T) {
-			viaOp, opErr := recv.BinaryOp(op, operand)
+			viaOp, opErr := recv.BinaryOp(nil, op, operand)
 			viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, member, []core.Value{operand})
 			if opErr != nil || memberErr != nil {
 				require.Error(t, opErr)
@@ -1334,7 +1334,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 	addParity := func(recv, operand core.Value) {
 		t.Helper()
 		t.Run(recv.TypeName()+" + "+operand.TypeName()+" ≡ concat", func(t *testing.T) {
-			viaOp, opErr := recv.BinaryOp(tokens.Add, operand)
+			viaOp, opErr := recv.BinaryOp(nil, tokens.Add, operand)
 			viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat", []core.Value{operand})
 			if opErr != nil || memberErr != nil {
 				require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(opErr))
@@ -1356,12 +1356,12 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		}
 		// the universal operator rules come first: + raises on an undefined operand with undefined's guidance,
 		// concat — a member — refuses it as an argument; an error raises on both sides
-		_, err := recv.BinaryOp(tokens.Add, core.Undefined)
+		_, err := recv.BinaryOp(nil, tokens.Add, core.Undefined)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 		_, err = core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat", []core.Value{core.Undefined})
 		require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err))
 		errVal := core.NewErrorValue(core.IntValue(5), "", errs.CategoryRuntime, false)
-		_, err = recv.BinaryOp(tokens.Add, errVal)
+		_, err = recv.BinaryOp(nil, tokens.Add, errVal)
 		require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err))
 		_, err = core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "concat", []core.Value{errVal})
 		require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(err))
@@ -1394,11 +1394,11 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		// in ≡ contains: a high byte is found as bytes([b]) is, on every text receiver
 		for _, operand := range []core.Value{core.ByteValue(0xFF), core.ByteValue(0xFE)} {
 			t.Run(recv.TypeName()+" in/contains high byte "+operand.String(), func(t *testing.T) {
-				viaOp, err := recv.Contains(operand)
+				viaOp, err := recv.Contains(nil, operand)
 				require.NoError(t, err)
 				viaMember, err := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "contains", []core.Value{operand})
 				require.NoError(t, err)
-				viaBytes, err := recv.Contains(core.NewBytesValue([]byte{byte(operand.Data)}, false))
+				viaBytes, err := recv.Contains(nil, core.NewBytesValue([]byte{byte(operand.Data)}, false))
 				require.NoError(t, err)
 				require.Equal(t, viaOp, viaMember.Data != 0)
 				require.Equal(t, viaOp, viaBytes)
@@ -1412,7 +1412,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 	dct := core.NewDictValue(map[string]core.Value{"a": core.IntValue(1)}, false)
 	for _, recv := range []core.Value{arr(1, 2), str("ab"), run("ab"), byt("ab"), core.NewIntRangeValue(0, 2, 1), dct} {
 		t.Run(recv.TypeName()+" in/contains function", func(t *testing.T) {
-			_, opErr := recv.Contains(fn)
+			_, opErr := recv.Contains(nil, fn)
 			require.Error(t, opErr)
 			require.True(t, strings.HasSuffix(opErr.Error(), "(in) an operator operand is always a value"), opErr.Error())
 			require.Equal(t, "to test the elements, use contains_if(f) or any(f)", hintOfErr(opErr))
@@ -1438,7 +1438,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		{core.NewArrayValue([]core.Value{arr()}, false), arr(), true},
 	} {
 		t.Run("array in/contains array "+c.operand.String()+" in "+c.recv.String(), func(t *testing.T) {
-			viaOp, err := c.recv.Contains(c.operand)
+			viaOp, err := c.recv.Contains(nil, c.operand)
 			require.NoError(t, err)
 			viaMember, err := core.ValueTypes[c.recv.Type].CallNamedMethod(nil, c.recv, "contains", []core.Value{c.operand})
 			require.NoError(t, err)
@@ -1454,7 +1454,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		{core.NewIntRangeValue(0, 3, 1), "r.contains(xs...)"}, {dct, "d.contains(xs...)"},
 	} {
 		t.Run(c.recv.TypeName()+" in/contains array", func(t *testing.T) {
-			_, opErr := c.recv.Contains(core.NewArrayValue([]core.Value{core.IntValue(1)}, false))
+			_, opErr := c.recv.Contains(nil, core.NewArrayValue([]core.Value{core.IntValue(1)}, false))
 			require.Error(t, opErr)
 			require.Equal(t, errs.KindInvalidArgumentType, kindOfErr(opErr))
 			require.True(t, strings.Contains(opErr.Error(), "(in) argument expects type"), opErr.Error())
@@ -1509,7 +1509,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			name := recv.TypeName() + " * " + c.name + " ≡ repeat"
 			parity(name, recv, "repeat", tokens.Mul, c.operand)
 			t.Run(name+" (kinds)", func(t *testing.T) {
-				viaOp, opErr := recv.BinaryOp(tokens.Mul, c.operand)
+				viaOp, opErr := recv.BinaryOp(nil, tokens.Mul, c.operand)
 				viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "repeat", []core.Value{c.operand})
 				if c.opKind == "" {
 					require.NoError(t, opErr)
@@ -1535,7 +1535,7 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 			{"text that is no int", str("cd"), ""},
 		} {
 			t.Run(recv.TypeName()+" * "+c.name+" refused", func(t *testing.T) {
-				_, opErr := recv.BinaryOp(tokens.Mul, c.operand)
+				_, opErr := recv.BinaryOp(nil, tokens.Mul, c.operand)
 				require.Equal(t, errs.KindInvalidBinaryOperator, kindOf(opErr))
 				require.Equal(t, c.hint, hintOfErr(opErr))
 				_, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "repeat", []core.Value{c.operand})
@@ -1544,14 +1544,14 @@ func TestMatrix_MemberOperatorParity(t *testing.T) {
 		}
 		// a bool is the count 0 / 1 in the syntax slot and in repeat's int parameter alike
 		t.Run(recv.TypeName()+" * bool", func(t *testing.T) {
-			once, err := recv.BinaryOp(tokens.Mul, core.True)
+			once, err := recv.BinaryOp(nil, tokens.Mul, core.True)
 			require.NoError(t, err)
 			require.True(t, once.Equal(recv), once.String())
-			none, err := recv.BinaryOp(tokens.Mul, core.False)
+			none, err := recv.BinaryOp(nil, tokens.Mul, core.False)
 			require.NoError(t, err)
 			require.Equal(t, int64(0), none.Len())
 			for _, b := range []core.Value{core.True, core.False} {
-				viaOp, _ := recv.BinaryOp(tokens.Mul, b)
+				viaOp, _ := recv.BinaryOp(nil, tokens.Mul, b)
 				viaMember, memberErr := core.ValueTypes[recv.Type].CallNamedMethod(nil, recv, "repeat", []core.Value{b})
 				require.NoError(t, memberErr)
 				require.True(t, viaOp.Equal(viaMember), "%s vs %s", viaOp.String(), viaMember.String())

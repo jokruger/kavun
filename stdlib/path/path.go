@@ -43,14 +43,21 @@ func pathArgs(name string, args []core.Value, params ...string) ([]string, error
 // Join the parts with the separator and clean the result; `""` for no parts.
 //
 //kavun:fn join slot=0 pure func(string ...parts) string
-func pathJoin(_ core.VM, args []core.Value) (core.Value, error) {
-	parts := make([]string, len(args))
+func pathJoin(vm core.VM, args []core.Value) (core.Value, error) {
+	parts := make([]string, len(args)) // transient, one header per argument passed
+	n := 0
 	for i, a := range args {
 		s, err := core.TextArg("path.join", "parts", a)
 		if err != nil {
 			return core.Undefined, err
 		}
 		parts[i] = s
+		n += len(s) + 1
+	}
+	// the joined text: the parts and a separator between each two (Clean only shortens it); one part passed many
+	// times (spread) is joined as many times
+	if err := core.Charge(vm, "path.join", core.StringFootprint(n)); err != nil {
+		return core.Undefined, err
 	}
 	return core.NewStringValue(filepath.Join(parts...)), nil
 }
@@ -60,34 +67,37 @@ func pathJoin(_ core.VM, args []core.Value) (core.Value, error) {
 // A root answers the separator itself.
 //
 //kavun:fn base slot=1 pure func(string p) string
-func pathBase(_ core.VM, args []core.Value) (core.Value, error) {
+func pathBase(vm core.VM, args []core.Value) (core.Value, error) {
 	p, err := pathArgs("path.base", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
-	return core.NewStringValue(filepath.Base(p[0])), nil
+	return pathPiece(vm, "path.base", filepath.Base(p[0]), p...)
 }
 
 // Answer everything but the last element, cleaned.
 //
 //kavun:fn dir slot=2 pure func(string p) string
-func pathDir(_ core.VM, args []core.Value) (core.Value, error) {
+func pathDir(vm core.VM, args []core.Value) (core.Value, error) {
 	p, err := pathArgs("path.dir", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
-	return core.NewStringValue(filepath.Dir(p[0])), nil
+	if err := chargePath(vm, "path.dir", len(p[0])); err != nil {
+		return core.Undefined, err
+	}
+	return pathPiece(vm, "path.dir", filepath.Dir(p[0]), p...)
 }
 
 // Answer the extension of the last element, dot included (`""` when none).
 //
 //kavun:fn ext slot=3 pure func(string p) string
-func pathExt(_ core.VM, args []core.Value) (core.Value, error) {
+func pathExt(vm core.VM, args []core.Value) (core.Value, error) {
 	p, err := pathArgs("path.ext", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
-	return core.NewStringValue(filepath.Ext(p[0])), nil
+	return pathPiece(vm, "path.ext", filepath.Ext(p[0]), p...)
 }
 
 // Answer the shortest equivalent path.
@@ -95,24 +105,35 @@ func pathExt(_ core.VM, args []core.Value) (core.Value, error) {
 // The result has no `.` or `..` elements and no doubled separators.
 //
 //kavun:fn clean slot=4 pure func(string p) string
-func pathClean(_ core.VM, args []core.Value) (core.Value, error) {
+func pathClean(vm core.VM, args []core.Value) (core.Value, error) {
 	p, err := pathArgs("path.clean", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
-	return core.NewStringValue(filepath.Clean(p[0])), nil
+	if err := chargePath(vm, "path.clean", len(p[0])); err != nil {
+		return core.Undefined, err
+	}
+	return pathPiece(vm, "path.clean", filepath.Clean(p[0]), p...)
 }
 
 // Split `p` into directory and file, `dir` keeping its trailing separator so `dir + file == p`.
 //
 //kavun:fn split slot=5 pure func(string p) string dir, string file
-func pathSplit(_ core.VM, args []core.Value) (core.Value, error) {
+func pathSplit(vm core.VM, args []core.Value) (core.Value, error) {
 	p, err := pathArgs("path.split", args, "p")
 	if err != nil {
 		return core.Undefined, err
 	}
 	dir, file := filepath.Split(p[0])
-	return core.NewArrayValue([]core.Value{core.NewStringValue(dir), core.NewStringValue(file)}, false), nil
+	d, err := pathPiece(vm, "path.split", dir, p...)
+	if err != nil {
+		return core.Undefined, err
+	}
+	f, err := pathPiece(vm, "path.split", file, p...)
+	if err != nil {
+		return core.Undefined, err
+	}
+	return core.NewArrayValue([]core.Value{d, f}, false), nil
 }
 
 // Answer `target` relative to `base`; raises `invalid_value` when there is none.
@@ -120,14 +141,31 @@ func pathSplit(_ core.VM, args []core.Value) (core.Value, error) {
 // There is no such path when one of `base` and `target` is absolute and the other is not.
 //
 //kavun:fn rel slot=6 pure func(string base, string target) string
-func pathRel(_ core.VM, args []core.Value) (core.Value, error) {
+func pathRel(vm core.VM, args []core.Value) (core.Value, error) {
 	p, err := pathArgs("path.rel", args, "base", "target")
 	if err != nil {
+		return core.Undefined, err
+	}
+	// at most "../" per element of base, then target
+	if err := chargePath(vm, "path.rel", 3*len(p[0])/2+len(p[1])+2); err != nil {
 		return core.Undefined, err
 	}
 	r, err := filepath.Rel(p[0], p[1])
 	if err != nil {
 		return modkit.RaiseGo(errs.KindInvalidValue, "path.rel", err)
+	}
+	return pathPiece(vm, "path.rel", r, p...)
+}
+
+// pathPiece answers r, the result of the function name — a substring of one of its arguments srcs or a string of its
+// own — as a string value under core.Substring's rule: a piece that is not the whole argument is a copy (charged),
+// unless the argument is small (core.SmallStringShare), so it does not keep the argument alive uncounted.
+func pathPiece(vm core.VM, name string, r string, srcs ...string) (core.Value, error) {
+	for _, src := range srcs {
+		var err error
+		if r, err = core.SubstringOf(vm, name, src, r); err != nil {
+			return core.Undefined, err
+		}
 	}
 	return core.NewStringValue(r), nil
 }
@@ -158,4 +196,10 @@ func pathMatch(_ core.VM, args []core.Value) (core.Value, error) {
 		return modkit.RaiseGo(errs.KindInvalidValue, "path.match", err)
 	}
 	return core.BoolValue(ok), nil
+}
+
+// chargePath charges, for name, a path result of at most n octets built anew (Clean's rewrite; Base, Ext and Split
+// answer pieces of their argument, which pathPiece copies — and charges — unless a piece is the whole argument or the argument is small).
+func chargePath(vm core.VM, name string, n int) error {
+	return core.Charge(vm, name, core.StringFootprint(n+1))
 }

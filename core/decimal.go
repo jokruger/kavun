@@ -826,7 +826,7 @@ func decimalArithResult(d dec128.Dec128, op token.Token, rZero bool) (Value, err
 	return decimalResult(op.String(), d)
 }
 
-func decimalTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func decimalTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// int, bool and byte answer their pairings with decimal non-reflected; a rune only orders
 		r := (*dec128.Dec128)(v.Ptr)
@@ -910,11 +910,11 @@ func decimalTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (
 		}
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // PURE by contract
-func decimalTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func decimalTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	o := (*dec128.Dec128)(v.Ptr)
 
 	switch op {
@@ -1011,10 +1011,11 @@ func decimalScaleModeArgs(name string, args []Value, i int) (uint8, dec128.Round
 
 // decimalRatiosArg reads allocate()'s ratios: a non-empty array of decimal or int, none negative and not all zero; a
 // ratio of another type raises invalid_value naming it, `ratios[1]` (PartError).
-// These are checked here, before dec128 is called, because its Allocate answers a bare `false` with no reason.
+// These are checked here, before dec128 is called, because its Allocate answers a bare `false` with no reason. What
+// is built from them is charged to vm first.
 //
 // PURE by contract.
-func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
+func decimalRatiosArg(vm VM, name string, a Value) ([]dec128.Dec128, error) {
 	if a.Type != value.Array {
 		return nil, paramTypeError(name, "ratios", "array", a)
 	}
@@ -1024,6 +1025,10 @@ func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 	}
 	if len(elems) > seq.MaxSequenceLen {
 		return nil, errs.NewInvalidValueError(fmt.Sprintf("(%s) result would be %d elements, past the %d limit", name, len(elems), seq.MaxSequenceLen))
+	}
+	// the ratios read, the shares dec128 builds and the array of decimals they become: charged before any is built
+	if err := Charge(vm, name, ArrayFootprint(len(elems))+3*int64(len(elems))*DecimalSize); err != nil {
+		return nil, err
 	}
 	ratios := make([]dec128.Dec128, len(elems))
 	allZero := true
@@ -1047,16 +1052,20 @@ func decimalRatiosArg(name string, a Value) ([]dec128.Dec128, error) {
 }
 
 // decimalSharesCountArg reads allocate_equal()'s share count: positive, and within the sequence-allocation ceiling,
-// because the count sizes the array that dec128 builds.
+// because the count sizes the array that dec128 builds — and then a count-driven request to vm's memory budget (the
+// shares dec128 builds and the array of decimals they become), charged before anything is built.
 //
 // PURE by contract.
-func decimalSharesCountArg(name string, a Value) (int, error) {
+func decimalSharesCountArg(vm VM, name string, a Value) (int, error) {
 	n, err := decimalCountArg(name, "k", a)
 	if err != nil {
 		return 0, err
 	}
 	if n > seq.MaxSequenceLen {
 		return 0, errs.NewInvalidValueError(fmt.Sprintf("(%s) result would be %d elements, past the %d limit", name, n, seq.MaxSequenceLen))
+	}
+	if err := Charge(vm, name, ArrayFootprint(int(n))+2*n*DecimalSize); err != nil {
+		return 0, err
 	}
 	return int(n), nil
 }

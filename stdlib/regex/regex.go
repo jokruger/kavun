@@ -2,6 +2,7 @@ package regex
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/jokruger/kavun/core"
 )
@@ -174,9 +175,19 @@ var constUUID = core.RegexValue(regexp.MustCompile(`\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]
 // ```
 //
 //kavun:fn escape slot=0 pure func(string s) string
-func regexEscape(_ core.VM, args []core.Value) (core.Value, error) {
+func regexEscape(vm core.VM, args []core.Value) (core.Value, error) {
 	s, err := core.TextArg("regex.escape", "s", args[0])
 	if err != nil {
+		return core.Undefined, err
+	}
+	// QuoteMeta's result: a backslash before each special octet
+	n := len(s)
+	for i := 0; i < len(s); i++ {
+		if strings.IndexByte(`\.+*?()|[]{}^$`, s[i]) >= 0 {
+			n++
+		}
+	}
+	if err := core.Charge(vm, "regex.escape", core.StringFootprint(n)); err != nil {
 		return core.Undefined, err
 	}
 	return core.NewStringValue(regexp.QuoteMeta(s)), nil

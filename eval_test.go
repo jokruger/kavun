@@ -2,9 +2,11 @@ package kavun_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/jokruger/kavun"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
 )
 
@@ -93,4 +95,26 @@ func TestEval(t *testing.T) {
 	eval(`f"[{n:{spec}}]"`, map[string]any{"n": 42, "spec": "05d"}, "[00042]")
 	// `{{` / `}}` escapes inside a dynamic spec collapse to literal braces in the runtime spec text
 	eval(`f"[{x:{w}}]"`, map[string]any{"x": "ab", "w": 5}, "[ab   ]")
+}
+
+// TestEvalWithLimits: the option's limits are the run's; a negative field is the host error NewVM answers.
+func TestEvalWithLimits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	expr := `func() { f := func(n) { return if n == 0 then 0 else 1 + f(n - 1) }; return f(50) }()`
+	got, err := kavun.Eval(ctx, expr, nil)
+	require.NoError(t, err)
+	fifty, err := kavun.ValueOf(int64(50))
+	require.NoError(t, err)
+	require.Equal(t, fifty, got)
+
+	_, err = kavun.Eval(ctx, expr, nil, kavun.WithLimits(kavun.Limits{MaxFrames: 8}))
+	var rt *kavun.RuntimeError
+	require.True(t, errors.As(err, &rt), "%v", err)
+	require.Equal(t, errs.KindStackOverflow, rt.Kind)
+
+	_, err = kavun.Eval(ctx, `1`, nil, kavun.WithLimits(kavun.Limits{StackSize: -1}))
+	var e *errs.Error
+	require.True(t, errors.As(err, &e), "%v", err)
+	require.Equal(t, errs.KindHost, e.Kind)
 }

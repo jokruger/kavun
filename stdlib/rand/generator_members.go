@@ -30,8 +30,8 @@ func generatorIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core
 // Render the generator by its source: `<rand.generator:seeded>` or `<rand.generator:entropy>`.
 //
 //kavun:member format pure func([string spec]) string
-func generatorFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func generatorFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer a frozen generator independent of the receiver: a seeded generator's frozen copy at the same state, an
@@ -48,8 +48,8 @@ func generatorFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (
 // ```
 //
 //kavun:member freeze pure func() rand.generator
-func generatorFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v.Freeze()
+func generatorFreeze(vm core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -80,8 +80,8 @@ func generatorContext(id member.ID) string {
 // identifiers: the module's ordering state is copied with the source. The clone of a frozen generator draws.
 //
 //kavun:member copy pure func() rand.generator
-func generatorCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return generatorTypeCopy(v, true)
+func generatorCopy(vm core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
+	return generatorTypeCopy(vm, v, true)
 }
 
 // frozenError is the not_mutable refusal of the draw id on a frozen generator, checked before anything is read: a
@@ -173,7 +173,7 @@ func generatorDrawFloat(_ core.VM, v core.Value, id member.ID, args []core.Value
 // Draw `n` random octets (`1 ≤ n ≤` the sequence ceiling).
 //
 //kavun:member draw_bytes impure func(int n) bytes
-func generatorDrawBytes(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func generatorDrawBytes(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if v.Immutable {
 		return core.Undefined, frozenError(id, v)
 	}
@@ -183,6 +183,9 @@ func generatorDrawBytes(_ core.VM, v core.Value, id member.ID, args []core.Value
 	}
 	if n <= 0 || n > seq.MaxSequenceLen {
 		return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) count must be between 1 and %d, got %d", generatorContext(id), seq.MaxSequenceLen, n))
+	}
+	if err := core.Charge(vm, generatorContext(id), core.BytesFootprint(int(n))); err != nil {
+		return core.Undefined, err
 	}
 	g := GeneratorOf(v)
 	b := make([]byte, n)
@@ -217,7 +220,7 @@ func generatorDrawNorm(_ core.VM, v core.Value, id member.ID, args []core.Value)
 // Draw a random permutation of `0…n-1`.
 //
 //kavun:member draw_perm impure func(int n) array
-func generatorDrawPerm(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+func generatorDrawPerm(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
 	if v.Immutable {
 		return core.Undefined, frozenError(id, v)
 	}
@@ -227,6 +230,9 @@ func generatorDrawPerm(_ core.VM, v core.Value, id member.ID, args []core.Value)
 	}
 	if n < 0 || n > seq.MaxSequenceLen {
 		return core.Undefined, errs.NewInvalidValueError(fmt.Sprintf("(%s) count must be between 0 and %d, got %d", generatorContext(id), seq.MaxSequenceLen, n))
+	}
+	if err := core.Charge(vm, generatorContext(id), core.ArrayFootprint(int(n))); err != nil {
+		return core.Undefined, err
 	}
 	g := GeneratorOf(v)
 	out := make([]core.Value, n)

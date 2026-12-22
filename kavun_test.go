@@ -26,6 +26,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+	"unsafe"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/fin128/daycount"
@@ -102,9 +103,18 @@ func errorObject(v any) core.Value {
 // harnessVMs and harnessGlobals are the VMs and globals traceCompileRun reuses across runs (and parallel tests): a
 // fresh VM is ~200 KB, allocated per run otherwise.
 var (
-	harnessVMs     = sync.Pool{New: func() any { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }}
+	harnessVMs     = sync.Pool{New: func() any { return defaultVM() }}
 	harnessGlobals = sync.Pool{New: func() any { g := make([]core.Value, vm.GlobalsSize); return &g }}
 )
+
+// defaultVM answers a VM with the default limits, which NewVM never refuses.
+func defaultVM() *vm.VM {
+	m, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		panic(err)
+	}
+	return m
+}
 
 // traceCompileRun compiles and runs file and answers the symbols' values after the run. With withTrace it also
 // answers the failure trace — the compiler trace, the compiled constants and instructions, the globals —, which a
@@ -1702,7 +1712,7 @@ func TestLiteralChecks(t *testing.T) {
 		if err != nil {
 			return "", err
 		}
-		if err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+		if err := c.Run(defaultVM()); err != nil {
 			return "", err
 		}
 		out, _ := c.MustGet("out").AsString()
@@ -5059,7 +5069,7 @@ func TestRegexLiteral(t *testing.T) {
 			s.SetOptimizationConfig(oc)
 			c, err := s.Compile()
 			require.NoError(t, err)
-			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			require.NoError(t, c.Run(defaultVM()))
 			xs, ok := c.MustGet("out").AsArray()
 			require.True(t, ok)
 			require.True(t, xs[0].Ptr == xs[1].Ptr, "two loads of one literal")
@@ -5078,7 +5088,7 @@ func TestRegexLiteral(t *testing.T) {
 		encoded := slices.Clone(buf.Bytes())
 		d, err := kavun.DecodeCompiled(&buf, nil)
 		require.NoError(t, err)
-		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, d.Run(defaultVM()))
 		require.Equal(t, `["Q12Q", "Q[0-9]+Q", true]`, d.MustGet("out").String())
 
 		require.Equal(t, 2, bytes.Count(encoded, []byte("Q[0-9]+Q"))) // the pool entry, and the source file's text
@@ -5099,7 +5109,7 @@ func TestRegexModule(t *testing.T) {
 		require.True(t, slices.Contains(core.PureModuleNames(), "regex"))
 		c, err := kavun.NewScript([]byte(`re := import("regex"); out = re.int.has_match("a1")`), "out").Compile() // no grant
 		require.NoError(t, err)
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		v, err := c.Get("out")
 		require.NoError(t, err)
 		require.Equal(t, true, v.Interface())
@@ -5196,7 +5206,7 @@ out = texts.map(s => [` + strings.Join(reads, ", ") + `, re.` + name + `.is_full
 			compiled, err := script.Compile()
 			require.NoError(t, err)
 			require.NoError(t, compiled.Set("texts", core.NewArrayValue(elems, false)))
-			require.NoError(t, compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			require.NoError(t, compiled.Run(defaultVM()))
 			out, err := compiled.Get("out")
 			require.NoError(t, err)
 			rows, _ := out.AsArray()
@@ -5246,7 +5256,7 @@ func TestUUIDModule(t *testing.T) {
 		require.True(t, slices.Contains(core.PureModuleNames(), "uuid"))
 		c, err := kavun.NewScript([]byte(`v8, namespace_dns := import("uuid"); out = v8(namespace_dns, "x").version()`), "out").Compile()
 		require.NoError(t, err)
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		v, err := c.Get("out")
 		require.NoError(t, err)
 		require.Equal(t, int64(8), v.Interface())
@@ -5445,7 +5455,7 @@ out = ok`, nil, true)
 		s.SetAllowedModules("os")
 		c, err := s.Compile()
 		require.NoError(t, err)
-		err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		err = c.Run(defaultVM())
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "got %T: %v", err, err)
 		require.Equal(t, "module_not_allowed", re.Kind)
@@ -9247,7 +9257,7 @@ func TestScriptFunctionArity(t *testing.T) {
 		s := kavun.NewScript([]byte("f = "+c.src), "f")
 		compiled, err := s.Compile()
 		require.NoError(t, err)
-		require.NoError(t, compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, compiled.Run(defaultVM()))
 		f, err := compiled.Get("f")
 		require.NoError(t, err)
 		require.Equal(t, c.arity, f.Arity(), c.src)
@@ -10778,7 +10788,7 @@ out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), r
 	uuid("123e4567-e89b-12d3-a456-426614174000"), re"a", error(1), error("a"), status.a, status.b, color.a]`
 	c, err := kavun.NewScript([]byte(src), "out").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 	samples := (*core.Array)(c.MustGet("out").Ptr).Elements
 
 	sampled := map[uint8]bool{}
@@ -10798,7 +10808,7 @@ out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), r
 	equal := map[pair]bool{}
 	for _, a := range samples {
 		for _, b := range samples {
-			eq, err := core.EqualOperator(a, b, token.Token(tokens.Equal))
+			eq, err := core.EqualOperator(nil, a, b, token.Token(tokens.Equal))
 			require.NoError(t, err)
 			if eq {
 				equal[pair{a.Type, b.Type}] = true
@@ -11005,13 +11015,13 @@ func TestTypeTest(t *testing.T) {
 				s.SetOptimizationConfig(oc)
 				c, err := s.Compile()
 				require.NoError(t, err, src)
-				require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+				require.NoError(t, c.Run(defaultVM()), src)
 				require.Equal(t, want, c.MustGet("out").String(), src)
 				var buf bytes.Buffer
 				require.NoError(t, c.Encode(&buf, nil))
 				d, err := kavun.DecodeCompiled(&buf, nil)
 				require.NoError(t, err)
-				require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+				require.NoError(t, d.Run(defaultVM()), src)
 				require.Equal(t, want, d.MustGet("out").String(), src)
 			}
 		}
@@ -13660,7 +13670,7 @@ out = format([f, d, s, r, b, x, fd, y, a, c]) + " " + format([f, d, s, r, b, x, 
 			s.SetOptimizationConfig(oc)
 			c, err := s.Compile()
 			require.NoError(t, err, src)
-			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+			require.NoError(t, c.Run(defaultVM()), src)
 			require.Equal(t, want, c.MustGet("out").Interface(), src)
 		}
 		opts := Opts().Optimize(oc)
@@ -14075,7 +14085,7 @@ sum = func(int ...xs) int total = 0 { for x in xs { total += x } }
 		s.SetOptimizationConfig(oc)
 		c, err := s.Compile()
 		require.NoError(t, err)
-		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine := defaultVM()
 		require.NoError(t, c.Run(machine))
 		pad, divmod, sum := c.MustGet("pad"), c.MustGet("divmod"), c.MustGet("sum")
 		info, ok := divmod.FuncInfo()
@@ -14121,7 +14131,7 @@ sum = func(int ...xs) int total = 0 { for x in xs { total += x } }
 			s.SetOptimizationConfig(oc)
 			c, err := s.Compile()
 			require.NoError(t, err, src)
-			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), src)
+			require.NoError(t, c.Run(defaultVM()), src)
 			require.Equal(t, want, c.MustGet("out").Interface(), src)
 		}
 	}
@@ -14976,7 +14986,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 		s.AllowAllModules()
 		c, err := s.Compile()
 		require.NoError(t, err)
-		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine := defaultVM()
 		machine.SetStdout(&out)
 		machine.AllowAllModules()
 		require.NoError(t, c.Run(machine))
@@ -14987,7 +14997,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 		t.Parallel()
 		c, err := kavun.NewScript([]byte(st+`out = status.shipped`), "out").Compile()
 		require.NoError(t, err)
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		e := c.MustGet("out")
 		name, ok := core.EnumElementName(e)
 		require.True(t, ok)
@@ -15012,7 +15022,7 @@ out = [s, q, u, string(b), string(r), f()]`, opts, ARR{"pending", "pending", "pe
 		c2, err := kavun.NewScript([]byte(st+`out = status(name) == status.shipped`), "out", "name").Compile()
 		require.NoError(t, err)
 		require.NoError(t, c2.Set("name", back))
-		require.NoError(t, c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c2.Run(defaultVM()))
 		require.Equal(t, core.True, c2.MustGet("out"))
 	})
 }
@@ -15109,7 +15119,7 @@ func TestRegisteredEnums(t *testing.T) {
 		// the binary value codec refuses it as every enum: its name travels, the conversion reads it back
 		c, err := kavun.NewScript([]byte(`out = rounding.half_up`), "out").Compile()
 		require.NoError(t, err)
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		e := c.MustGet("out")
 		_, err = e.EncodeBinary()
 		require.True(t, err != nil && strings.Contains(err.Error(), "does not support binary encoding"), "%v", err)
@@ -15179,7 +15189,7 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 		c, err := kavun.NewScript([]byte(`out = rounding + 1`), "rounding", "out").Compile()
 		require.NoError(t, err)
 		require.NoError(t, c.Set("rounding", core.IntValue(1)))
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		require.Equal(t, core.IntValue(2), c.MustGet("out"))
 	})
 
@@ -15234,7 +15244,7 @@ out = [x is rounding, y is rounding, z is rounding, x is rounding | string, y is
 					h = "pass an element of the enum rounding: rounding.half_up, or convert text: rounding(s)"
 				}
 				c2, _ := kavun.NewScript([]byte(src)).Compile()
-				err = c2.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+				err = c2.Run(defaultVM())
 				require.Equal(t, h, testErrorHint(err), "%s (%s)", src, name)
 			}
 		}
@@ -15877,7 +15887,7 @@ func TestOptionalParameters(t *testing.T) {
 	// the host's Call path (VM.Call) fills the omitted ones as well
 	c, err := kavun.NewScript([]byte(`f = func(a, b = 2, ...r) { return [a, b, r] }`), "f").Compile()
 	require.NoError(t, err)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	require.NoError(t, c.Run(machine))
 	f, err := c.Get("f")
 	require.NoError(t, err)
@@ -15910,7 +15920,7 @@ func TestOptionalParameters(t *testing.T) {
 	require.NoError(t, c.Encode(&buf, nil))
 	d, err := kavun.DecodeCompiled(&buf, nil)
 	require.NoError(t, err)
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 	require.Equal(t, "[[1, undefined, 2], [1, 2, 3], \"<compiled-function:f/1+>\"]", d.MustGet("out").String())
 }
 
@@ -16975,7 +16985,7 @@ func TestModules(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		return c, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		return c, c.Run(defaultVM())
 	}
 	levels := []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O3()}
 	// works runs src and requires out to be want, rendered with format
@@ -17370,7 +17380,7 @@ out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.don
 			require.NoError(t, c.Encode(&buf, nil))
 			d, err := kavun.DecodeCompiled(&buf, nil)
 			require.NoError(t, err)
-			require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			require.NoError(t, d.Run(defaultVM()))
 			require.Equal(t, `[true, true, true, 1]`, d.MustGet("out").String())
 		}
 	})
@@ -17401,7 +17411,7 @@ out = [import("a").v == import("b").v, import("a").v is g2.status, g1.status.don
 			require.Equal(t, 1, runs, oc)
 			require.Equal(t, `[1, 1, 1, 1, 1]`, c.MustGet("out").String())
 			// every run initialises afresh (VM.Reset): a reused VM runs the body again, once
-			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine := defaultVM()
 			require.NoError(t, c.Run(machine))
 			require.Equal(t, 2, runs, oc)
 			require.Equal(t, `[2, 2, 2, 2, 2]`, c.MustGet("out").String())
@@ -17509,7 +17519,7 @@ export g := import("rand").generator(1)`}, `[59, 59, 59]`)
 			if err != nil {
 				return nil, err
 			}
-			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine := defaultVM()
 			machine.AllowAllModules()
 			return c, c.Run(machine)
 		}
@@ -17649,7 +17659,7 @@ x := f()`}, `true`)
 				s.AllowAllModules()
 				c, err := s.Compile()
 				require.NoError(t, err)
-				err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+				err = c.Run(defaultVM())
 				var re *kavun.RuntimeError
 				require.True(t, errors.As(err, &re), "%s: %v", src, err)
 				require.Equal(t, errs.KindModuleNotAllowed, re.Kind, src)
@@ -18912,7 +18922,7 @@ func TestRuntimeError(t *testing.T) {
 		run := func(t *testing.T, src string) *kavun.RuntimeError {
 			t.Helper()
 			c := compile(t, src, nil)
-			err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err := c.Run(defaultVM())
 			require.Error(t, err)
 			var re *kavun.RuntimeError
 			require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
@@ -18956,7 +18966,7 @@ func TestRuntimeError(t *testing.T) {
 
 		t.Run("UnwrapChainStillWorks", func(t *testing.T) {
 			c := compile(t, `x := 1 / 0`, nil)
-			err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err := c.Run(defaultVM())
 			require.True(t, errors.Is(err, errs.ErrDivisionByZero))
 			require.NotNil(t, errs.AsError(err))
 			require.False(t, errs.IsCritical(err))
@@ -19051,7 +19061,7 @@ func TestRuntimeError(t *testing.T) {
 	t.Run("TraceFrames", func(t *testing.T) {
 		t.Parallel()
 		c := compile(t, "f := func(a, b) { return a }\nh := func() {\n\tdefer f(1)\n}\nh()\n", nil)
-		err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		err := c.Run(defaultVM())
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
 		require.Equal(t, 2, len(re.Trace))
@@ -19261,6 +19271,7 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 	// recoverable invalid_value, because the script could have asked for less.
 	fatal := []*errs.Error{
 		errs.NewStackOverflowError("call frames"),
+		errs.NewMemoryLimitError("detail"),
 		errs.NewInternalError("detail"),
 		errs.NewHostError("detail"),
 	}
@@ -19282,6 +19293,1150 @@ out = [
 	try(func(){ return [1].repeat(1000000000000) }),
 ]
 `, Opts().Skip2ndPass(), ARR{"invalid_value", "invalid_value", "invalid_value"})
+}
+
+// TestNestingDepth pins the depth bound of the recursive operations over values: a value that holds itself,
+// or one nested past core.MaxNestingDepth (10 000) levels, makes render, f-string, print, json, equality, copy,
+// freeze, unique, contains, flatten and export raise the fatal stack_overflow naming the operation — recover() does
+// not see it, and the host survives (no Go stack exhaustion) — while 5 000 levels work everywhere. json.decode of
+// text nested that deep is malformed input: the recoverable json_decoding (a property of the input, which a
+// script decoding untrusted text must be able to answer).
+func TestNestingDepth(t *testing.T) {
+	t.Parallel()
+	const try = "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	shapes := map[string]string{
+		"cyclic array":  "x := [1]; x.push_in_place(x); y := [1]; y.push_in_place(y)\n",
+		"cyclic dict":   "x := dict(); x[\"k\"] = x; y := dict(); y[\"k\"] = y\n",
+		"cyclic record": "x := {k: 1}; x.k = x; y := {k: 1}; y.k = y\n",
+		"cyclic error":  "p := [1]; x := error(p); p[0] = x; q := [1]; y := error(q); q[0] = y\n",
+		"deep array":    "x := 0; y := 0; for i := 0; i < 20_000; i++ { x = [x]; y = [y] }\n",
+		"deep record":   "x := 0; y := 0; for i := 0; i < 20_000; i++ { x = {k: x}; y = {k: y} }\n",
+	}
+	ops := []struct{ src, op string }{
+		{`format(x)`, "format"},
+		{`x.format()`, "format"},
+		{`x.format("v")`, "format"},
+		{`f"{x}"`, "f-string"},
+		{`f"{x:v}"`, "f-string"},
+		{`io.print(x)`, "io.print"},
+		{`io.write(x)`, "io.write"},
+		{`json.encode(x)`, "json.encode"},
+		{`x == y`, "=="},
+		{`x != y`, "!="},
+		{`copy(x)`, "copy"},
+		{`freeze(x)`, "copy"},
+		{`[x, y].unique()`, "equality"},
+		{`y in [x]`, "equality"},
+		{`[x].index(y)`, "equality"},
+		{`error(x).string()`, "string"},
+	}
+	run := func(t *testing.T, src string) (string, error) {
+		t.Helper()
+		s := kavun.NewScript([]byte("io := import(\"io\")\njson := import(\"json\")\n" + try + src))
+		s.AllowAllModules()
+		c, err := s.Compile()
+		require.NoError(t, err)
+		m := defaultVM()
+		m.AllowAllModules()
+		var out bytes.Buffer
+		m.SetStdout(&out)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		err = c.RunContext(ctx, m)
+		return out.String(), err
+	}
+	for name, shape := range shapes {
+		for _, tc := range ops {
+			if strings.HasSuffix(name, "record") && strings.HasPrefix(tc.src, "x.") {
+				continue // a record has no members
+			}
+			t.Run(name+"/"+tc.src, func(t *testing.T) {
+				t.Parallel()
+				out, err := run(t, shape+"r := try(func() { return "+tc.src+" })\nio.write(\"after\")\n_ := r\n")
+				var re *vm.RuntimeError
+				require.True(t, errors.As(err, &re), "expected a runtime error, got %v", err)
+				require.Equal(t, errs.KindStackOverflow, re.Kind)
+				require.True(t, re.Fatal, "the nesting bound is fatal")
+				want := fmt.Sprintf("nesting deeper than %d levels (%s)", core.MaxNestingDepth, tc.op)
+				require.True(t, re.Message == want, "message %q, want %q", re.Message, want)
+				require.True(t, !strings.Contains(out, "after"), "recover() saw the fatal error: %q", out)
+			})
+		}
+	}
+
+	t.Run("flatten", func(t *testing.T) {
+		t.Parallel()
+		// unbounded: a self-containing array keeps its precise, recoverable refusal
+		out, err := run(t, shapes["cyclic array"]+"r := try(func() { return x.flatten(-1) }); io.write(r.kind())")
+		require.NoError(t, err)
+		require.Equal(t, "invalid_value", out)
+		for _, shape := range []string{shapes["cyclic array"], shapes["deep array"]} {
+			_, err := run(t, shape+"r := try(func() { return x.flatten(1_000_000) })\n_ := r")
+			var re *vm.RuntimeError
+			require.True(t, errors.As(err, &re), "%v", err)
+			require.Equal(t, errs.KindStackOverflow, re.Kind)
+			require.Equal(t, "nesting deeper than 10000 levels (flatten)", re.Message)
+		}
+	})
+
+	t.Run("json.decode", func(t *testing.T) {
+		t.Parallel()
+		// untrusted input: the recoverable json_decoding, which recover() sees
+		out, err := run(t, `e := try(func() { return json.decode("[" * 20_000 + "]" * 20_000) }); io.write(e.kind(), " | ", e.string())`)
+		require.NoError(t, err)
+		require.Equal(t, "json_decoding | (json.decode) nesting deeper than 10000 levels", out)
+		out, err = run(t, `io.write(format(json.decode("[" * 5_000 + "]" * 5_000)).len())`)
+		require.NoError(t, err)
+		require.Equal(t, "10000", out)
+	})
+
+	t.Run("export", func(t *testing.T) {
+		t.Parallel()
+		s := kavun.NewScript([]byte(`m := import("deep"); out := m.x`))
+		s.MountModules("", fstest.MapFS{"deep.kvn": {Data: []byte(
+			"x := 0\nfor i := 0; i < 20_000; i++ { x = [x] }\nexport x\n")}})
+		c, err := s.Compile()
+		require.NoError(t, err)
+		err = c.Run(defaultVM())
+		var re *vm.RuntimeError
+		require.True(t, errors.As(err, &re), "%v", err)
+		require.Equal(t, errs.KindStackOverflow, re.Kind)
+	})
+
+	t.Run("the same value is equal to itself", func(t *testing.T) {
+		t.Parallel()
+		out, err := run(t, shapes["cyclic array"]+`io.write(x == x, " ", x != x, " ", [x, x].len())`)
+		require.NoError(t, err)
+		require.Equal(t, "true false 2", out)
+	})
+
+	t.Run("rows holding a cycle have no order", func(t *testing.T) {
+		t.Parallel()
+		out, err := run(t, shapes["cyclic array"]+`io.write(try(func() { return [[x], [1]].sort() }).kind())`)
+		require.NoError(t, err)
+		require.Equal(t, "invalid_binary_operator", out)
+	})
+
+	t.Run("5000 levels work", func(t *testing.T) {
+		t.Parallel()
+		out, err := run(t, `
+x := 0; y := 0; d := 0
+for i := 0; i < 5_000; i++ { x = [x]; y = [y]; d = {k: d} }
+io.write(format(x).len(), " ", x.format().len(), " ", f"{x}".len(), " ", json.encode(x).len(), " ", x == y, " ",
+	copy(x) == x, " ", freeze(x) == y, " ", [x, y].unique().len(), " ", y in [x], " ", x.flatten(-1), " ",
+	format(d).len(), " ", copy(d) == d, " ", json.decode(json.encode(d)) == d, " ", error(x).string().len())
+io.print(x)`)
+		require.NoError(t, err)
+		require.True(t, strings.HasPrefix(out, "10001 10001 10001 10001 true true true 1 true [0] "), "%q", out)
+	})
+
+	t.Run("host side", func(t *testing.T) {
+		t.Parallel()
+		s := kavun.NewScript([]byte(shapes["cyclic array"]+"out = x"), "out")
+		c, err := s.Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Run(defaultVM()))
+		x := c.MustGet("out")
+		want := fmt.Sprintf("nesting deeper than %d levels", core.MaxNestingDepth)
+		require.True(t, strings.Contains(x.String(), want), "String: %q", x.String())
+		_, err = x.EncodeBinary()
+		require.True(t, err != nil && strings.Contains(err.Error(), want+" (binary encoding)"), "%v", err)
+		_, err = x.EncodeJSON()
+		require.True(t, err != nil && strings.Contains(err.Error(), want+" (json.encode)"), "%v", err)
+		_, err = x.Copy(nil, true)
+		require.True(t, err != nil && strings.Contains(err.Error(), want+" (copy)"), "%v", err)
+		_, err = core.EqualChecked(nil, "==", x, core.NewArrayValue([]core.Value{core.IntValue(1), x}, false))
+		require.True(t, err != nil && strings.Contains(err.Error(), want+" (==)"), "%v", err)
+		require.True(t, x.Interface() != nil, "Interface answers")
+		self := []any{1}
+		self = append(self, nil)
+		self[1] = self
+		_, err = kavun.ValueOf(self)
+		require.True(t, err != nil && strings.Contains(err.Error(), want+" (ValueOf)"), "%v", err)
+	})
+}
+
+// TestMemoryLimitCore pins the charges of the dict, record, range, regex, decimal, error and render paths and of the
+// free builtins: each request that cannot fit 1 MB of headroom — the limit is what the host's bindings hold
+// plus 1 MB — raises the fatal memory_limit before it is made — fast, nothing built — naming the operation; the same
+// requests on small data answer normally.
+func TestMemoryLimitCore(t *testing.T) {
+	t.Parallel()
+	const headroom = 1 << 20
+	// the host binds a dict d and a record r of 100 000 entries, and a dict e of 100 000 other keys (each copy of
+	// their maps is past the budget); the script adds an array holding one 100 KB string 1000 times (it holds little;
+	// every render of it holds 100 MB)
+	const pre = "s := \"a\" * 100_000\nxs := [s] * 1000\n"
+	maps := func() (d, r, e core.Value) {
+		md, mr, me := map[string]core.Value{}, map[string]core.Value{}, map[string]core.Value{}
+		for i := range 100_000 {
+			k := strconv.Itoa(i)
+			md[k], mr[k], me["k"+k] = core.IntValue(int64(i)), core.IntValue(int64(i)), core.IntValue(int64(i))
+		}
+		return core.NewDictValue(md, false), core.NewRecordValue(mr, false), core.NewDictValue(me, false)
+	}
+	requests := []struct{ name, src, op string }{
+		{"dict copy", `out = d.copy()`, "(copy)"},
+		{"dict copy_shallow", `out = d.copy_shallow()`, "(copy)"},
+		{"free copy of a record", `out = copy(r)`, "(copy)"},
+		{"dict()", `out = d.dict()`, "(copy)"},
+		{"record(record)", `out = record(r)`, "(copy)"},
+		{"dict +", `out = d + e`, "(+)"},
+		{"record +", `out = r + {x: 1}`, "(+)"},
+		{"dict merge", `out = dict().merge(d)`, "(merge)"},
+		{"dict merge_in_place", `x := dict(); x.merge_in_place(d)`, "(merge_in_place)"},
+		{"dict keep", `out = d.keep("1")`, "(keep)"},
+		{"dict remove_if", `out = d.remove_if(func(k) { return false })`, "(remove_if)"},
+		{"dict map", `out = d.map(func(k) { return 0 })`, "(map)"},
+		{"dict member keys", `out = d.keys()`, "(keys)"},
+		{"dict member values", `out = d.values()`, "(values)"},
+		{"free keys", `out = keys(r)`, "(keys)"},
+		{"free values", `out = values(r)`, "(values)"},
+		{"dict array", `out = d.array()`, "(array)"},
+		{"array(record)", `out = array(r)`, "(array)"},
+		{"dict record", `out = d.record()`, "(record)"},
+		{"dict(record)", `out = dict(r)`, "(dict)"},
+		{"free remove", `out = remove(d, "1")`, "(remove)"},
+		{"dict for-in", `for k in d { out = k }`, "(for-in)"},
+		{"record for-in", `for k, v in r { out = v }`, "(for-in)"},
+		{"format of a dict", `out = format(d)`, "(format)"},
+		{"dict format", `out = d.format()`, "(format)"},
+		{"format of a shared string", `out = format(xs)`, "(format)"},
+		{"format template", `out = format("{0}" * 2000, [s])`, "(format)"},
+		{"error string", `out = error(xs).string()`, "(string)"},
+		{"error runes", `out = error(xs).runes()`, "(runes)"},
+		{"error format", `out = error(xs).format()`, "(format)"},
+		{"range join", `out = (0..10_000_000).join()`, "(join)"},
+		{"range bytes", `out = (0..200_000).bytes()`, "(bytes)"},
+		{"regex match_all", `out = re"".match_all(s)`, "(match_all)"},
+		{"regex split", `out = re"".split(s)`, "(split)"},
+		{"regex anchored program", `out = re"[^a]{1000}[^b]{1000}[^c]{1000}[^d]{1000}[^e]{1000}".is_full_match("x")`, "(is_full_match)"},
+		{"decimal allocate", `out = 1d.allocate([1] * 30_000, 2)`, "(allocate)"},
+	}
+	run := func(t *testing.T, src string, l vm.Limits, big bool) (*kavun.Compiled, error) {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src), "out", "d", "r", "e").Compile()
+		require.NoError(t, err)
+		if big {
+			d, r, e := maps()
+			require.NoError(t, c.Set("d", d))
+			require.NoError(t, c.Set("r", r))
+			require.NoError(t, c.Set("e", e))
+		}
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		require.True(t, time.Since(start) < 2*time.Second, "refused before the make: took %v", time.Since(start))
+		return c, err
+	}
+	// what the bindings hold, measured by a run that charges nothing (Usage.PeakHeld: measured as the run ends)
+	m, err := vm.NewVM(vm.Limits{MaxMemory: 1 << 40})
+	require.NoError(t, err)
+	{
+		c, err := kavun.NewScript([]byte(`out = 0`), "out", "d", "r", "e").Compile()
+		require.NoError(t, err)
+		d, r, e := maps()
+		require.NoError(t, c.Set("d", d))
+		require.NoError(t, c.Set("r", r))
+		require.NoError(t, c.Set("e", e))
+		require.NoError(t, c.Run(m))
+	}
+	bound := m.Usage().PeakHeld
+	require.True(t, bound > 10<<20, "the bindings hold %d bytes", bound)
+	limit := bound + headroom
+	for _, tc := range requests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := pre + "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n" +
+				"recovered := try(func() { " + tc.src + " })\nout = \"recovered\"\n_ := recovered"
+			c, err := run(t, src, vm.Limits{MaxMemory: limit}, true)
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			want := tc.op + " the run would hold more than " + strconv.FormatInt(limit, 10) + " bytes (MaxMemory): a request of "
+			require.True(t, strings.Contains(rt.Message, want), "%q lacks %q", rt.Message, want)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+		})
+	}
+
+	t.Run("small requests run", func(t *testing.T) {
+		t.Parallel()
+		src := `
+d = dict({a: 1, b: 2}); r = {a: 1}
+s := "a" * 100; xs := [s] * 3
+n := 0
+for k in d { n += 1 }
+out = [d.copy(), copy(r), d + dict({c: 3}), r + {b: 2}, d.merge({c: 3}), d.keys(), values(r), d.array(), array(r),
+	dict(r), d.record(), remove(d, "a"), d.map(func(k) { return 0 }), format(xs).len(), error(xs).string().len(),
+	(0..3).join(), (65..67).bytes(), re"[0-9]".match_all("a1b2").len(), re",".split("a,b"), re"a|ab".is_full_match("ab"),
+	10d.allocate([1, 1], 0), n, format("{0}{0}", [s]).len()]`
+		c, err := run(t, src, vm.Limits{MaxMemory: headroom}, false)
+		require.NoError(t, err)
+		require.Equal(t, `[dict({"a": 1, "b": 2}), {"a": 1}, dict({"a": 1, "b": 2, "c": 3}), {"a": 1, "b": 2}, `+
+			`dict({"a": 1, "b": 2, "c": 3}), ["a", "b"], [1], [["a", 1], ["b", 2]], [["a", 1]], dict({"a": 1}), {"a": 1, "b": 2}, `+
+			`dict({"b": 2}), dict({"a": 0, "b": 0}), 312, 312, "012", bytes([65, 66]), 2, ["a", "b"], true, [5d, 5d], 2, 200]`,
+			c.MustGet("out").String())
+	})
+
+	t.Run("dict + an empty map is a new dict", func(t *testing.T) {
+		t.Parallel()
+		// mergeMaps answered an operand's own map when the other was empty: the result shared the receiver's body
+		c, err := run(t, `p := dict({a: 1}); x := p + dict(); x["b"] = 2; q := {a: 1}; y := q + {}; y.a = 5; out = [p, q]`, vm.Limits{}, false)
+		require.NoError(t, err)
+		require.Equal(t, `[dict({"a": 1}), {"a": 1}]`, c.MustGet("out").String())
+	})
+}
+
+// TestMemoryLimitSequences pins the charges of the sequence types (array, string, bytes, runes). A request
+// one charge cannot fit — a doubling _in_place twin, a result whose size is a sum over shared elements
+// (concat(xs...), flatten, join, flat_map), a per-element result larger than its receiver — raises the fatal
+// memory_limit under a 1 MB budget, fast, naming the operation; a sum past seq.MaxSequenceLen stays invalid_value.
+// Growth by repeated `+` / push / concat, the _in_place twins and the results as large as their receiver are each
+// charged what they build (Usage.Allocated); the budget refuses them once the run's holdings are measured. The same
+// members on small data answer normally.
+func TestMemoryLimitSequences(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	// s is 100 KB; xs holds it 1000 times (little held, 100 MB in any sum over it); a is 1000 ints
+	const pre = "s := \"a\" * 100_000\nxs := [s] * 1000\na := [0] * 1000\n"
+	requests := []struct{ name, src, op string }{
+		// growth that one charge cannot fit
+		{"array concat_in_place doubling", `t := [0]; for i := 0; i < 64; i++ { t.concat_in_place(t) }`, "(concat_in_place)"},
+		{"runes concat_in_place doubling", `t := runes("ab"); for i := 0; i < 64; i++ { t.concat_in_place(t) }`, "(concat_in_place)"},
+		{"bytes concat_first_in_place doubling", `t := bytes("ab"); for i := 0; i < 64; i++ { t.concat_first_in_place(t) }`, "(concat_first_in_place)"},
+		// a sum over shared elements: computed, then charged, before anything is built
+		{"string concat spread", `out = "".concat(xs...)`, "(concat)"},
+		{"array concat spread", `out = [].concat(([a] * 10_000)...)`, "(concat)"},
+		{"bytes concat spread", `b := bytes("a" * 10_000); out = bytes("").concat(([b] * 1000)...)`, "(concat)"},
+		{"runes concat_first spread", `r := runes("a" * 10_000); out = runes("").concat_first(([r] * 1000)...)`, "(concat_first)"},
+		{"flatten", `out = ([a] * 10_000).flatten()`, "(flatten)"},
+		{"flatten unbounded", `out = ([[a] * 100] * 100).flatten(-1)`, "(flatten)"},
+		{"join", `out = xs.join(",")`, "(join)"},
+		{"join runes", `out = xs.join(runes(","))`, "(join)"},
+		{"join bytes", `out = xs.join(bytes(","))`, "(join)"},
+		{"array flat_map", `out = ([0] * 1000).flat_map(func(x) { return a })`, "(flat_map)"},
+		{"string flat_map", `out = ("a" * 1000).flat_map(func(c) { return s })`, "(flat_map)"},
+		{"bytes flat_map", `out = bytes("a" * 1000).flat_map(func(c) { return s })`, "(flat_map)"},
+		{"runes flat_map", `out = runes("a" * 1000).flat_map(func(c) { return s })`, "(flat_map)"},
+		// per-element results past the budget
+		{"string for-in", `big := "a" * 300_000; for c in big { out = c }`, "(for-in)"},
+		{"string split", `out = ("," * 500_000).split(",")`, "(split)"},
+		{"string chunk", `out = ("a" * 500_000).chunk(1)`, "(chunk)"},
+		{"string upper", `out = ("x" * 300_000).upper()`, "(upper)"},
+		{"string runes", `out = ("x" * 300_000).runes()`, "(runes)"},
+		{"bytes split each octet", `out = bytes("," * 200_000).split(",")`, "(split)"},
+	}
+	// what each builds — each step, or the result — is charged: at least min bytes over the run
+	const loop = "for i := 0; i < 1000; i++ "
+	charged := []struct {
+		name, src string
+		min       int64
+	}{
+		{"string + loop", `t := "x" * 1000; ` + loop + `{ t = t + "y" }`, 1_000_000},
+		{"array + loop", `t := [0] * 100; ` + loop + `{ t = t + [i] }`, 1_600_000},
+		{"bytes + loop", `t := bytes("x" * 1000); ` + loop + `{ t = t + "y" }`, 1_000_000},
+		{"runes + loop", `t := runes("x" * 1000); ` + loop + `{ t = t + 'y' }`, 4_000_000},
+		{"string concat loop", `t := "x" * 1000; ` + loop + `{ t = t.concat("y") }`, 1_000_000},
+		{"string push loop", `t := "x" * 1000; ` + loop + `{ t = t.push('y') }`, 1_000_000},
+		{"array push loop", `t := [0] * 100; ` + loop + `{ t = t.push(i) }`, 1_600_000},
+		{"bytes push_first loop", `t := bytes("x" * 1000); ` + loop + `{ t = t.push_first(1) }`, 1_000_000},
+		{"runes concat_first loop", `t := runes("x" * 1000); ` + loop + `{ t = t.concat_first("y") }`, 4_000_000},
+		{"array insert loop", `t := [0] * 100; ` + loop + `{ t = t.insert(0, i) }`, 1_600_000},
+		{"array push_in_place", `t := []; for i := 0; i < 100_000; i++ { t.push_in_place(1, 2, 3, 4, 5, 6, 7, 8) }`, 12_800_000},
+		{"bytes push_in_place", `t := bytes(""); for i := 0; i < 100_000; i++ { t.push_in_place(1, 2, 3, 4, 5, 6, 7, 8) }`, 800_000},
+		{"runes push_in_place", `t := runes(""); for i := 0; i < 100_000; i++ { t.push_in_place('a', 'b', 'c', 'd') }`, 1_600_000},
+		{"array push_first_in_place", `t := []; for i := 0; i < 5000; i++ { t.push_first_in_place(1, 2, 3, 4) }`, 320_000},
+		{"bytes insert_in_place", `t := bytes("x"); for i := 0; i < 10_000; i++ { t.insert_in_place(0, 1, 2, 3, 4, 5, 6, 7, 8) }`, 80_000},
+		{"bytes splice_in_place", `t := bytes("x"); for i := 0; i < 10_000; i++ { t.splice_in_place(0, 0, "abcdefghij") }`, 100_000},
+		{"runes concat_in_place", `t := runes(""); for i := 0; i < 10_000; i++ { t.concat_in_place("abcdefghij") }`, 400_000},
+		{"deep copy of shared rows", `a := [0] * 1000; out = ([a] * 1000).copy()`, 16_000_000},
+		{"array map", `out = ([0] * 50_000).map(func(x) { return x })`, 1_600_000},
+		{"array sort", `out = ([0] * 50_000).sort()`, 1_600_000},
+		{"array unique", `out = ([0] * 50_000).unique()`, 1_600_000},
+		{"array slice", `big := [0] * 50_000; out = big[1:]`, 1_600_000},
+		{"array reverse", `out = ([0] * 50_000).reverse()`, 1_600_000},
+		{"array keep_if", `out = ([0] * 50_000).keep_if(func(x) { return true })`, 1_600_000},
+		{"bytes sort", `out = bytes("x" * 500_000).sort()`, 1_500_000},
+		{"runes lower", `out = runes("X" * 100_000).lower()`, 900_000},
+		{"string reverse", `out = ("x" * 100_000).reverse()`, 600_000},
+		{"array group_by", `out = ([0] * 40_000).group_by(func(x) { return "k" })`, 1_500_000},
+	}
+	run := func(t *testing.T, src string, l vm.Limits) (*kavun.Compiled, error) {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src), "out").Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		require.True(t, time.Since(start) < 5*time.Second, "refused before the build: took %v", time.Since(start))
+		return c, err
+	}
+	for _, tc := range requests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// a deferred recover() sees nothing: the run stops with the fatal error, out never set
+			src := pre + "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n" +
+				"recovered := try(func() { " + tc.src + " })\nout = \"recovered\"\n_ := recovered"
+			c, err := run(t, src, vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			// refused as the request that cannot fit, or — a doubling whose last step fit the charge, its capacity
+			// grown past it — by the measurement of what the run holds
+			want, held := tc.op+" the run would hold more than 1048576 bytes (MaxMemory): a request of ", tc.op+" the run holds about "
+			require.True(t, strings.Contains(rt.Message, want) || strings.Contains(rt.Message, held), "%q lacks %q", rt.Message, want)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+		})
+	}
+
+	for _, tc := range charged {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c, err := kavun.NewScript([]byte(tc.src), "out").Compile()
+			require.NoError(t, err)
+			m, err := vm.NewVM(vm.Limits{})
+			require.NoError(t, err)
+			require.NoError(t, c.Run(m))
+			got := m.Usage().Allocated
+			require.True(t, got >= tc.min, "charged %d bytes, want at least %d", got, tc.min)
+		})
+	}
+
+	t.Run("a sum past MaxSequenceLen stays invalid_value", func(t *testing.T) {
+		t.Parallel()
+		// 10 000 × 500 KB is past 2^32 elements: refused before anything is built or charged, with or without a
+		// limit; the array sums (10 000 × 1M, 10 000 × 1000 × 1000) only without one — under the budget, holding
+		// their operands already refuses them
+		src := `
+s := "a" * 500_000
+ys := [s] * 10_000
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+out = [try(func(){ return "".concat(ys...) }), try(func(){ return ys.join() })]`
+		for _, l := range []vm.Limits{{}, {MaxMemory: limit}} {
+			c, err := run(t, src, l)
+			require.NoError(t, err)
+			require.Equal(t, `["invalid_value", "invalid_value"]`, c.MustGet("out").String())
+		}
+		c, err := run(t, `big := [0] * 1_000_000; out = [].concat(([big] * 10_000)...).len()`, vm.Limits{})
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindInvalidValue, rt.Kind)
+		c, err = run(t, `a := [0] * 1000; b := [a] * 1000; out = ([b] * 10_000).flatten(2).len()`, vm.Limits{})
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindInvalidValue, rt.Kind)
+		require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+	})
+
+	t.Run("an array that contains itself has no full flattening", func(t *testing.T) {
+		t.Parallel()
+		src := `
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+x := [1]
+x.push_in_place(x)
+out = [try(func(){ return x.flatten(-1) }), x.flatten(3).len()]`
+		c, err := run(t, src, vm.Limits{})
+		require.NoError(t, err)
+		require.Equal(t, `["invalid_value", 5]`, c.MustGet("out").String())
+	})
+
+	t.Run("requests that fit run", func(t *testing.T) {
+		t.Parallel()
+		src := `
+a := [1, 2]
+t := "x"
+for i := 0; i < 100; i++ { t = t + "y" }
+b := bytes("")
+for i := 0; i < 1000; i++ { b.push_in_place(1) }
+out = [t.len(), b.len(), "".concat(["ab"] * 3...), ([a] * 3).flatten(), ([a, [a]]).flatten(-1), ["x", "y"].join(","),
+	a.flat_map(func(x) { return [x, x] }), ([a] * 2).copy(), runes("ab").concat_first("c"), "a,b".split(","),
+	"ab".upper(), [3, 1, 2].sort(), runes("abc")[1:]]`
+		c, err := run(t, src, vm.Limits{MaxMemory: limit})
+		require.NoError(t, err)
+		require.Equal(t, `[101, 1000, "ababab", [1, 2, 1, 2, 1, 2], [1, 2, 1, 2], "x,y", [1, 1, 2, 2], [[1, 2], [1, 2]], u"cab", ["a", "b"], "AB", [1, 2, 3], u"bc"]`, c.MustGet("out").String())
+	})
+}
+
+// TestMemoryLimit pins the before-make refusal of one count-driven request the memory budget cannot hold: the fatal
+// memory_limit, answered at once (nothing allocated), naming the limit and the request; no recover() sees it. A
+// count past seq.MaxSequenceLen is still the recoverable invalid_value, checked first, with or without a limit.
+func TestMemoryLimit(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	requests := []struct{ name, src, op string }{
+		{"string *", `out = "a" * 4_000_000_000`, "(*)"},
+		{"array *", `out = [0] * 4_000_000_000`, "(*)"},
+		{"string repeat", `out = "a".repeat(4_000_000_000)`, "(repeat)"},
+		{"pad_start", `out = "x".pad_start(4_000_000_000)`, "(pad_start)"},
+		{"soft range read", `xs := [1]; out = xs[?0..4_000_000_000]`, "(key list)"},
+		{"range multi-write", `xs := [1]; xs[0..4_000_000_000] = 0..4_000_000_000`, "(multi-write)"},
+		{"range to array", `out = array(0..4_000_000_000)`, "(array)"},
+		{"range rest", `a, ...rest := 0..4_000_000_000`, "(unpack)"},
+		// results built in steps: each step is charged before it is made, against the cumulative size
+		{"strict range read", `r := 0..10_000_000; out = r[0..10_000_000]`, "(key list)"},
+		{"regex expansion", `out = re"a".replace("a" * 400, "$0" * 25000)`, "(replace)"},
+	}
+	run := func(t *testing.T, src string, l vm.Limits) (*kavun.Compiled, error) {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src), "out").Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		require.True(t, time.Since(start) < 2*time.Second, "refused before the make: took %v", time.Since(start))
+		return c, err
+	}
+	for _, tc := range requests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// a deferred recover() sees nothing: the run stops with the fatal error, out never set
+			src := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n" +
+				"recovered := try(func() { " + tc.src + " })\nout = \"recovered\"\n_ := recovered"
+			c, err := run(t, src, vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			require.Equal(t, errs.CategorySystem.String(), rt.Category.String())
+			want := tc.op + " the run would hold more than 1048576 bytes (MaxMemory): a request of "
+			require.True(t, strings.Contains(rt.Message, want), "%q lacks %q", rt.Message, want)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+		})
+	}
+
+	t.Run("past MaxSequenceLen stays invalid_value", func(t *testing.T) {
+		t.Parallel()
+		src := `
+try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e.kind() } }(); result = f() }
+out = [
+	try(func(){ return "a" * 5_000_000_000 }),
+	try(func(){ return [0] * 5_000_000_000 }),
+	try(func(){ return "x".pad_start(5_000_000_000) }),
+	try(func(){ xs := [1]; return xs[?0..5_000_000_000] }),
+	try(func(){ return array(0..5_000_000_000) }),
+]`
+		for _, l := range []vm.Limits{{}, {MaxMemory: limit}} {
+			c, err := run(t, src, l)
+			require.NoError(t, err)
+			got := c.MustGet("out")
+			require.Equal(t, `["invalid_value", "invalid_value", "invalid_value", "invalid_value", "invalid_value"]`, got.String())
+		}
+	})
+
+	t.Run("a request that fits runs", func(t *testing.T) {
+		t.Parallel()
+		c, err := run(t, `out = ("a" * 1000).len()`, vm.Limits{MaxMemory: limit})
+		require.NoError(t, err)
+		require.Equal(t, int64(1000), int64(c.MustGet("out").Data))
+	})
+
+	t.Run("O0 and O3 agree", func(t *testing.T) {
+		t.Parallel()
+		// a fold is code, outside the budget: the optimizer folds only small results, so the run charges this one
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
+			sc := kavun.NewScript([]byte(`out = "a" * 10_000_000`), "out")
+			sc.SetOptimizationConfig(oc)
+			c, err := sc.Compile()
+			require.NoError(t, err)
+			m, err := vm.NewVM(vm.Limits{MaxMemory: limit})
+			require.NoError(t, err)
+			err = c.Run(m)
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+		}
+	})
+
+	t.Run("through Eval", func(t *testing.T) {
+		t.Parallel()
+		_, err := kavun.Eval(context.Background(), `"a" * 4_000_000_000`, nil, kavun.WithLimits(kavun.Limits{MaxMemory: limit}))
+		var rt *kavun.RuntimeError
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+		require.True(t, rt.Fatal)
+	})
+}
+
+// TestMemoryLimitHeld pins the measurement of what a run holds (vm/limits.go measureHeld, core/held.go): growth that
+// holds more than MaxMemory raises the fatal memory_limit — naming the operation, past every recover() — however it
+// grows, in many small steps included; churn that builds and drops far more than the limit in total runs; a body
+// shared by many values counts once; Usage.PeakHeld is close to what a known structure holds, 0 without a limit;
+// cycles and deep nesting are walked; two runs walking one shared frozen value at once do not race.
+func TestMemoryLimitHeld(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	try := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	run := func(t *testing.T, src string, l vm.Limits, names ...string) (*kavun.Compiled, *vm.VM, error) {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src), append([]string{"out"}, names...)...).Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		require.True(t, time.Since(start) < 10*time.Second, "took %v", time.Since(start))
+		return c, m, err
+	}
+
+	// each would build about 100 MB, holding all of it: refused once the run holds about 1 MB
+	growth := []struct{ name, src, op string }{
+		{"string + loop", `t := ""; for i := 0; i < 100_000; i++ { t = t + ("x" * 1000) }`, "(+)"},
+		{"array + loop", `t := []; for i := 0; i < 5_000_000; i++ { t = t + [i] }`, "(+)"},
+		{"array push_in_place", `t := []; for i := 0; i < 5_000_000; i++ { t.push_in_place(i) }`, "(push_in_place)"},
+		{"bytes push_in_place", `t := bytes(""); for i := 0; i < 100_000_000; i++ { t.push_in_place(1) }`, "(push_in_place)"},
+		{"runes push_in_place", `t := runes(""); for i := 0; i < 25_000_000; i++ { t.push_in_place('a') }`, "(push_in_place)"},
+		{"dict growth by writes", `d := dict(); for i := 0; i < 2_000_000; i++ { d[string(i)] = i }`, ""},
+		{"record growth by writes", `r := {}; for i := 0; i < 2_000_000; i++ { r[string(i)] = i }`, ""},
+		{"closure chain", `f := func() { return 0 }; for i := 0; i < 2_000_000; i++ { g := f; f = func() { return g() + 1 } }`, ""},
+		{"list of strings", `xs := []; for i := 0; i < 1_000_000; i++ { xs.push_in_place("x" * 100) }`, ""},
+		{"nested arrays", `x := []; for i := 0; i < 2_000_000; i++ { x = [x, i] }`, ""},
+		{"array map result", `out = ([0] * 100_000).map(func(x) { return x })`, ""},
+	}
+	for _, tc := range growth {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := try + "recovered := try(func() { " + tc.src + " })\nout = \"recovered\"\n_ := recovered"
+			c, m, err := run(t, src, vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			require.Equal(t, errs.CategorySystem.String(), rt.Category.String())
+			require.True(t, strings.HasPrefix(rt.Message, tc.op) && strings.Contains(rt.Message, "1048576"), "%q", rt.Message)
+			require.True(t, strings.Contains(rt.Message, " the run holds about ") || strings.Contains(rt.Message, " the run would hold more than "), "%q", rt.Message)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+			require.True(t, m.Usage().PeakHeld <= 2*limit, "measured %d", m.Usage().PeakHeld)
+		})
+	}
+
+	// each builds and drops at least 100 × the limit, holding little at any time
+	churn := []struct{ name, src string }{
+		{"arrays", `for i := 0; i < 1000; i++ { t := [0] * 10_000; out = t.len() }`},
+		{"strings", `for i := 0; i < 2000; i++ { s := "x" * 100_000; out = s.len() }`},
+		{"string + kept small", `t := ""; for i := 0; i < 100_000; i++ { t = (t + ("x" * 1000))[?-2000:] }; out = t.len()`},
+		{"dicts", `for i := 0; i < 4000; i++ { d := dict(); for j := 0; j < 500; j++ { d[string(j)] = j }; out = d.len() }`},
+		{"closures", `for i := 0; i < 400_000; i++ { a := [i] * 10; f := func() { return a }; out = f() }`},
+	}
+	for _, tc := range churn {
+		t.Run("churn "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, m, err := run(t, tc.src, vm.Limits{MaxMemory: limit})
+			require.NoError(t, err)
+			u := m.Usage()
+			require.True(t, u.Allocated >= 100*limit, "built %d bytes in all", u.Allocated)
+			require.True(t, u.PeakHeld > 0 && u.PeakHeld <= limit, "measured %d", u.PeakHeld)
+		})
+	}
+
+	t.Run("a shared body counts once", func(t *testing.T) {
+		t.Parallel()
+		// 1000 references to one 100 000-element array (2.4 MB) and to one 1 MB string: about 2.4 MB + 1 MB + 2 × 1000
+		// elements, not 1000 times each
+		src := `big := [0] * 100_000; s := "x" * 1_000_000; xs := [big] * 1000; ys := [s] * 1000; out = [xs.len(), ys.len()]`
+		_, m, err := run(t, src, vm.Limits{MaxMemory: 64 << 20})
+		require.NoError(t, err)
+		want := core.ArrayFootprint(100_000) + core.StringFootprint(1_000_000) + 2*core.ArrayFootprint(1000)
+		got := m.Usage().PeakHeld
+		require.True(t, got >= want/2 && got <= want*3/2, "measured %d, want about %d", got, want)
+	})
+
+	t.Run("PeakHeld is close to what a known structure holds", func(t *testing.T) {
+		t.Parallel()
+		// 1000 rows of a 3-field record holding a 100-octet string, an int and a 10-element array
+		src := `rows := []; for i := 0; i < 1000; i++ { rows.push_in_place({name: "n" * 100 + string(i % 10), n: i, xs: [i] * 10}) }; out = rows.len()`
+		row := core.MapFootprint(3, 6) + core.StringFootprint(101) + core.ArrayFootprint(10)
+		want := core.ArrayFootprint(1000) + 1000*row
+		_, m, err := run(t, src, vm.Limits{MaxMemory: 64 << 20})
+		require.NoError(t, err)
+		got := m.Usage().PeakHeld
+		require.True(t, got >= want/2 && got <= want*3/2, "measured %d, want about %d", got, want)
+		_, m, err = run(t, src, vm.Limits{})
+		require.NoError(t, err)
+		require.Equal(t, int64(0), m.Usage().PeakHeld)
+	})
+
+	t.Run("the host's bindings are held by the run", func(t *testing.T) {
+		t.Parallel()
+		c, err := kavun.NewScript([]byte(`out = [1, 2]`), "out", "big").Compile()
+		require.NoError(t, err)
+		require.NoError(t, c.Set("big", core.NewArrayValue(make([]core.Value, 100_000), false)))
+		m, err := vm.NewVM(vm.Limits{MaxMemory: limit})
+		require.NoError(t, err)
+		err = c.Run(m)
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+		require.True(t, strings.Contains(rt.Message, "the run holds about "), "%q", rt.Message)
+	})
+
+	t.Run("cycles and deep nesting are walked", func(t *testing.T) {
+		t.Parallel()
+		src := `
+a := [1]; a.push_in_place(a)
+d := dict(); d["self"] = d; d["a"] = a
+f := undefined; f = func() { return [f, a, d] }
+x := []
+for i := 0; i < 9000; i++ { x = [x] }
+for i := 0; i < 200; i++ { t := [0] * 10_000 }
+out = 1`
+		_, m, err := run(t, src, vm.Limits{MaxMemory: 64 << 20})
+		require.NoError(t, err)
+		got := m.Usage().PeakHeld
+		require.True(t, got >= 9000*core.ArrayFootprint(1), "measured %d", got)
+	})
+
+	t.Run("two runs walk one shared frozen value at once", func(t *testing.T) {
+		t.Parallel()
+		elems := make([]core.Value, 1000)
+		row := core.NewArrayValue([]core.Value{core.NewStringValue(strings.Repeat("x", 2000)), core.IntValue(1)}, true)
+		for i := range elems {
+			elems[i] = row
+		}
+		shared := core.NewArrayValue(elems, true)
+		c, err := kavun.NewScript([]byte(`for i := 0; i < 300; i++ { t := [0] * 10_000; out = [t.len(), big.len()] }`), "out", "big").Compile()
+		require.NoError(t, err)
+		var wg sync.WaitGroup
+		errsOut := make([]error, 4)
+		peaks := make([]int64, 4)
+		for i := range 4 {
+			ci, err := c.Clone()
+			require.NoError(t, err)
+			require.NoError(t, ci.Set("big", shared))
+			m, err := vm.NewVM(vm.Limits{MaxMemory: limit})
+			require.NoError(t, err)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				errsOut[i] = ci.Run(m)
+				peaks[i] = m.Usage().PeakHeld
+			}()
+		}
+		wg.Wait()
+		for i := range 4 {
+			require.NoError(t, errsOut[i])
+			require.True(t, peaks[i] >= core.ArrayFootprint(1000)+core.StringFootprint(2000), "measured %d", peaks[i])
+		}
+	})
+}
+
+// TestMemoryLimitInFlight pins the budget where the walk of what a run holds alone would not see the growth: a deep
+// copy of a shared structure (charged cumulatively, per occurrence), the results a native keeps across its callbacks
+// (walk roots), an error message rendering a shared payload (capped), and the recursive walks over a structure that
+// shares its parts (polling the run's abort).
+func TestMemoryLimitInFlight(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	try := "try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }\n"
+	run := func(t *testing.T, src string, l vm.Limits, deadline time.Duration) (*kavun.Compiled, *vm.VM, error, time.Duration) {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src), "out").Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), deadline)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		return c, m, err, time.Since(start)
+	}
+
+	// each would build or keep far more than the limit (most of them hundreds of MB): refused once the run holds
+	// about 1 MB, fatal (no recover() sees it), fast
+	refused := []struct{ name, src, op string }{
+		{"copy of a shared array", `b := [0] * 10_000; ys := [b] * 2000; ys.copy()`, "(copy)"},
+		{"freeze of a shared array", `b := [0] * 10_000; ys := [b] * 2000; ys.freeze()`, "(copy)"},
+		{"copy of a dict holding a shared array", `b := [0] * 10_000; ys := [b] * 2000; copy({a: ys})`, "(copy)"},
+		{"copy of an error holding a shared array", `b := [0] * 10_000; ys := [b] * 2000; error(ys).copy()`, "(copy)"},
+		{"copy of a shared bytes", `b := bytes("x" * 10_000); ys := [b] * 2000; ys.copy()`, "(copy)"},
+		{"copy of a shared tree", `a := [1]; for i in 0..30 { a = [a, a] }; a.copy()`, "(copy)"},
+		{"map results", `([0] * 10_000).map(func(x) { return [x] * 100 })`, ""},
+		{"map results of strings", `xs := [0] * 2000; xs.map(func(x) { return "y" * 100_000 })`, ""},
+		{"flat_map results", `([0] * 2000).flat_map(func(x) { return ["y" * 100_000] })`, ""},
+		{"sort_by keys", `([0] * 2000).sort_by(func(x) { return "y" * 100_000 })`, ""},
+		{"unique_by keys", `range(0, 2000).array().unique_by(func(x) { return string(x) + "y" * 100_000 })`, ""},
+		{"unique_by_in_place keys", `xs := range(0, 2000).array(); xs.unique_by_in_place(func(x) { return string(x) + "y" * 100_000 })`, ""},
+		{"group_by keys", `range(0, 2000).array().group_by(func(x) { return string(x) + "y" * 100_000 })`, ""},
+		{"count_by keys", `range(0, 2000).array().count_by(func(x) { return string(x) + "y" * 100_000 })`, ""},
+		{"dict map results", `d := dict(); for i := 0; i < 2000; i++ { d[string(i)] = i }; d.map(func(k) { return "y" * 100_000 })`, ""},
+		{"render estimate of a shared tree", `a := [1]; for i in 0..32 { a = [a, a] }; format(a)`, "(format)"},
+		{"f-string estimate of a shared tree", `a := [1]; for i in 0..32 { a = [a, a] }; x := f"{a}"`, "(f-string)"},
+		{"reduce accumulator", `([0] * 100_000).reduce("", func(acc, x) { return acc + ("y" * 1000) })`, ""},
+		{"reduce accumulator, builtin callback", `xs := ["y" * 1000] * 100_000; xs.reduce([], func(acc, x) { return acc + [x * 10] })`, ""},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := try + "recovered := try(func() { " + tc.src + " })\nout = \"recovered\"\n_ := recovered"
+			c, m, err, took := run(t, src, vm.Limits{MaxMemory: limit}, 30*time.Second)
+			require.True(t, took < 10*time.Second, "took %v", took)
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			require.True(t, strings.HasPrefix(rt.Message, tc.op) && strings.Contains(rt.Message, "1048576"), "%q", rt.Message)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%v", c.MustGet("out"))
+			require.True(t, m.Usage().PeakHeld <= 2*limit, "measured %d", m.Usage().PeakHeld)
+			// refused while it grows, not once a last charge sees the whole of it
+			require.True(t, m.Usage().Allocated <= 16*limit, "charged %d", m.Usage().Allocated)
+		})
+	}
+
+	t.Run("a copy that fits is made", func(t *testing.T) {
+		t.Parallel()
+		_, _, err, _ := run(t, `b := [0] * 1000; ys := [b] * 20; out = ys.copy().len()`, vm.Limits{MaxMemory: limit}, 30*time.Second)
+		require.NoError(t, err)
+	})
+
+	// a payload that renders far larger than it holds: the message stops at core.MaxMessageLen, the payload itself
+	// reaches the host whole
+	t.Run("an error message renders its payload capped", func(t *testing.T) {
+		t.Parallel()
+		tree := `s := "x" * 1000; a := [s]; for i in 0..20 { a = [a, a] }; `
+		for _, raise := range []string{`raise(error(a))`, `raise(a)`, `require(false, a)`, `raise(error(error(a)))`} {
+			_, _, err, took := run(t, tree+raise, vm.Limits{}, 30*time.Second)
+			require.True(t, took < 5*time.Second, "%s took %v", raise, took)
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.True(t, len(rt.Message) <= core.MaxMessageLen+len("error: ")+len(core.MessageCut), "%s: %d octets", raise, len(rt.Message))
+			require.True(t, strings.HasSuffix(rt.Message, core.MessageCut), "%s: %q", raise, rt.Message[len(rt.Message)-40:])
+			p := rt.Payload
+			for p.Type == value.Error {
+				p = (*core.Error)(p.Ptr).Payload
+			}
+			require.Equal(t, value.Array, p.Type)
+			for depth := 0; depth < 21; depth++ { // the payload is the whole tree
+				elems := (*core.Array)(p.Ptr).Elements
+				require.Equal(t, 2-btoi(depth == 20), len(elems))
+				p = elems[0]
+			}
+			require.Equal(t, value.String, p.Type)
+		}
+		// a short payload is the message as it was
+		_, _, err, _ := run(t, `raise(error([1, "a"]))`, vm.Limits{}, 30*time.Second)
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, `[1, "a"]`, rt.Message)
+		// a text payload is cut at the cap too, and recovered as raised
+		_, _, err, _ = run(t, `raise(error("y" * 1_000_000))`, vm.Limits{}, 30*time.Second)
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, core.MaxMessageLen+len(core.MessageCut), len(rt.Message))
+		s, _ := rt.Payload.AsString()
+		require.Equal(t, 1_000_000, len(s))
+		c, _, err, took := run(t, try+tree+`e := try(func() { raise(error(a)) }); out = e.value() == a`, vm.Limits{}, 30*time.Second)
+		require.NoError(t, err)
+		require.True(t, took < 5*time.Second, "took %v", took)
+		require.True(t, c.MustGet("out").Equal(core.True), "%v", c.MustGet("out"))
+		// a key a read missed
+		_, _, err, _ = run(t, `d := dict(); k := "x" * 1_000_000; d[k]`, vm.Limits{}, 30*time.Second)
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindKeyNotFound, rt.Kind)
+		require.True(t, len(rt.Message) < core.MaxMessageLen+200 && strings.Contains(rt.Message, core.MessageCut), "%d octets", len(rt.Message))
+	})
+
+	// 2^33 parts walked part by part: without a limit only the run's deadline stops them
+	t.Run("walks over a shared structure observe the deadline", func(t *testing.T) {
+		t.Parallel()
+		tree := `a := [1]; b := [1]; for i in 0..32 { a = [a, a]; b = [b, b] }; `
+		for _, op := range []string{`out = a == b`, `out = a != b`, `out = [a].contains(b)`, `out = b in [a]`, `out = format(a)`, `out = a.format()`, `out = f"{a}"`, `out = import("json").encode(a)`} {
+			c, _, err, took := run(t, tree+op, vm.Limits{}, 500*time.Millisecond)
+			require.True(t, errors.Is(err, context.DeadlineExceeded), "%s: %v", op, err) // the abort: RunContext answers the context's error
+			require.True(t, took < 3*time.Second, "%s took %v", op, took)
+			require.True(t, c.MustGet("out").Type == value.Undefined, "%s", op)
+		}
+		// a copy allocates as it walks: stopped by the deadline or by a generous limit, whichever comes first
+		_, _, err, took := run(t, tree+`out = a.copy()`, vm.Limits{MaxMemory: 64 << 20}, 20*time.Millisecond)
+		var rt *vm.RuntimeError
+		require.True(t, errors.Is(err, context.DeadlineExceeded) || errors.As(err, &rt) && rt.Kind == errs.KindMemoryLimit, "%v", err)
+		require.True(t, took < 3*time.Second, "copy took %v", took)
+	})
+}
+
+// TestMemoryLimitAccuracy pins that what the walk counts is what the run keeps alive: a short piece of a long string
+// is a copy (the source can go), a view counts all of its source's storage, a dict iterator its map, a regex its
+// compiled program — each refused under a limit it would pass if counted at its own size; and the charges' accuracy:
+// an error message built from a Go error is capped, a render is charged about its text.
+func TestMemoryLimitAccuracy(t *testing.T) {
+	t.Parallel()
+	const limit = 1 << 20
+	run := func(t *testing.T, src string, l vm.Limits) (*kavun.Compiled, *vm.VM, error) {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src), "out").Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		start := time.Now()
+		err = c.RunContext(ctx, m)
+		require.True(t, time.Since(start) < 10*time.Second, "took %v", time.Since(start))
+		return c, m, err
+	}
+
+	// each keeps a little of many big values whose rest it drops: counted at what it keeps alive, refused
+	refused := []struct{ name, src string }{
+		{"bytes slice_view", `xs := []; for i := 0; i < 200; i++ { b := bytes("x" * 100_000); xs.push_in_place(b.slice_view(0, 1)) }`},
+		{"runes slice_view", `xs := []; for i := 0; i < 200; i++ { r := runes("x" * 30_000); xs.push_in_place(r.slice_view(0, 1)) }`},
+		{"array slice_view", `xs := []; for i := 0; i < 100; i++ { b := [0] * 10_000; xs.push_in_place(b.slice_view(0, 1)) }`},
+		{"array chunk_view", `xs := []; for i := 0; i < 100; i++ { b := [0] * 10_000; xs.push_in_place(b.chunk_view(5_000)[1].slice_view(0, 1)) }`},
+		{"view of a view", `xs := []; for i := 0; i < 100; i++ { b := [0] * 10_000; xs.push_in_place(b.slice_view(1, 3).slice_view(0, 1)) }`},
+		{"iterator over a dropped view", `f := func(n) { if n == 0 { return 0 }; for x in ([0] * 10_000).slice_view(0, 1) { r := f(n - 1); return r } }; out = f(100)`},
+		{"dict iterator over a dropped dict", `f := func(n) { if n == 0 { return 0 }; d := dict(); d[("k" * 100_000) + string(n)] = 0; for k in d { d = undefined; k = 0; r := f(n - 1); return r } }; out = f(100)`},
+		{"regex programs", `xs := []; for i := 0; i < 200; i++ { xs.push_in_place(regex(("a" * 2_000) + string(i))) }`},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, m, err := run(t, tc.src, vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			require.True(t, rt.Fatal, "memory_limit is fatal")
+			require.True(t, strings.HasPrefix(rt.Message, "(") && strings.Contains(rt.Message, "1048576"), "%q", rt.Message)
+			require.True(t, m.Usage().PeakHeld <= 2*limit, "measured %d", m.Usage().PeakHeld)
+		})
+	}
+
+	// each keeps one short piece of each of 100 strings of 30 000 octets: a copy, the strings dropped — the run
+	// holds little, and says so (the real heap: TestMemoryLimitRealHeap)
+	t.Run("a short piece of a long string is a copy", func(t *testing.T) {
+		t.Parallel()
+		for _, piece := range substringPieces {
+			src := `path := import("path")
+re := regex("[0-9]+")
+xs := []
+for i := 0; i < 100; i++ { s := string(i) + ",\n" + ("x" * 30_000) + "/a"; xs.push_in_place(` + piece + `) }
+out = xs[99]`
+			c, m, err := run(t, src, vm.Limits{MaxMemory: limit})
+			require.NoError(t, err, piece)
+			out, _ := c.MustGet("out").AsString()
+			require.True(t, len(out) < 10, "%s answered %d octets", piece, len(out))
+			require.True(t, m.Usage().PeakHeld < limit/2, "%s: measured %d", piece, m.Usage().PeakHeld)
+		}
+		// only the whole string shares its octets: a piece of most of it is a copy too
+		c, _, err := run(t, `s := "x" * 100_000; out = [s, s[0:], s[0:99_999], s.trim("y")]`, vm.Limits{})
+		require.NoError(t, err)
+		parts := (*core.Array)(c.MustGet("out").Ptr).Elements
+		data := func(v core.Value) *byte { return unsafe.StringData(*(*string)(v.Ptr)) }
+		require.True(t, data(parts[1]) == data(parts[0]), "the whole slice shares")
+		require.True(t, data(parts[3]) == data(parts[0]), "a no-op trim answers the receiver")
+		require.True(t, data(parts[2]) != data(parts[0]), "a piece of most of it is a copy")
+
+		// a piece of a small source (at most core.SmallStringShare octets) shares it; of a longer one it is a copy
+		small := `a := "y" * ` + strconv.Itoa(core.SmallStringShare) + `; b := a + "y"; out = [a, a[1:3], a.remove_prefix("y"), b, b[1:3]]`
+		c, _, err = run(t, small, vm.Limits{})
+		require.NoError(t, err)
+		parts = (*core.Array)(c.MustGet("out").Ptr).Elements
+		inside := func(v, src core.Value) bool {
+			p, lo := uintptr(unsafe.Pointer(data(v))), uintptr(unsafe.Pointer(data(src)))
+			return p >= lo && p < lo+uintptr(len(*(*string)(src.Ptr)))
+		}
+		require.True(t, inside(parts[1], parts[0]), "a piece of a small source shares it")
+		require.True(t, inside(parts[2], parts[0]), "a member's piece of a small source shares it")
+		require.True(t, !inside(parts[4], parts[3]), "a piece of a source past SmallStringShare is a copy")
+
+		// the walk counts every string as at least SmallStringShare octets: what a shared piece of a small source
+		// may keep alive
+		var w core.HeldWalker
+		w.Begin(nil)
+		w.Add(core.NewStringValue("y"))
+		require.Equal(t, core.StringHeaderSize+int64(core.SmallStringShare), w.Held())
+		w.Begin(nil)
+		w.Add(core.NewStringValue(strings.Repeat("y", 100)))
+		require.Equal(t, core.StringHeaderSize+100, w.Held())
+	})
+
+	// a chain of pieces, each half of the one before: every piece its own copy, so the 1 MB sources go (a relative
+	// sharing rule would keep each alive behind its 1-octet end; the real heap: TestMemoryLimitRealHeap)
+	t.Run("a chain of halves holds its last piece", func(t *testing.T) {
+		t.Parallel()
+		_, m, err := run(t, substringChain, vm.Limits{MaxMemory: 4 << 20})
+		require.NoError(t, err)
+		require.True(t, m.Usage().PeakHeld < 2<<20, "measured %d", m.Usage().PeakHeld)
+	})
+
+	t.Run("what a view keeps alive is counted once", func(t *testing.T) {
+		t.Parallel()
+		// one 40 000-element source dropped, 40 000 one-element views of it: the storage once, a header per view
+		src := `vs := ([0] * 40_000).chunk_view(1); out = vs.len()`
+		_, m, err := run(t, src, vm.Limits{MaxMemory: 64 << 20})
+		require.NoError(t, err)
+		want := core.ArrayFootprint(40_000) + core.ArrayFootprint(40_000) + 40_000*core.ArrayHeaderSize
+		got := m.Usage().PeakHeld
+		require.True(t, got >= want*3/4 && got <= want*3/2, "measured %d, want about %d", got, want)
+	})
+
+	// in-place growth that reallocates charges the new storage before the append: the run is stopped near the limit,
+	// never past it by a body's spare capacity (the bound: one pacing floor, MaxMemory / 64 at least 64 KB, twice)
+	t.Run("growth that reallocates is charged before it", func(t *testing.T) {
+		t.Parallel()
+		const limit = 4 << 20
+		for _, src := range []string{
+			`b := bytes(); for i := 0; i < 100_000; i++ { b.concat_in_place(bytes("y" * 20_000)) }`,
+			`b := runes(); for i := 0; i < 100_000; i++ { b.concat_in_place(runes("y" * 5_000)) }`,
+			`b := []; for i := 0; i < 100_000_000; i++ { b.push_in_place(i) }`,
+			`b := []; for i := 0; i < 100_000_000; i++ { b.insert_in_place(b.len(), i) }`,
+			`d := dict(); for i := 0; i < 100_000_000; i++ { d[string(i)] = i }`,
+			`r := {}; for i := 0; i < 100_000_000; i++ { r[string(i)] = i }`,
+			// every old storage stays alive behind a view of it
+			`b := bytes("x" * 1000); vs := []; for i := 0; i < 1000; i++ { vs.push_in_place(b.slice_view(0, 1)); b.concat_in_place(bytes("y" * 20_000)) }`,
+			`b := [0] * 100; vs := []; for i := 0; i < 1000; i++ { vs.push_in_place(b.slice_view(0, 1)); b.concat_in_place([0] * 1000) }`,
+		} {
+			_, m, err := run(t, src, vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt) && rt.Kind == errs.KindMemoryLimit, "%s: %v", src, err)
+			require.True(t, m.Usage().PeakHeld <= limit+limit/32, "%s: measured %d", src, m.Usage().PeakHeld)
+		}
+	})
+
+	// the run's last allocation is measured too: the end measurement runs whenever something was charged after the
+	// last check, the request that check let through included
+	t.Run("PeakHeld includes the last allocation", func(t *testing.T) {
+		t.Parallel()
+		_, m, err := run(t, `out = "a" * 3_000_000`, vm.Limits{MaxMemory: 16 << 20})
+		require.NoError(t, err)
+		got := m.Usage().PeakHeld
+		require.True(t, got >= 3_000_000 && got < 3_200_000, "measured %d", got)
+	})
+
+	t.Run("an error message built from a Go error is capped", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := run(t, `regex(("a" * 1_000_000) + "(")`, vm.Limits{})
+		var rt *vm.RuntimeError
+		require.True(t, errors.As(err, &rt), "%v", err)
+		require.Equal(t, errs.KindConversion, rt.Kind)
+		require.True(t, len(rt.Message) <= core.MaxMessageLen+len(core.MessageCut), "%d octets", len(rt.Message))
+		require.True(t, strings.HasSuffix(rt.Message, core.MessageCut), "%q", rt.Message[len(rt.Message)-40:])
+		require.Equal(t, errs.MaxMessageLen, core.MaxMessageLen)
+		require.Equal(t, errs.MaxMessageLen+len(errs.MessageCut), len(errs.CapMessage(strings.Repeat("é", errs.MaxMessageLen))))
+		require.Equal(t, "short", errs.CapMessage("short"))
+	})
+
+	// Allocated of a render: about its text (charged once up to 64 KB), a small factor of it above (the estimate
+	// charged whole, doubling, as it grows)
+	t.Run("a render is charged about its text", func(t *testing.T) {
+		t.Parallel()
+		charged := func(build, render string) int64 {
+			_, m, err := run(t, build+"; out = 0", vm.Limits{})
+			require.NoError(t, err)
+			base := m.Usage().Allocated
+			c, m, err := run(t, build+"; out = "+render+".len()", vm.Limits{})
+			require.NoError(t, err)
+			n, _ := c.MustGet("out").AsInt()
+			got := m.Usage().Allocated - base
+			require.True(t, got > 0, "%s charged nothing", render)
+			return got * 100 / n // percent of the text
+		}
+		pct := charged(`xs := [1] * 20_000`, `xs.format()`)
+		require.True(t, pct >= 50 && pct <= 150, "charged %d%% of the text", pct)
+		pct = charged(`xs := ["abc", 12345, true, undefined] * 2_000`, `format(xs)`)
+		require.True(t, pct >= 50 && pct <= 150, "charged %d%% of the text", pct)
+		pct = charged(`a := [1]; for i := 0; i < 18; i++ { a = [a, a] }`, `a.format()`)
+		require.True(t, pct >= 100 && pct <= 400, "charged %d%% of the text", pct)
+	})
+}
+
+// substringPieces are the expressions TestMemoryLimitAccuracy and TestMemoryLimitRealHeap keep, for each i, of
+// s := string(i) + ",\n" + ("x" * 30_000) + "/a": each a short piece of the long s, through every kind of path that
+// answers a substring (a slice, trim, split, cut, a regex match, a path function).
+var substringPieces = []string{
+	`s[0:1]`,
+	`s.slice(0, 2)`,
+	`s.trim_end("x", "/", "a")`,
+	`s.remove_suffix(("x" * 30_000) + "/a")`,
+	`s.take_while(func(c) { return c != ',' })`,
+	`s.trim_end_if(func(c) { return c != ',' })`,
+	`s.split_if(func(c) { return c == ',' })[0]`,
+	`s.split_once_if(func(c) { return c == ',' })[0]`,
+	`s.split_lines()[0]`,
+	`s.cut(1)[0]`,
+	`s.cut_exact(1, s.len() - 1)[0]`,
+	`re.match_first(s).text`,
+	`re.split(s)[1][0:1]`,
+	`path.base(s)`,
+	`path.ext(s + ".t")`,
+	`s.format(".2")`,
+	`f"{s:.2}"`,
+}
+
+// substringChain keeps the last of 20 halvings of each of 100 strings of 1 MB.
+const substringChain = `xs := []
+for i := 0; i < 100; i++ {
+  s := ("x" * 1_048_576) + string(i % 10)
+  for k := 0; k < 20; k++ { s = s[0:s.len() / 2] }
+  xs.push_in_place(s)
+}
+out = xs`
+
+// TestMemoryLimitRealHeap measures the process heap (serial: runtime.ReadMemStats sees every running test) that a run
+// keeping short pieces of long strings leaves alive: about what the walk counts, not the long strings.
+func TestMemoryLimitRealHeap(t *testing.T) {
+	heap := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		return int64(ms.HeapAlloc)
+	}
+	const limit = 1 << 20
+	keeps := func(src string, l vm.Limits) int64 {
+		c, err := kavun.NewScript([]byte(src), "out").Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(l)
+		require.NoError(t, err)
+		before := heap()
+		require.NoError(t, c.Run(m))
+		kept := heap() - before
+		runtime.KeepAlive(c)
+		return kept
+	}
+	kept := keeps(substringChain, vm.Limits{MaxMemory: 4 << 20})
+	require.True(t, kept < limit, "a chain of halves keeps %d bytes alive (the sources were 100 MB)", kept)
+	// 30 caught misses of 300 KB keys: each error's message is capped (64 KB) and its hint keeps no copy of the key
+	kept = keeps(`try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+L := []
+d := dict()
+r := {a: 1}
+for i := 0; i < 15; i++ {
+  k := "k" * 300_000 + string(i)
+  L.push_in_place(try(func() { return d[k] }), try(func() { return r[k] }))
+}
+out = L`, vm.Limits{MaxMemory: 4 << 20})
+	require.True(t, kept < 3<<20, "30 missed keys keep %d bytes alive (the keys were 9 MB)", kept)
+	for _, piece := range substringPieces {
+		src := `path := import("path")
+re := regex("[0-9]+")
+xs := []
+for i := 0; i < 100; i++ { s := string(i) + ",\n" + ("x" * 30_000) + "/a"; xs.push_in_place(` + piece + `) }
+out = xs`
+		c, err := kavun.NewScript([]byte(src), "out").Compile()
+		require.NoError(t, err)
+		m, err := vm.NewVM(vm.Limits{MaxMemory: limit})
+		require.NoError(t, err)
+		before := heap()
+		require.NoError(t, c.Run(m), piece)
+		kept := heap() - before // the 100 pieces, held by out
+		require.True(t, kept < limit, "%s keeps %d bytes alive (the strings were 3 MB)", piece, kept)
+		runtime.KeepAlive(c)
+	}
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func TestHookErrorsAreKinded(t *testing.T) {
@@ -19353,7 +20508,7 @@ out = [try(func(){ require([], "empty") }), try(func(){ require([1], "nonempty")
 func TestRequire_PayloadReachesHostTyped(t *testing.T) {
 	t.Parallel()
 	c := compile(t, `require(false, {field: "amount", reason: "must be positive"})`, nil)
-	err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	err := c.Run(defaultVM())
 	require.Error(t, err)
 
 	var re *kavun.RuntimeError
@@ -19384,7 +20539,7 @@ func TestErrorCategory_HostSide(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.src, func(t *testing.T) {
 			c := compile(t, tc.src, nil)
-			err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err := c.Run(defaultVM())
 			require.Error(t, err)
 			var re *kavun.RuntimeError
 			require.True(t, errors.As(err, &re))
@@ -19873,7 +21028,7 @@ func TestCallbackMember_Boundaries(t *testing.T) {
 	fatalRun := func(t *testing.T, src string) *kavun.RuntimeError {
 		t.Helper()
 		c := compile(t, src, nil)
-		err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		err := c.Run(defaultVM())
 		require.Error(t, err)
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
@@ -19977,7 +21132,8 @@ func TestStackOverflow_HostCallback_RespectsFrameLimit(t *testing.T) {
 	t.Parallel()
 	// Build a small VM with very few frames, then invoke a host-callback that
 	// wants to call back into the VM. Eventually exhaust frames.
-	machine := vm.NewVM(8, 1024) // tiny frame stack
+	machine, err := vm.NewVM(vm.Limits{MaxFrames: 8, StackSize: 1024}) // tiny frame stack
+	require.NoError(t, err)
 
 	var caller core.Value
 	callerFn := func(v core.VM, args []core.Value) (core.Value, error) {
@@ -20159,7 +21315,7 @@ func TestHostErrorBoundary_ErrorsIsWorks(t *testing.T) {
 	c, err := s.Compile()
 	require.NoError(t, err)
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	err = c.Run(machine)
 	require.Error(t, err)
 	require.True(t, errors.Is(err, errs.ErrDivisionByZero), "expected errors.Is(err, ErrDivisionByZero), got: %v", err)
@@ -20171,7 +21327,7 @@ func TestVM_Abort_StopsExecution(t *testing.T) {
 	c, err := s.Compile()
 	require.NoError(t, err)
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	// VM stopped cleanly via Abort: no error propagated.
 	require.NoError(t, runAborted(t, c, machine, 20*time.Millisecond))
 }
@@ -20191,7 +21347,7 @@ func TestVM_Abort_InsideCallbacks(t *testing.T) {
 		c, err := kavun.NewScript([]byte(src), "stop", "out", "after").Compile()
 		require.NoError(t, err)
 		require.NoError(t, c.Set("stop", stop))
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		out, err = c.Get("out")
 		require.NoError(t, err)
 		after, err = c.Get("after")
@@ -20246,7 +21402,7 @@ func TestVM_Clear_ZerosOutSlots(t *testing.T) {
 	c, err := s.Compile()
 	require.NoError(t, err)
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	require.NoError(t, c.Run(machine))
 	// Should not panic, should not leak references.
 	machine.Clear()
@@ -20255,7 +21411,7 @@ func TestVM_Clear_ZerosOutSlots(t *testing.T) {
 
 func TestVM_ReuseAfterAbort(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	// 1: abort an infinite loop
 	s1 := kavun.NewScript([]byte(`for true { _ = 1 }`))
 	c1, err := s1.Compile()
@@ -20274,7 +21430,7 @@ func TestVM_ReuseAfterAbort(t *testing.T) {
 
 func TestRunContext_CancelMidExecution(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	s := kavun.NewScript([]byte(`for true {}`))
 	c, err := s.Compile()
 	require.NoError(t, err)
@@ -20299,7 +21455,7 @@ func worldScript(t *testing.T, src string, names ...string) *kavun.Compiled {
 
 // worldVM is a fresh VM with every module granted.
 func worldVM() *vm.VM {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.AllowAllModules()
 	return machine
 }
@@ -22842,7 +23998,7 @@ out.push_in_place(xs...)
 	require.NoError(t, decoded.Decode(bytes.NewReader(buf.Bytes()), nil))
 
 	globals := make([]core.Value, vm.GlobalsSize)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.Reset(decoded, globals)
 	require.NoError(t, machine.Run())
 	sym, _, ok := symTable.Resolve("out", false)
@@ -22897,7 +24053,7 @@ out := [math.hypot(3, 4), yf.string(), type_name(yf), [1, 2].len(), 'x', 1.5]
 	require.NoError(t, decoded.Decode(bytes.NewReader(buf.Bytes()), nil))
 
 	globals := make([]core.Value, vm.GlobalsSize)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.Reset(decoded, globals)
 	require.NoError(t, machine.Run())
 	sym, _, ok := symTable.Resolve("out", false)
@@ -23357,7 +24513,7 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 	require.NoError(t, compiled.Set("lo", core.IntValue(7)))
 	setErr := compiled.Set("max", host)
 	require.True(t, setErr != nil && setErr.Error() == "binding for variable 'max' not found", setErr)
-	require.NoError(t, compiled.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, compiled.Run(defaultVM()))
 	out, _ := compiled.Get("out")
 	require.Equal(t, "[3, 3, 7]", out.String())
 
@@ -23833,7 +24989,7 @@ out = [status.pending, undefined, true, false, byte(0), b'A', b'\xff', '\x00', '
 `
 	c, err := kavun.NewScript([]byte(src), "out").Compile()
 	require.NoError(t, err)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	require.NoError(t, c.Run(machine))
 	out, _ := c.Get("out")
 	samples, _ := out.AsArray()
@@ -24061,7 +25217,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 `
 	c, err := kavun.NewScript([]byte(src), "out", "probe").Compile()
 	require.NoError(t, err)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	require.NoError(t, c.Run(machine))
 	out, _ := c.Get("out")
 	samples, _ := out.AsArray()
@@ -24103,13 +25259,13 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 					return fi
 				},
 				invoke: func(args []core.Value) (core.Value, error) {
-					r, err := recv.Copy(true)
+					r, err := recv.Copy(nil, true)
 					require.NoError(t, err)
 					r.Immutable = false
 					return r.CallMember(machine, mid, mid.String(), args)
 				},
 				invokeOn: func(m core.VM, args []core.Value) (core.Value, error) {
-					r, err := recv.Copy(true)
+					r, err := recv.Copy(m, true)
 					if err != nil {
 						return core.Undefined, fmt.Errorf("copying the receiver: %w", err) // no require off the test's goroutine
 					}
@@ -24183,7 +25339,7 @@ probe = [status.shipped, 1.5, decimal("1.5"), time("2026-01-02T03:04:05Z"), d"20
 		if err != nil {
 			return nil, err
 		}
-		m := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		m := defaultVM()
 		return m, cc.Run(m)
 	}
 	return entries, nativeProbeValues(probeBuilt), newVM
@@ -24389,7 +25545,7 @@ func TestMultiFormCoverage(t *testing.T) {
 			t.Errorf("row %s: does not compile: %v", r.key, err)
 			continue
 		}
-		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine := defaultVM()
 		machine.AllowAllModules()
 		if err := compiled.Run(machine); err != nil {
 			t.Errorf("row %s: %v", r.key, err)
@@ -24741,7 +25897,7 @@ func probeNatives(t *testing.T) (natives []probeNative, values []core.Value, ski
 			require.NoError(t, err, "%s: receiver %s", c.label, exc.recv)
 			require.True(t, recv.Type == c.typ, "%s: receiver %s is a %s", c.label, exc.recv, recv.TypeName())
 			mid, name := member.Lookup(c.name), c.name
-			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine := defaultVM()
 			machine.AllowAllModules()
 			invoke = func(args []core.Value) (core.Value, error) {
 				r, err := probeEval(exc.recv, nil, nil) // evaluated per call: a fresh receiver (a generator's state, too)
@@ -24795,7 +25951,7 @@ func nativeProbeValues(built []core.Value) []core.Value {
 func probeFresh(v core.Value) core.Value {
 	switch v.Type {
 	case value.Runes, value.Bytes, value.Array, value.Dict, value.Record:
-		c, err := v.Copy(true)
+		c, err := v.Copy(nil, true)
 		if err != nil {
 			panic(err)
 		}
@@ -24973,7 +26129,7 @@ func probeEval(src string, names []string, vals []core.Value) (core.Value, error
 			return core.Undefined, err
 		}
 	}
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.AllowAllModules()
 	if err := c.Run(machine); err != nil {
 		return core.Undefined, err
@@ -25215,7 +26371,7 @@ func probeOwnCopies(values []core.Value) ([]core.Value, map[core.Value]core.Valu
 	copies := map[core.Value]core.Value{}
 	for i, v := range values {
 		if v.Type == value.RandGenerator && !v.Immutable {
-			c, err := v.Copy(true)
+			c, err := v.Copy(nil, true)
 			if err != nil {
 				panic(err) // as probeFresh: a seeded generator copies
 			}
@@ -26121,7 +27277,7 @@ draw = import("rand").generator(1).draw_int
 `), "plain", "c1", "c2", "ilogb", "pad", "draw")
 	c, err := s.Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 
 	closure := core.NewBuiltinClosureValue("host_fn", core.MustSignature("(x[, y])"), func(core.VM, []core.Value) (core.Value, error) {
 		return core.Undefined, nil
@@ -27083,6 +28239,11 @@ var situationalMistakes = []struct {
 	{"situational/dict key, long", "d := dict({a: 1})\nx := d[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
 	{"situational/dict key, 40 characters", "d := dict({a: 1})\nx := d[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"}, // named, it is over 100
 	{"situational/dict key, multi-line", "d := dict({a: 1})\nx := d[\"a\\nb\"]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
+	// a key built from data, too long to quote: the hint is generic and its closure keeps no copy of the key (the
+	// heap it leaves: TestMemoryLimitRealHeap)
+	{"situational/dict key, huge", "d := dict({a: 1})\nx := d[\"k\" * 1_000_000]", errs.KindKeyNotFound, "write d[?key] or d.get(key, default)"},
+	{"situational/record key, huge", "r := {name: \"a\"}\nx := r[\"k\" * 1_000_000]", errs.KindKeyNotFound, "write r[?key] if the key may be absent"},
+	{"situational/compound dict key, huge", "d := dict({a: 1})\nd[\"k\" * 1_000_000] += 1", errs.KindKeyNotFound, "set a starting value first: d[key] ?= 0"},
 	// a dict or record key is text, a rune or a byte: a number or a bool is no key, converted explicitly
 	{"situational/dict key, an int", "d := dict({a: 1})\nx := d[5]", errs.KindInvalidIndexType, "convert the key: d[string(k)]"},
 	{"situational/dict key, a float", "x := dict({a: 1})[1.5]", errs.KindInvalidIndexType, "convert the key: d[string(k)]"},
@@ -27936,7 +29097,7 @@ func mistakeOutcome(t *testing.T, src string, oc *compiler.OptimizationConfig) (
 		}
 		t.Fatalf("compile: %T %v", err, err)
 	}
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.AllowAllModules()
 	err = c.Run(machine)
 	if err == nil {
@@ -28005,9 +29166,9 @@ func TestErrorHint(t *testing.T) {
 	t.Run("CopiesKeepIt", func(t *testing.T) {
 		v := withHint(func() string { return "use a" })
 		for name, f := range map[string]func() (core.Value, error){
-			"deep":    func() (core.Value, error) { return v.Copy(true) },
-			"shallow": func() (core.Value, error) { return v.Copy(false) },
-			"freeze":  v.Freeze,
+			"deep":    func() (core.Value, error) { return v.Copy(nil, true) },
+			"shallow": func() (core.Value, error) { return v.Copy(nil, false) },
+			"freeze":  func() (core.Value, error) { return v.Freeze(nil) },
 		} {
 			c, err := f()
 			require.NoError(t, err)
@@ -28028,7 +29189,7 @@ func TestErrorHint(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, c.Set("f", core.NewBuiltinClosureValue("f", core.SignatureOf(0, false),
 			func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, e })))
-		err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		err = c.Run(defaultVM())
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "%T %v", err)
 		return re
@@ -28085,7 +29246,7 @@ func TestErrorHint(t *testing.T) {
 		} {
 			c, err := kavun.NewScript([]byte(src)).Compile()
 			require.NoError(t, err)
-			err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err = c.Run(defaultVM())
 			require.Error(t, err)
 			e := errs.AsError(err)
 			require.True(t, e != nil && e.Hint != nil, src)
@@ -28101,7 +29262,7 @@ func TestErrorHint(t *testing.T) {
 	t.Run("ErrorFatalKeepsIt", func(t *testing.T) {
 		c, err := kavun.NewScript([]byte(caught+`out = error(e, true)`), "out").Compile()
 		require.NoError(t, err)
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		v, err := c.Get("out")
 		require.NoError(t, err)
 		require.Equal(t, value.Error, v.Type)
@@ -29560,7 +30721,7 @@ func TestHintCompoundTargetFlag(t *testing.T) {
 				}
 			}
 			require.Equal(t, 1, flagged, "the compound target's read is flagged once: %s", src)
-			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine := defaultVM()
 			machine.Reset(b, make([]core.Value, vm.GlobalsSize))
 			err := machine.Run()
 			var re *kavun.RuntimeError
@@ -29610,7 +30771,7 @@ func TestHintModuleGrant(t *testing.T) {
 	s.SetAllowedModules("fs")
 	c, err := s.Compile()
 	require.NoError(t, err)
-	err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	err = c.Run(defaultVM())
 	var re *kavun.RuntimeError
 	require.True(t, errors.As(err, &re), "%v", err)
 	require.Equal(t, errs.KindModuleNotAllowed, re.Kind)
@@ -29618,10 +30779,10 @@ func TestHintModuleGrant(t *testing.T) {
 	require.NoError(t, hint.CheckStyle(re.Hint()))
 
 	// the advice, followed at each gate
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	require.NoError(t, machine.SetAllowedModules("fs"))
 	require.NoError(t, c.Run(machine))
-	machine = vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine = defaultVM()
 	machine.AllowAllModules()
 	require.NoError(t, c.Run(machine))
 	s = kavun.NewScript(src)

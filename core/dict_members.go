@@ -15,8 +15,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func dictFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func dictFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness, which is non-emptiness: `!!x` ⟺ `x != dict()`.
@@ -44,8 +44,8 @@ func dictIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member copy pure func() dict
-func dictCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return dictTypeCopy(v, true)
+func dictCopy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return dictTypeCopy(vm, v, true)
 }
 
 // Answer a copy with a fresh top level, nested values still shared.
@@ -56,8 +56,8 @@ func dictCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member copy_shallow pure func() dict
-func dictCopyShallow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return dictTypeCopy(v, false)
+func dictCopyShallow(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return dictTypeCopy(vm, v, false)
 }
 
 // Mark the header you hold immutable without detaching; reassign to see it (`d = d.freeze_shallow()`).
@@ -81,8 +81,8 @@ func dictFreezeShallow(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member freeze pure func() dict
-func dictFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return v.Freeze()
+func dictFreeze(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new, independent, mutable **shallow** copy, exactly `dict(d)` / `d.copy_shallow()`.
@@ -101,12 +101,12 @@ func dictFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member dict pure func([dict ?default]) dict ?value
-func dictDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func dictDict(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("dict", "dict"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	c, err := dictTypeCopy(v, false)
+	c, err := dictTypeCopy(vm, v, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -129,19 +129,23 @@ func dictDict(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member record pure func([record ?default]) record ?value
-func dictRecord(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func dictRecord(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("record", "record"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	return ConvMember(id.String(), dictTypeName, args, true, DictToRecord(v, false))
+	r, err := DictToRecord(vm, v, false)
+	if err != nil {
+		return Undefined, err
+	}
+	return ConvMember(id.String(), dictTypeName, args, true, r)
 }
 
 // Answer a record sharing the dict's map; see [`record`](#record).
 //
 //kavun:member record_view pure func() record
-func dictRecordView(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return DictToRecord(v, true), nil
+func dictRecordView(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return DictToRecord(vm, v, true)
 }
 
 // Answer the entries as a new array of `[key, value]` pairs, key-sorted.
@@ -156,13 +160,17 @@ func dictRecordView(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member array pure func([array ?default]) array ?value
-func dictArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func dictArray(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*Dict)(v.Ptr)
-	return ConvMember(id.String(), dictTypeName, args, true, NewArrayValue(MapToSortedEntries(o.Elements), false))
+	entries, err := MapToSortedEntries(vm, id.String(), o.Elements)
+	if err != nil {
+		return Undefined, err
+	}
+	return ConvMember(id.String(), dictTypeName, args, true, NewArrayValue(entries, false))
 }
 
 // Build a `time` from the named components; an unknown key raises.
@@ -395,8 +403,8 @@ func dictCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // Keep only the entries whose key is in the key set; see [`remove`](#remove).
 //
 //kavun:member keep pure func(string x, string ...more) dict
-func dictKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := dictFiltered("keep", "keep_if", v, args, true)
+func dictKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := dictFiltered(vm, "keep", "keep_if", v, args, true)
 	if err != nil {
 		return Undefined, err
 	}
@@ -437,8 +445,8 @@ func dictKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
 //
 //kavun:member remove pure func(string x, string ...more) dict
-func dictRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	out, err := dictFiltered("remove", "remove_if", v, args, false)
+func dictRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	out, err := dictFiltered(vm, "remove", "remove_if", v, args, false)
 	if err != nil {
 		return Undefined, err
 	}
@@ -587,19 +595,25 @@ func dictMap(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := Charge(vm, id.String(), MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
 	mapped := make(map[string]Value, len(o.Elements))
+	res := NewDictValue(mapped, false) // the answer, holding the results so far while the next callback runs
+	PushRootValue(vm, &res)
+	defer PopRoot(vm)
 	for _, k := range o.sortedKeys() {
 		e, ok := o.Elements[k]
 		if !ok { // deleted by an earlier call (P-31)
 			continue
 		}
-		res, err := cb.CallEntry(NewStringValue(k), e)
+		r, err := cb.CallEntry(NewStringValue(k), e)
 		if err != nil {
 			return Undefined, err
 		}
-		mapped[k] = res
+		mapped[k] = r
 	}
-	return NewDictValue(mapped, false), nil
+	return res, nil
 }
 
 // Fold the entries, in sorted key order, into an accumulator that starts at `init`.
@@ -618,6 +632,10 @@ func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	acc, cb, err := readEntryReduceArgs(vm, args)
 	if err != nil {
 		return Undefined, err
+	}
+	if !cb.argsOnStack() { // the accumulator, while a callback runs
+		PushRootFixed(vm, cb.buf[:])
+		defer PopRoot(vm)
 	}
 	for _, k := range o.sortedKeys() {
 		e, ok := o.Elements[k]
@@ -659,15 +677,15 @@ func dictReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member merge pure func(dict | record ...maps) dict
-func dictMerge(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return dictTypeMerge(v, args, false)
+func dictMerge(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return dictTypeMerge(vm, v, args, false)
 }
 
 // In-place twin of `merge`.
 //
 //kavun:member merge_in_place impure func(dict | record ...maps) dict
-func dictMergeInPlace(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return dictTypeMerge(v, args, true)
+func dictMergeInPlace(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return dictTypeMerge(vm, v, args, true)
 }
 
 // Report whether the dict has no entries.
@@ -713,8 +731,8 @@ func dictLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member keys pure func() array
-func dictKeys(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return dictFnKeys(v)
+func dictKeys(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return dictFnKeys(vm, v)
 }
 
 // Answer the values as a new array, in `keys()` order; see [`keys`](#keys).
@@ -725,8 +743,8 @@ func dictKeys(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member values pure func() array
-func dictValues(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return dictFnValues(v)
+func dictValues(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return dictFnValues(vm, v)
 }
 
 // Call the callback on every entry, in sorted key order — always a **full pass**, its return value ignored — and
@@ -823,8 +841,8 @@ func dictIndexIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member get pure func(string | array key[, any default]) any
-func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args, nil)
+func dictGet(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(vm, v, args, nil)
 }
 
 // Narrow the dict to the values at the keys — a new dict (a repeated key is held once) — with a default filling each
@@ -846,6 +864,6 @@ func dictGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member pick pure func(string | array keys[, any default]) dict
-func dictPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickValueFill)
+func dictPick(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick(vm, "pick", v, args, pickValueFill)
 }

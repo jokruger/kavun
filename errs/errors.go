@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jokruger/kavun/fspec"
 )
@@ -56,8 +57,10 @@ const (
 	KindIO                    = "io"
 
 	// Fatal kinds. Fatal is for "the VM cannot continue" only: a limit the script's own arguments drove is
-	// recoverable (invalid_value), because the script could have asked for less.
+	// recoverable (invalid_value), because the script could have asked for less. The host's budgets are fatal
+	// (stack_overflow, memory_limit): a recoverable refusal would let a script probe the host's limit.
 	KindStackOverflow = "stack_overflow"
+	KindMemoryLimit   = "memory_limit"
 	KindInternal      = "internal"
 	KindHost          = "host"
 )
@@ -174,7 +177,7 @@ func AsError(err error) *Error {
 // Use from third-party builtins/types when no specific helper applies.
 func NewRecoverableError(kind, message string) *Error {
 	return &Error{
-		Message:     message,
+		Message:     CapMessage(message),
 		Kind:        kind,
 		Recoverable: true,
 	}
@@ -183,7 +186,7 @@ func NewRecoverableError(kind, message string) *Error {
 // NewFatalError constructs a fatal (VM-stopping) error with the given kind tag.
 func NewFatalError(kind, message string) *Error {
 	return &Error{
-		Message: message,
+		Message: CapMessage(message),
 		Kind:    kind,
 	}
 }
@@ -200,7 +203,17 @@ func NewStackOverflowError(context string) *Error {
 	return &Error{
 		Kind:     KindStackOverflow,
 		Category: CategorySystem,
-		Message:  context,
+		Message:  CapMessage(context),
+	}
+}
+
+// NewMemoryLimitError is the run's memory budget exhausted (vm.Limits.MaxMemory): what the run holds, or one request
+// it made, would pass the limit. Fatal, category system, like stack_overflow.
+func NewMemoryLimitError(context string) *Error {
+	return &Error{
+		Kind:     KindMemoryLimit,
+		Category: CategorySystem,
+		Message:  CapMessage(context),
 	}
 }
 
@@ -208,7 +221,7 @@ func NewInternalError(context string) *Error {
 	return &Error{
 		Kind:     KindInternal,
 		Category: CategorySystem,
-		Message:  context,
+		Message:  CapMessage(context),
 	}
 }
 
@@ -216,7 +229,7 @@ func NewHostError(context string) *Error {
 	return &Error{
 		Kind:     KindHost,
 		Category: CategorySystem,
-		Message:  context,
+		Message:  CapMessage(context),
 	}
 }
 
@@ -230,7 +243,7 @@ func NewInvalidArgumentTypeError(context string, name string, expected string, g
 	return &Error{
 		Kind:        KindInvalidArgumentType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) %s expects type %s, got %s", context, pos, expected, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) %s expects type %s, got %s", context, pos, expected, got)),
 	}
 }
 
@@ -240,7 +253,7 @@ func NewParameterTypeError(context string, name string, expected string, got str
 	return &Error{
 		Kind:        KindInvalidArgumentType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) argument %s expects type %s, got %s", context, name, expected, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) argument %s expects type %s, got %s", context, name, expected, got)),
 	}
 }
 
@@ -255,7 +268,7 @@ func NewInvalidTypeError(context string, slot string, expected string, got strin
 	return &Error{
 		Kind:        KindInvalidType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) %sexpects type %s, got %s", context, slot, expected, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) %sexpects type %s, got %s", context, slot, expected, got)),
 	}
 }
 
@@ -265,7 +278,7 @@ func NewTypedRestError(name string, got string) *Error {
 	return &Error{
 		Kind:        KindInvalidType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) a typed rest takes the elements of an array, got %s", name, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) a typed rest takes the elements of an array, got %s", name, got)),
 	}
 }
 
@@ -273,7 +286,7 @@ func NewIndexOutOfBoundsError(context string, idx int, size int) *Error {
 	return &Error{
 		Kind:        KindIndexOutOfBounds,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) %d out of range [0, %d]", context, idx, size),
+		Message:     CapMessage(fmt.Sprintf("(%s) %d out of range [0, %d]", context, idx, size)),
 	}
 }
 
@@ -283,7 +296,7 @@ func NewKeyNotFoundError(context string, key string, valType string) *Error {
 	return &Error{
 		Kind:        KindKeyNotFound,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) %s not found in %s", context, key, valType),
+		Message:     CapMessage(fmt.Sprintf("(%s) %s not found in %s", context, key, valType)),
 	}
 }
 
@@ -304,7 +317,7 @@ func NewInvalidUnpackTargetError(detail string) *Error {
 	return &Error{
 		Kind:        KindInvalidUnpackType,
 		Recoverable: true,
-		Message:     detail,
+		Message:     CapMessage(detail),
 	}
 }
 
@@ -315,7 +328,7 @@ func NewUnpackCountError(expected string, got string) *Error {
 	return &Error{
 		Kind:        KindUnpackCount,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(unpack) expected %s, got %s", expected, got),
+		Message:     CapMessage(fmt.Sprintf("(unpack) expected %s, got %s", expected, got)),
 	}
 }
 
@@ -327,7 +340,7 @@ func NewResultCountError(fn string, k int, got string) *Error {
 	return &Error{
 		Kind:        KindUnpackCount,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) expected %d results, got %s", fn, k, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) expected %d results, got %s", fn, k, got)),
 	}
 }
 
@@ -341,7 +354,7 @@ func NewResultSpreadError(fn string, k int, gotType string) *Error {
 	return &Error{
 		Kind:        KindInvalidUnpackType,
 		Recoverable: true,
-		Message:     msg,
+		Message:     CapMessage(msg),
 	}
 }
 
@@ -356,7 +369,7 @@ func NewMultiWriteCountError(keys int64, got string) *Error {
 	return &Error{
 		Kind:        KindUnpackCount,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(multi-write) expected %d %s, got %s", keys, what, got),
+		Message:     CapMessage(fmt.Sprintf("(multi-write) expected %d %s, got %s", keys, what, got)),
 	}
 }
 
@@ -373,7 +386,7 @@ func NewMultiWriteValueError(gotType string, keyed bool) *Error {
 	return &Error{
 		Kind:        KindInvalidUnpackType,
 		Recoverable: true,
-		Message:     msg,
+		Message:     CapMessage(msg),
 	}
 }
 
@@ -386,7 +399,7 @@ func NewWrongNumArgumentsError(context string, expected string, got string) *Err
 	return &Error{
 		Kind:        KindWrongNumArguments,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) expected %s, got %s", context, expected, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) expected %s, got %s", context, expected, got)),
 	}
 }
 
@@ -395,7 +408,7 @@ func NewNotAccessibleError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotAccessible,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support indexing", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support indexing", valType)),
 	}
 }
 
@@ -405,7 +418,7 @@ func NewNoSubsetError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotAccessible,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support the subset access x@(k1, k2)", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support the subset access x@(k1, k2)", valType)),
 	}
 }
 
@@ -415,7 +428,7 @@ func NewNoMultiWriteError(valType string, form string) *Error {
 	return &Error{
 		Kind:        KindNotAssignable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support the multi-write %s", valType, form),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support the multi-write %s", valType, form)),
 	}
 }
 
@@ -423,7 +436,7 @@ func NewNotAssignableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotAssignable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support assignment via indexing or field access", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support assignment via indexing or field access", valType)),
 	}
 }
 
@@ -431,7 +444,7 @@ func NewNotCallableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotCallable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s is not callable", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s is not callable", valType)),
 	}
 }
 
@@ -439,7 +452,7 @@ func NewNotIterableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotIterable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s is not iterable", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s is not iterable", valType)),
 	}
 }
 
@@ -449,7 +462,7 @@ func NewNotAppendableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotAppendable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support concatenation", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support concatenation", valType)),
 	}
 }
 
@@ -461,7 +474,7 @@ func NewNotMutableError(member, valType string) *Error {
 	return &Error{
 		Kind:        KindNotMutable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) type %s is immutable", member, valType),
+		Message:     CapMessage(fmt.Sprintf("(%s) type %s is immutable", member, valType)),
 	}
 }
 
@@ -473,7 +486,7 @@ func NewNotResizableError(member string) *Error {
 	return &Error{
 		Kind:        KindNotResizable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) a view has a fixed length", member),
+		Message:     CapMessage(fmt.Sprintf("(%s) a view has a fixed length", member)),
 	}
 }
 
@@ -481,7 +494,7 @@ func NewNotDeletableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotDeletable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support delete", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support delete", valType)),
 	}
 }
 
@@ -489,7 +502,7 @@ func NewNotSliceableError(valType string) *Error {
 	return &Error{
 		Kind:        KindNotSliceable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support slicing", valType),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support slicing", valType)),
 	}
 }
 
@@ -500,7 +513,7 @@ func NewSliceBoundError(context string, detail string) *Error {
 	return &Error{
 		Kind:        KindIndexOutOfBounds,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) %s", context, detail),
+		Message:     CapMessage(fmt.Sprintf("(%s) %s", context, detail)),
 	}
 }
 
@@ -516,7 +529,7 @@ func NewInvalidIndexTypeError(context string, expected string, got string) *Erro
 	return &Error{
 		Kind:        KindInvalidIndexType,
 		Recoverable: true,
-		Message:     fmt.Sprintf("(%s) expected %s, got %s", context, expected, got),
+		Message:     CapMessage(fmt.Sprintf("(%s) expected %s, got %s", context, expected, got)),
 	}
 }
 
@@ -524,7 +537,7 @@ func NewInvalidSelectorError(valType string, sel string) *Error {
 	return &Error{
 		Kind:        KindInvalidSelector,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s has no property %s", valType, sel),
+		Message:     CapMessage(fmt.Sprintf("type %s has no property %s", valType, sel)),
 	}
 }
 
@@ -532,7 +545,7 @@ func NewNotImplementedError(feature string) *Error {
 	return &Error{
 		Kind:        KindNotImplemented,
 		Recoverable: true,
-		Message:     feature,
+		Message:     CapMessage(feature),
 	}
 }
 
@@ -540,7 +553,7 @@ func NewInvalidUnaryOperatorError(op string, valType string) *Error {
 	return &Error{
 		Kind:        KindInvalidUnaryOperator,
 		Recoverable: true,
-		Message:     fmt.Sprintf("%s %s", op, valType),
+		Message:     CapMessage(fmt.Sprintf("%s %s", op, valType)),
 	}
 }
 
@@ -548,7 +561,7 @@ func NewInvalidBinaryOperatorError(op string, left string, right string) *Error 
 	return &Error{
 		Kind:        KindInvalidBinaryOperator,
 		Recoverable: true,
-		Message:     fmt.Sprintf("%s %s %s", left, op, right),
+		Message:     CapMessage(fmt.Sprintf("%s %s %s", left, op, right)),
 	}
 }
 
@@ -556,7 +569,7 @@ func NewInvalidMethodError(method string, valType string) *Error {
 	return &Error{
 		Kind:        KindInvalidMethod,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s has no method %s", valType, method),
+		Message:     CapMessage(fmt.Sprintf("type %s has no method %s", valType, method)),
 	}
 }
 
@@ -564,7 +577,7 @@ func NewUnsupportedFormatSpec(valType string, spec fspec.FormatSpec) *Error {
 	return &Error{
 		Kind:        KindUnsupportedFormatSpec,
 		Recoverable: true,
-		Message:     fmt.Sprintf("type %s does not support format spec %q", valType, spec.String()),
+		Message:     CapMessage(fmt.Sprintf("type %s does not support format spec %q", valType, spec.String())),
 	}
 }
 
@@ -586,7 +599,7 @@ func FromFormatSpecError(context string, err error) *Error {
 	e := &Error{
 		Kind:        KindUnsupportedFormatSpec,
 		Recoverable: true,
-		Message:     "(" + context + ") " + msg,
+		Message:     CapMessage("(" + context + ") " + msg),
 	}
 	// the format-spec parsers keep their advice apart from the message (a Hint method), as a runtime error does
 	var h interface{ Hint() string }
@@ -603,7 +616,7 @@ func NewUnsupportedFormatSpecMsg(detail string) *Error {
 	return &Error{
 		Kind:        KindUnsupportedFormatSpec,
 		Recoverable: true,
-		Message:     detail,
+		Message:     CapMessage(detail),
 	}
 }
 
@@ -612,7 +625,7 @@ func NewConversionError(from string, to string, detail string) *Error {
 	if detail != "" {
 		msg += ": " + detail
 	}
-	return &Error{Kind: KindConversion, Recoverable: true, Message: msg}
+	return &Error{Kind: KindConversion, Recoverable: true, Message: CapMessage(msg)}
 }
 
 // NewIOError translates a Go error from the world — a file, a directory, an environment variable, a process —
@@ -621,7 +634,7 @@ func NewIOError(context string, err error) *Error {
 	return &Error{
 		Kind:        KindIO,
 		Recoverable: true,
-		Message:     "(" + context + ") " + err.Error(),
+		Message:     CapMessage("(" + context + ") " + err.Error()),
 	}
 }
 
@@ -632,12 +645,12 @@ func NewRequirementError(detail string) *Error {
 		Kind:        KindRequirement,
 		Category:    CategoryRequirement,
 		Recoverable: true,
-		Message:     detail,
+		Message:     CapMessage(detail),
 	}
 }
 
 func NewInvalidValueError(detail string) *Error {
-	return &Error{Kind: KindInvalidValue, Recoverable: true, Message: detail}
+	return &Error{Kind: KindInvalidValue, Recoverable: true, Message: CapMessage(detail)}
 }
 
 // NewNotFoundError is a selection's miss: the call was well-formed, but the data holds no answer — an empty receiver
@@ -648,7 +661,7 @@ func NewNotFoundError(context string, detail string) *Error {
 	return &Error{
 		Kind:        KindNotFound,
 		Recoverable: true,
-		Message:     "(" + context + ") " + detail,
+		Message:     CapMessage("(" + context + ") " + detail),
 	}
 }
 
@@ -656,7 +669,7 @@ func NewModuleNotFoundError(name string, path string) *Error {
 	return &Error{
 		Kind:        KindModuleNotFound,
 		Recoverable: true,
-		Message:     fmt.Sprintf("module '%s' not found at: %s", name, path),
+		Message:     CapMessage(fmt.Sprintf("module '%s' not found at: %s", name, path)),
 	}
 }
 
@@ -665,7 +678,7 @@ func NewModuleNotAllowedError(name string) *Error {
 	return &Error{
 		Kind:        KindModuleNotAllowed,
 		Recoverable: true,
-		Message:     fmt.Sprintf("module '%s' is not allowed", name),
+		Message:     CapMessage(fmt.Sprintf("module '%s' is not allowed", name)),
 	}
 }
 
@@ -673,7 +686,7 @@ func NewUndefinedVariableError(name string) *Error {
 	return &Error{
 		Kind:        KindUndefinedVariable,
 		Recoverable: true,
-		Message:     fmt.Sprintf("'%s' is not defined", name),
+		Message:     CapMessage(fmt.Sprintf("'%s' is not defined", name)),
 	}
 }
 
@@ -681,7 +694,7 @@ func NewJSONEncodingError(context string) *Error {
 	return &Error{
 		Kind:        KindJSONEncoding,
 		Recoverable: true,
-		Message:     context,
+		Message:     CapMessage(context),
 	}
 }
 
@@ -690,7 +703,7 @@ func NewJSONDecodingError(detail string) *Error {
 	return &Error{
 		Kind:        KindJSONDecoding,
 		Recoverable: true,
-		Message:     detail,
+		Message:     CapMessage(detail),
 	}
 }
 
@@ -702,7 +715,7 @@ func NewBinaryEncodingError(context string) *Error {
 	return &Error{
 		Kind:        KindBinaryEncoding,
 		Recoverable: true,
-		Message:     context,
+		Message:     CapMessage(context),
 	}
 }
 
@@ -714,10 +727,32 @@ func NewFormattingError(context string) *Error {
 	return &Error{
 		Kind:        KindFormatting,
 		Recoverable: true,
-		Message:     context,
+		Message:     CapMessage(context),
 	}
 }
 
 func NewNoFormattingError(valType string) *Error {
 	return NewFormattingError(fmt.Sprintf("value type %s does not support formatting", valType))
+}
+
+// MaxMessageLen bounds an error's Message, in octets: every constructor here cuts a longer one there and ends it with
+// MessageCut — a message built from a Go error that quotes its input (a pattern that does not compile, a value that
+// does not parse) can quote a big one, and the error is held while it travels. A value rendered into a message is
+// cut at the same length as it is rendered (core.MessageText), so the render past it is never built.
+const MaxMessageLen = 64 << 10
+
+// MessageCut ends a message cut at MaxMessageLen.
+const MessageCut = "… (truncated)"
+
+// CapMessage is s cut at MaxMessageLen octets (at a UTF-8 sequence's start), then MessageCut — a new string, so it
+// keeps nothing of s; s itself when it is not longer.
+func CapMessage(s string) string {
+	if len(s) <= MaxMessageLen {
+		return s
+	}
+	n := MaxMessageLen
+	for n > MaxMessageLen-utf8.UTFMax && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + MessageCut
 }

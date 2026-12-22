@@ -21,6 +21,12 @@ type RuntimeError = vm.RuntimeError
 // defer statement of a deferred call. See vm.TraceFrame.
 type TraceFrame = vm.TraceFrame
 
+// Limits bounds what one run may use: call frames, operand stack slots, memory held. See vm.Limits.
+type Limits = vm.Limits
+
+// Usage reports what a run used: bytes charged, the largest held estimate. See vm.Usage.
+type Usage = vm.Usage
+
 var (
 	NewBuiltinFunction = core.NewBuiltinFunction
 	ModuleNames        = core.ModuleNames

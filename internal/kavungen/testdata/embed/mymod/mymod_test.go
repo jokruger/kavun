@@ -32,7 +32,7 @@ out = [g.double(), g.len(), m.double(4), m.label, g.double]
 	if err := c.Set("g", gadget.New(21)); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+	if err := c.Run(defaultVM(t)); err != nil {
 		t.Fatal(err)
 	}
 	out, err := c.Get("out")
@@ -50,7 +50,7 @@ func TestDoubleRefusesNonInt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	err = c.Run(defaultVM(t))
 	var re *kavun.RuntimeError
 	if !errors.As(err, &re) || re.Kind != errs.KindInvalidArgumentType {
 		t.Fatalf("got %v, want an %s error", err, errs.KindInvalidArgumentType)
@@ -64,7 +64,7 @@ func TestDeclaredResults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+	if err := c.Run(defaultVM(t)); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := c.Get("out")
@@ -95,7 +95,7 @@ out = [s, s is mymod.shade, string(s), array(m.shade).len(), m.shade("light")]`
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)); err != nil {
+	if err := d.Run(defaultVM(t)); err != nil {
 		t.Fatal(err)
 	}
 	out, _ := d.Get("out")
@@ -106,4 +106,14 @@ out = [s, s is mymod.shade, string(s), array(m.shade).len(), m.shade("light")]`
 	if e, ok := core.EnumOf(xs[0]); !ok || e != mymod.Shade {
 		t.Fatalf("the decoded element is not of the registered enum: %v", xs[0])
 	}
+}
+
+// defaultVM answers a VM with the default limits.
+func defaultVM(t *testing.T) *vm.VM {
+	t.Helper()
+	m, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }

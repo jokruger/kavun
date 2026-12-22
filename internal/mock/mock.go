@@ -22,3 +22,8 @@ func (v *VM) Recover() core.Value        { return core.Undefined }
 func (v *VM) Stdin() io.Reader           { return nil }
 func (v *VM) Stdout() io.Writer          { return io.Discard }
 func (v *VM) InitialisingModule() string { return "" }
+func (v *VM) Charge(string, int64) error { return nil }
+func (v *VM) PushRoot(*[]core.Value)     {}
+func (v *VM) PushRootFixed([]core.Value) {}
+func (v *VM) PushRootValue(*core.Value)  {}
+func (v *VM) PopRoot()                   {}

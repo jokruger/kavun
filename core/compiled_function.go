@@ -39,6 +39,7 @@ type FunctionProto struct {
 type CompiledFunction struct {
 	*FunctionProto
 	Free []*FreeVar
+	mark heldMark // the memory walk's visit mark (core/held.go)
 }
 
 // FreeVar is a variable a closure captured: the one place its value lives once captured, shared by the closures and
@@ -46,8 +47,9 @@ type CompiledFunction struct {
 // a pointer to the FreeVar: every ValuePtr the VM makes points into one. Frozen marks a variable of a source module,
 // frozen when the module's initialisation ended (FreezeModule): a store into it raises.
 type FreeVar struct {
-	Value  Value
+	Value  Value // first: a value_ptr points at it, and so at its cell
 	Frozen bool
+	mark   heldMark // the memory walk's visit mark (core/held.go)
 }
 
 // NewFreeVar answers a new captured variable holding v.

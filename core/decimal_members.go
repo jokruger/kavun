@@ -83,8 +83,8 @@ func decimalIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // whatever the rule is.
 //
 //kavun:member format pure func([string spec]) string
-func decimalFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func decimalFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver — a `decimal` is always immutable.
@@ -1053,10 +1053,10 @@ func decimalCanFit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // amount](#allocating-an-amount).
 //
 //kavun:member allocate_equal pure func(int k, int n) array
-func decimalAllocateEqual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func decimalAllocateEqual(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	count, err := decimalSharesCountArg(name, args[0])
+	count, err := decimalSharesCountArg(vm, name, args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -1072,10 +1072,10 @@ func decimalAllocateEqual(_ VM, v Value, id member.ID, args []Value) (Value, err
 // amount](#allocating-an-amount).
 //
 //kavun:member allocate_equal_residual pure func(int k, int n, int index, rounding mode) array
-func decimalAllocateEqualResidual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func decimalAllocateEqualResidual(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	count, err := decimalSharesCountArg(name, args[0])
+	count, err := decimalSharesCountArg(vm, name, args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -1099,10 +1099,10 @@ func decimalAllocateEqualResidual(_ VM, v Value, id member.ID, args []Value) (Va
 // amount](#allocating-an-amount).
 //
 //kavun:member allocate pure func(array ratios, int n) array
-func decimalAllocate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func decimalAllocate(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	ratios, err := decimalRatiosArg(name, args[0])
+	ratios, err := decimalRatiosArg(vm, name, args[0])
 	if err != nil {
 		return Undefined, err
 	}
@@ -1118,10 +1118,10 @@ func decimalAllocate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // [Allocating an amount](#allocating-an-amount).
 //
 //kavun:member allocate_residual pure func(array ratios, int n, int index, rounding mode) array
-func decimalAllocateResidual(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func decimalAllocateResidual(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*dec128.Dec128)(v.Ptr)
-	ratios, err := decimalRatiosArg(name, args[0])
+	ratios, err := decimalRatiosArg(vm, name, args[0])
 	if err != nil {
 		return Undefined, err
 	}

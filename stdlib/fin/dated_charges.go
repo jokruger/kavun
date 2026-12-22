@@ -136,6 +136,9 @@ var TypeDatedCharges = core.ValueTypeDescr{
 		return core.ValueTypes[other.Type].Equal(other, v, true)
 	},
 	AsString: func(v core.Value) (string, bool) { return DatedChargesOf(v).String(), true }, // PURE by contract
+	Footprint: func(v core.Value, _ func(core.Value)) int64 { // PURE by contract: the table and its bands
+		return tableFootprint(unsafe.Sizeof(fin128.DatedCharges{}), DatedChargesOf(v).Len(), unsafe.Sizeof(fin128.DatedAmountBand{}))
+	},
 
 	Methods: datedChargesMethods,
 }

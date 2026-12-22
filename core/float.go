@@ -726,7 +726,7 @@ func floatTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func floatTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func floatTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// int, bool and byte answer their pairings with float non-reflected; a rune and a decimal only order
 		switch other.Type {
@@ -819,7 +819,7 @@ func floatTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 		}
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // PURE by contract
@@ -838,7 +838,7 @@ func floatArithResult(f float64) (Value, error) {
 	return FloatValue(f), nil
 }
 
-func floatTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func floatTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	switch op {
 	case tokens.Add: // see also fast track in VM UnaryPlus
 		return floatArithResult(math.Float64frombits(v.Data))

@@ -22,6 +22,18 @@ func MustValueOf(v any) core.Value {
 }
 
 func ValueOf(v any) (core.Value, error) {
+	return valueOf(v, 0)
+}
+
+// valueOf is ValueOf at nesting level depth: a Go slice or map nested past core.MaxNestingDepth (one holding itself
+// included) is refused with the fatal core.NestingError.
+func valueOf(v any, depth int) (core.Value, error) {
+	switch v.(type) {
+	case []any, map[string]any:
+		if depth >= core.MaxNestingDepth {
+			return core.Undefined, core.NestingError("ValueOf")
+		}
+	}
 	switch v := v.(type) {
 	case nil:
 		return core.Undefined, nil
@@ -80,7 +92,7 @@ func ValueOf(v any) (core.Value, error) {
 	case []string:
 		arr := make([]core.Value, len(v))
 		for i, e := range v {
-			nv, err := ValueOf(e)
+			nv, err := valueOf(e, depth+1)
 			if err != nil {
 				return core.Undefined, err
 			}
@@ -91,7 +103,7 @@ func ValueOf(v any) (core.Value, error) {
 	case []any:
 		arr := make([]core.Value, len(v))
 		for i, e := range v {
-			nv, err := ValueOf(e)
+			nv, err := valueOf(e, depth+1)
 			if err != nil {
 				return core.Undefined, err
 			}
@@ -102,7 +114,7 @@ func ValueOf(v any) (core.Value, error) {
 	case map[string]any:
 		kv := make(map[string]core.Value)
 		for vk, vv := range v {
-			nv, err := ValueOf(vv)
+			nv, err := valueOf(vv, depth+1)
 			if err != nil {
 				return core.Undefined, err
 			}

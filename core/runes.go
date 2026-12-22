@@ -30,9 +30,16 @@ const (
 // Runes is a runes value's body: its symbols.
 type Runes struct {
 	Elements []rune
+	// backing is a view's source storage, whole — what the view keeps alive, which the memory walk counts
+	// (core/held.go); nil for a body that is no view.
+	backing *[]rune
+	mark    heldMark // the memory walk's visit mark (core/held.go)
 	// IsView reports whether Elements shares backing storage with another value. Only the _view members
 	// (slice_view, chunk_view) set it; every other constructor answers an independently-owned body.
 	IsView bool
+	// viewed reports that a view of this body's storage was made (markViewed): the memory walk then counts the
+	// storage once by address, whichever of the body and its views it reaches first (core/held.go).
+	viewed bool
 }
 
 // Set replaces the elements — how every _in_place member writes its result back.
@@ -583,12 +590,12 @@ func runesTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 
 // runesTypeAppend is the Append hook: concat's reading (runesConcatItems), reported as concat / concat_in_place.
 // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append).
-func runesTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
+func runesTypeAppend(vm VM, v Value, args []Value, mutate bool) (Value, error) {
 	name := "concat"
 	if mutate {
 		name = "concat_in_place"
 	}
-	return runesTypeConcat(v, name, args, mutate)
+	return runesTypeConcat(vm, v, name, args, mutate)
 }
 
 // mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (concat_in_place()) — reuses
@@ -598,7 +605,7 @@ func runesTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
 // returns a fresh, independent runes value with the items joined (concat()) — never touches the receiver's
 // backing storage, works regardless of the receiver's mutability. Both accept zero arguments as a legal no-op.
 // name is the member called. See docs/purity.md.
-func runesTypeConcat(v Value, name string, args []Value, mutate bool) (Value, error) {
+func runesTypeConcat(vm VM, v Value, name string, args []Value, mutate bool) (Value, error) {
 	o := (*Runes)(v.Ptr)
 	if mutate && v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -606,19 +613,29 @@ func runesTypeConcat(v Value, name string, args []Value, mutate bool) (Value, er
 	if mutate && o.IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := runesConcatItems(name, "push", args)
+	items, err := runesConcatItems(vm, name, "push", args)
 	if err != nil {
 		return Undefined, err
 	}
 
 	if mutate {
+		if _, err := seq.AllocLen(name, int64(len(o.Elements))+int64(len(items))); err != nil {
+			return Undefined, err
+		}
+		if err := chargeGrowth(vm, name, o.Elements, len(items), 4); err != nil {
+			return Undefined, err
+		}
 		o.Set(append(o.Elements, items...))
 		return v, nil
 	}
 
 	// Pure: build a fresh, independent slice — never touch o's own backing storage (per docs/conventions.md's
 	// variadic/slice argument immutability rule).
-	res := make([]rune, 0, len(o.Elements)+len(items))
+	total, err := chargeSum(vm, name, int64(len(o.Elements))+int64(len(items)), RunesFootprint)
+	if err != nil {
+		return Undefined, err
+	}
+	res := make([]rune, 0, total)
 	res = append(res, o.Elements...)
 	res = append(res, items...)
 	return NewRunesValue(res, false), nil
@@ -626,8 +643,11 @@ func runesTypeConcat(v Value, name string, args []Value, mutate bool) (Value, er
 
 // PURE by contract. deep is irrelevant here: elements are raw runes, not nested Values, so there's nothing a
 // shallow copy could leave shared. Kept for signature parity with the shared Copy hook.
-func runesTypeCopy(v Value, _ bool) (Value, error) {
+func runesTypeCopy(vm VM, v Value, _ bool) (Value, error) {
 	o := (*Runes)(v.Ptr)
+	if err := Charge(vm, "copy", RunesFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	rs := make([]rune, len(o.Elements))
 	copy(rs, o.Elements)
 	return NewRunesValue(rs, false), nil
@@ -654,7 +674,7 @@ func runesTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func runesTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		switch other.Type {
 		case value.String:
@@ -682,6 +702,9 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			case tokens.Add:
 				l := []rune{rune(other.Data)}
 				r := (*Runes)(v.Ptr).Elements
+				if err := Charge(vm, op.String(), RunesFootprint(len(l)+len(r))); err != nil {
+					return Undefined, err
+				}
 				t := make([]rune, len(l)+len(r))
 				copy(t, l)
 				copy(t[len(l):], r)
@@ -693,6 +716,9 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			// ASCII, its escape above — exactly as bytes([b]) would be
 			switch op {
 			case tokens.Add:
+				if err := Charge(vm, op.String(), RunesFootprint(1+len((*Runes)(v.Ptr).Elements))); err != nil {
+					return Undefined, err
+				}
 				return NewRunesValue(append([]rune{text.OctetRune(byte(other.Data))}, (*Runes)(v.Ptr).Elements...), false), nil
 			}
 		}
@@ -758,6 +784,9 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			if terr != nil {
 				return Undefined, terr
 			}
+			if err := Charge(vm, op.String(), RunesFootprint(total)); err != nil {
+				return Undefined, err
+			}
 			t := make([]rune, total)
 			// step by the receiver's length, never by the count (see the member form)
 			for i := 0; i < total; i += sl {
@@ -776,6 +805,9 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			return Undefined, err
 		}
 		if ok {
+			if err := Charge(vm, op.String(), RunesFootprint(len((*Runes)(v.Ptr).Elements)+len(run))); err != nil {
+				return Undefined, err
+			}
 			return NewRunesValue(slices.Concat((*Runes)(v.Ptr).Elements, run), false), nil
 		}
 	}
@@ -783,16 +815,19 @@ func runesTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 	// (an undefined or an error operand raises through its own hook)
 	if op == tokens.Sub {
 		if other.Type == value.Undefined || other.Type == value.Error {
-			return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+			return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 		}
 		return Undefined, collectionSubRefusal(v, other)
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // PURE by contract — x@(k1, …, kn): new runes of the kept symbols, in key order
-func runesTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+func runesTypeGather(vm VM, _ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	if err := Charge(vm, "subset", RunesFootprint(keptCount(kept))); err != nil {
+		return Undefined, err
+	}
 	return NewRunesValue(keptRunes(vals, kept), false), nil
 }
 
@@ -872,10 +907,13 @@ func runesTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 }
 
 // PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
-func runesTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+func runesTypeSlice(vm VM, v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	si, ei, err := ResolveSliceBounds("slice", s, e, soft, len(elems))
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "slice", RunesFootprint(ei-si)); err != nil {
 		return Undefined, err
 	}
 	out := make([]rune, ei-si)
@@ -885,7 +923,15 @@ func runesTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 
 // runesPieces answers the pieces cut / cut_exact name by their ends (readCutWidths), in an array: each a new,
 // mutable copy of its span of elems, as the strict slice of that span answers it.
-func runesPieces(elems []rune, ends []int) Value {
+func runesPieces(vm VM, name string, elems []rune, ends []int) (Value, error) {
+	// the outer array, a body per piece, and the pieces' symbols: the span the last end closes
+	size := piecesOf(len(ends), RunesHeaderSize)
+	if len(ends) > 0 {
+		size += 4 * int64(ends[len(ends)-1])
+	}
+	if err := Charge(vm, name, size); err != nil {
+		return Undefined, err
+	}
 	pieces := make([]Value, len(ends))
 	at := 0
 	for i, e := range ends {
@@ -894,17 +940,21 @@ func runesPieces(elems []rune, ends []int) Value {
 		pieces[i] = NewRunesValue(out, false)
 		at = e
 	}
-	return NewArrayValue(pieces, false)
+	return NewArrayValue(pieces, false), nil
 }
 
 // PURE by contract
-func runesTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
+func runesTypeSliceStep(vm VM, v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	elems := (*Runes)(v.Ptr).Elements
 	start, end, st, err := ResolveSliceStep(s, e, step, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
-	out := make([]rune, 0)
+	n := sliceStepCount(start, end, st)
+	if err := Charge(vm, "slice", RunesFootprint(n)); err != nil {
+		return Undefined, err
+	}
+	out := make([]rune, 0, n)
 	if st > 0 {
 		for i := start; i < end; i += st {
 			out = append(out, elems[i])
@@ -918,8 +968,10 @@ func runesTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
-func runesTypeIterator(v Value) (Value, error) {
-	return NewRunesIteratorValue((*Runes)(v.Ptr).Elements), nil
+func runesTypeIterator(vm VM, v Value) (Value, error) {
+	it := NewRunesIteratorValue((*Runes)(v.Ptr).Elements)
+	(*RunesIterator)(it.Ptr).src = (*Runes)(v.Ptr)
+	return it, nil
 }
 
 // PURE by contract
@@ -1029,12 +1081,15 @@ func (m *runesMatch) matches(r rune) bool {
 
 // runesKept answers the symbols keep(...) keeps: the matches, in order (keep_in_place compacts:
 // runesCompactMatches); name is the member called and test its test form, for the errors.
-func runesKept(name, test string, v Value, args []Value) ([]rune, error) {
+func runesKept(vm VM, name, test string, v Value, args []Value) ([]rune, error) {
 	m, err := runesReadMatchArgs(name, test, runesTypeName, args, false)
 	if err != nil {
 		return nil, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil { // the result's capacity: every symbol
+		return nil, err
+	}
 	out := make([]rune, 0, len(elems))
 
 	for i := 0; i < len(elems); {
@@ -1051,12 +1106,15 @@ func runesKept(name, test string, v Value, args []Value) ([]rune, error) {
 // runesRemaining answers the symbols remove(...) leaves: everything but the matches, in order
 // (remove_in_place compacts: runesCompactMatches); name is the member called and test its test form, for the
 // errors.
-func runesRemaining(name, test string, v Value, args []Value) ([]rune, error) {
+func runesRemaining(vm VM, name, test string, v Value, args []Value) ([]rune, error) {
 	m, err := runesReadMatchArgs(name, test, runesTypeName, args, false)
 	if err != nil {
 		return nil, err
 	}
 	elems := (*Runes)(v.Ptr).Elements
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil { // the result's capacity: every symbol
+		return nil, err
+	}
 	out := make([]rune, 0, len(elems))
 
 	for i := 0; i < len(elems); {
@@ -1106,7 +1164,8 @@ func runesCompactMatches(name, test string, v Value, args []Value, kept bool) er
 }
 
 // runesSplitByRuns answers separate's two piles over the symbols elems: the matches of the runs (keep's answer) and
-// everything else (remove's), in order, in one pass. Shared by string's and runes' separate.
+// everything else (remove's), in order, in one pass. Shared by string's and runes' separate, which charge the two
+// piles — each with room for every symbol — before it.
 func runesSplitByRuns(elems []rune, runs [][]rune) ([]rune, []rune) {
 	in, out := make([]rune, 0, len(elems)), make([]rune, 0, len(elems))
 	for i := 0; i < len(elems); {
@@ -1136,6 +1195,9 @@ func runesSplitByRuns(elems []rune, runs [][]rune) ([]rune, []rune) {
 func runesFilteredIf(vm VM, name string, elems []rune, args []Value, want bool) ([]rune, error) {
 	cb, err := readElemCallback(vm, name, "pred", args)
 	if err != nil {
+		return nil, err
+	}
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil { // the result's capacity: every symbol
 		return nil, err
 	}
 	out := make([]rune, 0, len(elems))
@@ -1324,6 +1386,9 @@ func runesSeparatedIf(vm VM, name string, elems []rune, args []Value) ([]rune, [
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := Charge(vm, name, 2*RunesFootprint(len(elems))); err != nil { // two piles, each with room for every symbol
+		return nil, nil, err
+	}
 	in, out := make([]rune, 0, len(elems)), make([]rune, 0, len(elems))
 	for i, r := range elems {
 		hit, err := cb.Test(i, RuneValue(r))
@@ -1366,6 +1431,9 @@ func runesReplacedIf(vm VM, name string, v Value, args []Value) ([]rune, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := Charge(vm, name, RunesFootprint(size)); err != nil {
+		return nil, err
+	}
 	out := make([]rune, 0, size)
 	for i, r := range elems {
 		if hits[i] {
@@ -1384,6 +1452,11 @@ func runesSplitPieces(vm VM, name string, elems []rune, args []Value) ([]Value, 
 	if err != nil {
 		return nil, err
 	}
+	// the pieces' symbols: at most the receiver's; their array and bodies grow a piece at a time
+	if err := Charge(vm, name, 4*int64(len(elems))); err != nil {
+		return nil, err
+	}
+	var g Growth
 	pieces := make([]Value, 0, 4)
 	start := 0
 	for i, r := range elems {
@@ -1392,9 +1465,15 @@ func runesSplitPieces(vm VM, name string, elems []rune, args []Value) ([]Value, 
 			return nil, err
 		}
 		if hit {
+			if err := g.Grow(vm, name, piecesOf(len(pieces)+1, RunesHeaderSize)); err != nil {
+				return nil, err
+			}
 			pieces = append(pieces, runesPiece(elems[start:i]))
 			start = i + 1
 		}
+	}
+	if err := g.Grow(vm, name, piecesOf(len(pieces)+1, RunesHeaderSize)); err != nil {
+		return nil, err
 	}
 	return append(pieces, runesPiece(elems[start:])), nil
 }
@@ -1459,12 +1538,12 @@ func runesLocate(name, test string, v Value, args []Value, last bool) (Value, er
 
 // runesTrimmed answers the receiver without its leading (start) and/or trailing (end) symbols that belong to the
 // set (runesTrimSpan), in a new slice.
-func runesTrimmed(name, test string, v Value, args []Value, start, end bool) ([]rune, error) {
+func runesTrimmed(vm VM, name, test string, v Value, args []Value, start, end bool) ([]rune, error) {
 	elems, lo, hi, err := runesTrimSpan(name, test, v, args, start, end)
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(elems[lo:hi]), nil
+	return runesCloned(vm, name, elems[lo:hi])
 }
 
 // runesTrimSpan answers the receiver's elements and the bounds [lo, hi) of what remains without the leading (start)
@@ -1502,15 +1581,18 @@ func runesTrimSpan(name, test string, v Value, args []Value, start, end bool) ([
 // items copied in — and otherwise in one new backing array grown as append grows it. When the result fits, items
 // that share the receiver's storage (a runes argument that is the receiver or a view of it) are copied first, so
 // that moving the tail cannot change them; a new backing array leaves the old one intact.
-func runesSpliceInto(o *Runes, start, end int, items []rune) {
+func runesSpliceInto(vm VM, name string, o *Runes, start, end int, items []rune) error {
 	elems := o.Elements
 	n := len(elems) - (end - start) + len(items)
+	if err := chargeGrowth(vm, name, elems, n-len(elems), 4); err != nil {
+		return err
+	}
 	if n > cap(elems) {
 		out := slices.Grow(elems[:start], n-start)[:n]
 		copy(out[start:], items)
 		copy(out[start+len(items):], elems[end:])
 		o.Set(out)
-		return
+		return nil
 	}
 	if seq.Overlaps(items, elems) { // the in-place moves below would overwrite items read from the receiver
 		items = slices.Clone(items)
@@ -1519,6 +1601,7 @@ func runesSpliceInto(o *Runes, start, end int, items []rune) {
 	copy(out[start+len(items):], elems[end:])
 	copy(out[start:], items)
 	o.Set(out)
+	return nil
 }
 
 // runesKeepSpan installs the span elems[lo:hi] — of the receiver's storage as a twin captured it at entry — as the
@@ -1561,7 +1644,7 @@ func runesAnchoredRun(name string, v Value, args []Value, suffix bool) (int, err
 
 // runesWithoutAnchored answers the receiver without its longest matching prefix (or suffix) — removed once;
 // unchanged when nothing matches. The name is the member called, for the errors.
-func runesWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]rune, error) {
+func runesWithoutAnchored(vm VM, name string, v Value, args []Value, suffix bool) ([]rune, error) {
 	best, err := runesAnchoredRun(name, v, args, suffix)
 	if err != nil {
 		return nil, err
@@ -1569,18 +1652,35 @@ func runesWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]ru
 	elems := (*Runes)(v.Ptr).Elements
 	switch {
 	case best <= 0:
-		return slices.Clone(elems), nil
+		return runesCloned(vm, name, elems)
 	case suffix:
-		return slices.Clone(elems[:len(elems)-best]), nil
+		return runesCloned(vm, name, elems[:len(elems)-best])
 	default:
-		return slices.Clone(elems[best:]), nil
+		return runesCloned(vm, name, elems[best:])
 	}
+}
+
+// runesCloned answers a new slice holding elems, charged to the run first (name: the member called).
+func runesCloned(vm VM, name string, elems []rune) ([]rune, error) {
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil {
+		return nil, err
+	}
+	return slices.Clone(elems), nil
+}
+
+// runesClonedValue answers new runes holding elems, charged to the run first (name: the member called).
+func runesClonedValue(vm VM, name string, elems []rune) (Value, error) {
+	out, err := runesCloned(vm, name, elems)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewRunesValue(out, false), nil
 }
 
 // runesReplaced answers the receiver with every occurrence of the run old (args[0]) replaced by new (args[1]); each
 // argument is read on its own, an element being a run of one. A function as old raises, naming the test form test;
 // new is read by runesReadReplacement. The name is the member called, for the errors.
-func runesReplaced(name, test string, v Value, args []Value) ([]rune, error) {
+func runesReplaced(vm VM, name, test string, v Value, args []Value) ([]rune, error) {
 	if err := textParam(name, "old", runesTypeName, test, "", args[0]); err != nil {
 		return nil, err
 	}
@@ -1608,6 +1708,9 @@ func runesReplaced(name, test string, v Value, args []Value) ([]rune, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := Charge(vm, name, RunesFootprint(size)); err != nil {
+		return nil, err
+	}
 	out := make([]rune, 0, size)
 	for i := 0; i < len(elems); {
 		if len(old) > 0 && i+len(old) <= len(elems) && slices.Equal(elems[i:i+len(old)], old) {
@@ -1633,7 +1736,7 @@ func runesReadReplacement(name string, a Value) ([]rune, error) {
 
 // runesPadded answers the receiver filled at the front (start) or the end up to n symbols; a width at or below the
 // length leaves it unchanged. The name is the member called, for the errors.
-func runesPadded(name string, v Value, args []Value, start bool) ([]rune, error) {
+func runesPadded(vm VM, name string, v Value, args []Value, start bool) ([]rune, error) {
 	if len(args) > 2 {
 		return nil, ErrArgCount
 	}
@@ -1649,10 +1752,14 @@ func runesPadded(name string, v Value, args []Value, start bool) ([]rune, error)
 	}
 	elems := (*Runes)(v.Ptr).Elements
 	if n <= int64(len(elems)) {
-		return slices.Clone(elems), nil
+		return runesCloned(vm, name, elems)
 	}
 	width, err := seq.PadWidth(name, n)
 	if err != nil {
+		return nil, err
+	}
+	// the fill and the padded result: count-driven
+	if err := Charge(vm, name, RunesFootprint(2*width)); err != nil {
 		return nil, err
 	}
 	pad := slices.Repeat([]rune{fill}, width-len(elems))
@@ -1698,11 +1805,15 @@ func runesFindSeparator(elems []rune, runs [][]rune) (int, int) {
 // runesSplitOnceAnswer is split_once's / split_once_if's answer over the symbols elems cut at [at, at+n): always
 // three parts — head, separator, tail, each new runes —, and on a miss (at < 0) the receiver whole, then undefined
 // twice.
-func runesSplitOnceAnswer(elems []rune, at, n int) Value {
-	if at < 0 {
-		return NewArrayValue([]Value{runesPiece(elems), Undefined, Undefined}, false)
+func runesSplitOnceAnswer(vm VM, name string, elems []rune, at, n int) (Value, error) {
+	// the triple, a body per piece, and the receiver's symbols between them
+	if err := Charge(vm, name, piecesOf(3, RunesHeaderSize)+4*int64(len(elems))); err != nil {
+		return Undefined, err
 	}
-	return NewArrayValue([]Value{runesPiece(elems[:at]), runesPiece(elems[at : at+n]), runesPiece(elems[at+n:])}, false)
+	if at < 0 {
+		return NewArrayValue([]Value{runesPiece(elems), Undefined, Undefined}, false), nil
+	}
+	return NewArrayValue([]Value{runesPiece(elems[:at]), runesPiece(elems[at : at+n]), runesPiece(elems[at+n:])}, false), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1719,19 +1830,25 @@ func runesSplitOnceAnswer(elems []rune, at, n int) Value {
 
 // runesConcatItems reads concat/concat_first's operands: each is what the + operator accepts (textConcatParams),
 // joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element verb a refusal names.
-func runesConcatItems(name, push string, args []Value) ([]rune, error) {
+func runesConcatItems(vm VM, name, push string, args []Value) ([]rune, error) {
 	if err := textConcatParams(name, runesTypeName, push, args); err != nil {
 		return nil, err
 	}
-	return runesAddItems(nil, name, args)
+	return runesAddItems(vm, nil, name, args)
 }
 
 // runesAddItems reads text content in argument order (concat's operands once checked, splice's inserts): a run
 // joins its symbols, a symbol — a rune, a byte, an int code point — is one.
 // The symbols are appended to dst (the caller's buffer: the result itself, a twin's stack array, or nil for a fresh
-// slice), grown once for them up front (runesItemsLen).
-func runesAddItems(dst []rune, name string, args []Value) ([]rune, error) {
-	dst = slices.Grow(dst, runesItemsLen(args))
+// slice), grown once for them up front (runesItemsLen). Their symbols are charged first (bound: runesItemsLen — a
+// spread of one shared text makes them far more than the run holds), held to seq.MaxSequenceLen; the caller charges
+// the rest of its result.
+func runesAddItems(vm VM, dst []rune, name string, args []Value) ([]rune, error) {
+	n, err := chargeSum(vm, name, int64(runesItemsLen(args)), RunesFootprint)
+	if err != nil {
+		return nil, err
+	}
+	dst = slices.Grow(dst, n)
 	for _, a := range args {
 		var err error
 		if dst, err = runesAppendMatchArg(dst, name, a); err != nil {
@@ -1761,14 +1878,17 @@ func runesItemsLen(args []Value) int {
 }
 
 // runesDeduped answers the elements with each run of equal neighbors collapsed to one.
-func runesDeduped(elems []rune) []rune {
+func runesDeduped(vm VM, name string, elems []rune) ([]rune, error) {
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil { // the result's capacity: every symbol
+		return nil, err
+	}
 	out := make([]rune, 0, len(elems))
 	for i, e := range elems {
 		if i == 0 || e != elems[i-1] {
 			out = append(out, e)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // runesCompactDeduped is the body of dedup_in_place: runesDeduped's answer, compacted into elems, the receiver's
@@ -1785,7 +1905,11 @@ func runesCompactDeduped(elems []rune) int {
 }
 
 // runesUniqueElements answers the elements without repeats, each kept at its first occurrence.
-func runesUniqueElements(elems []rune) []rune {
+func runesUniqueElements(vm VM, name string, elems []rune) ([]rune, error) {
+	// the result's capacity; seen is the pass's own, bounded by the symbols held
+	if err := Charge(vm, name, RunesFootprint(len(elems))); err != nil {
+		return nil, err
+	}
 	out := make([]rune, 0, len(elems))
 	seen := make(map[rune]struct{}, len(elems))
 	for _, e := range elems {
@@ -1794,7 +1918,7 @@ func runesUniqueElements(elems []rune) []rune {
 			out = append(out, e)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // runesCompactUnique is the body of unique_in_place: runesUniqueElements' answer, compacted into elems, the
@@ -1815,7 +1939,7 @@ func runesCompactUnique(elems []rune) int {
 // runesTypeContains is the `in` operator: every accepted operand is text content encoded into the
 // receiver's representation and matched as a run — text, a rune or a byte; an int is no text (not every int is a
 // code point), so it raises; a function raises.
-func runesTypeContains(v Value, e Value) (bool, error) {
+func runesTypeContains(_ VM, v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}

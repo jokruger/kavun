@@ -59,7 +59,7 @@ func compile(t *testing.T, input string, vars map[string]any) *kavun.Compiled {
 }
 
 func compiledRun(t *testing.T, c *kavun.Compiled) {
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	err := c.Run(machine)
 	require.NoError(t, err)
 }
@@ -75,7 +75,7 @@ func compiledGet(t *testing.T, c *kavun.Compiled, name string, expected any) {
 
 func TestScript_Run(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`a := b; c = b`), "b", "c")
 	c, err := s.Compile()
@@ -97,7 +97,7 @@ func TestScript_Run(t *testing.T) {
 
 func TestScript_SetGet(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`a = b; c = test(b); d = test(5)`), "a", "b", "c", "d", "test")
 	c, err := s.Compile()
@@ -137,7 +137,7 @@ func TestScript_SetGet(t *testing.T) {
 
 func TestScript_RecurrentRun(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`
 count += 1
@@ -196,7 +196,7 @@ out = count + arr[0]
 
 func TestScript_O3_PredeclaredGlobalsAreNotEliminated(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`
 tmp := 10
@@ -232,7 +232,7 @@ func TestScript_Declaration(t *testing.T) {
 	// following the hint: the script declares the name
 	c, err := kavun.NewScript([]byte(`a := 1; a += 1; a++; out = a`), "out").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 	require.Equal(t, int64(3), c.MustGet("out").Interface())
 
 	// the host declares a binding: the script assigns it
@@ -241,7 +241,7 @@ func TestScript_Declaration(t *testing.T) {
 	c, err = s.Compile()
 	require.NoError(t, err)
 	require.NoError(t, c.Set("b", core.IntValue(1)))
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 	require.Equal(t, int64(4), c.MustGet("a").Interface())
 
 	// '=' on a binding is a write, never a declaration: a read before it sees the host's value at every level
@@ -251,7 +251,7 @@ func TestScript_Declaration(t *testing.T) {
 		c, err := s.Compile()
 		require.NoError(t, err)
 		require.NoError(t, c.Set("x", core.IntValue(1)))
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		require.Equal(t, int64(2), c.MustGet("out").Interface())
 		require.Equal(t, int64(5), c.MustGet("x").Interface())
 	}
@@ -280,7 +280,7 @@ func TestScript_Declaration(t *testing.T) {
 			c, err := s.Compile()
 			require.NoError(t, err, tc.src)
 			require.NoError(t, c.Set("x", core.IntValue(2)), tc.src)
-			require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)), tc.src)
+			require.NoError(t, c.Run(defaultVM()), tc.src)
 			for name, want := range tc.want {
 				require.Equal(t, want, c.MustGet(name).Interface(), tc.src+": "+name+" at O"+strconv.Itoa(level))
 			}
@@ -303,7 +303,7 @@ func TestScript_Declaration(t *testing.T) {
 // every store the script makes into it, and by Run for the value it holds when the run starts.
 func TestTypedBindings(t *testing.T) {
 	t.Parallel()
-	newVM := func() *vm.VM { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }
+	newVM := func() *vm.VM { return defaultVM() }
 	compileWith := func(src string, oc *compiler.OptimizationConfig, bindings ...string) *kavun.Compiled {
 		t.Helper()
 		s := kavun.NewScript([]byte(src), bindings...)
@@ -513,7 +513,7 @@ func TestTypedBindings(t *testing.T) {
 
 func TestScript_BuiltinModules(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`math := import("math"); a = math.hypot(3, 4)`), "a")
 	s.SetAllowedModules("math")
@@ -555,7 +555,7 @@ func TestModuleGrant(t *testing.T) {
 		return s.Compile()
 	}
 	runIn := func(c *kavun.Compiled, machine *vm.VM) error { return c.Run(machine) }
-	newVM := func() *vm.VM { return vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize) }
+	newVM := func() *vm.VM { return defaultVM() }
 	requireKind := func(err error, kind string) {
 		var re *kavun.RuntimeError
 		require.True(t, errors.As(err, &re), "got %T: %v", err, err)
@@ -668,7 +668,7 @@ func TestHostModuleRefused(t *testing.T) {
 	// a script's module name is no binding
 	c, err := kavun.NewScript([]byte(`m := import("math"); out = m.cbrt(8)`), "out").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 	require.Equal(t, 2.0, c.MustGet("out").Interface())
 	_, err = c.Get("m")
 	require.Error(t, err)
@@ -687,14 +687,14 @@ func TestHostModuleRefused(t *testing.T) {
 	require.NoError(t, cc.CompileNode(file))
 	globals := make([]core.Value, vm.GlobalsSize)
 	globals[sym.Index] = math
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	machine.Reset(cc.Bytecode(), globals)
 	isHost(machine.Run(), "Run")
 
 	// VM.Call
 	c, err = kavun.NewScript([]byte(`f = func(a) { return 1 }`), "f").Compile()
 	require.NoError(t, err)
-	machine = vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine = defaultVM()
 	require.NoError(t, c.Run(machine))
 	_, err = machine.Call(c.MustGet("f"), []core.Value{math})
 	isHost(err, "VM.Call")
@@ -709,7 +709,7 @@ func TestHostModuleRefused(t *testing.T) {
 	c, err = kavun.NewScript([]byte(`out = if xs[0] then 1 else 2`), "xs", "out").Compile()
 	require.NoError(t, err)
 	require.NoError(t, c.Set("xs", core.NewArrayValue([]core.Value{math}, false)))
-	err = c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+	err = c.Run(defaultVM())
 	var re *kavun.RuntimeError
 	require.True(t, errors.As(err, &re), "%v", err)
 	require.Equal(t, errs.KindInvalidValue, re.Kind)
@@ -734,7 +734,7 @@ func TestCompiledEncode(t *testing.T) {
 	d.MustSet("a", core.IntValue(4))
 	d.MustSet("k", core.IntValue(10))
 	d.MustSet("name", core.NewStringValue("abc"))
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 	require.Equal(t, core.IntValue(43), d.MustGet("out"))
 	require.Equal(t, 4, len(d.GetAll()))
 	require.Error(t, d.Set("helper", core.IntValue(1))) // a script's own global is not a binding
@@ -742,7 +742,7 @@ func TestCompiledEncode(t *testing.T) {
 	clone, err := d.Clone()
 	require.NoError(t, err)
 	clone.MustSet("a", core.IntValue(5))
-	require.NoError(t, clone.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, clone.Run(defaultVM()))
 	require.Equal(t, core.IntValue(53), clone.MustGet("out"))
 	require.Equal(t, core.IntValue(43), d.MustGet("out"))
 
@@ -760,7 +760,7 @@ func TestCompiledEncode(t *testing.T) {
 	d, err = kavun.DecodeCompiled(&buf, nil)
 	require.NoError(t, err)
 	require.Equal(t, 0, len(d.GetAll()))
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 }
 
 // A function's result declaration survives an Encode/DecodeCompiled round trip: the count of named results, the
@@ -788,7 +788,7 @@ if strict { ends(true) }
 			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 			require.NoError(t, err)
 			require.NoError(t, d.Set("strict", core.BoolValue(strict)))
-			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err = d.Run(defaultVM())
 			if strict {
 				require.True(t, err != nil && strings.Contains(err.Error(), "unpack_count: (ends) expected 2 results, got undefined"), "%v", err)
 				continue
@@ -835,7 +835,7 @@ if mode == 3 { xs := [1]; int p, int q = xs }
 			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 			require.NoError(t, err)
 			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
-			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err = d.Run(defaultVM())
 			if want != "" {
 				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
 				if mode == 3 {
@@ -889,7 +889,7 @@ if mode == 5 { [1, "a"].map(int x => x) }
 			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 			require.NoError(t, err)
 			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
-			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err = d.Run(defaultVM())
 			if want != "" {
 				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
 				continue
@@ -951,7 +951,7 @@ if strict { out = xs[1:99] }
 		d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 		require.NoError(t, err)
 		d.MustSet("strict", core.False)
-		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, d.Run(defaultVM()))
 		got, ok := d.MustGet("out").AsArray()
 		require.True(t, ok)
 		want := []string{"undefined", "undefined", "undefined", "5", "2", "6", "7", "[2, 3]", "[1]", "[]", "[3, 2, 1]", "undefined"}
@@ -961,7 +961,7 @@ if strict { out = xs[1:99] }
 		}
 
 		d.MustSet("strict", core.True)
-		err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		err = d.Run(defaultVM())
 		require.Error(t, err)
 		require.True(t, strings.Contains(err.Error(), "index_out_of_bounds: (slice) end 99 out of range"), err.Error())
 	}
@@ -981,7 +981,7 @@ func TestCompiledEncodeUUID(t *testing.T) {
 		require.NoError(t, c.Encode(&buf, nil))
 		d, err := kavun.DecodeCompiled(&buf, nil)
 		require.NoError(t, err)
-		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, d.Run(defaultVM()))
 		got, ok := d.MustGet("out").AsArray()
 		require.True(t, ok)
 		require.Equal(t, 3, len(got))
@@ -1028,7 +1028,7 @@ if mode == 2 { status("Shipped") }
 			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 			require.NoError(t, err)
 			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
-			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err = d.Run(defaultVM())
 			if want != "" {
 				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
 				continue
@@ -1069,7 +1069,7 @@ if mode == 2 { level("high") }
 			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 			require.NoError(t, err)
 			require.NoError(t, d.Set("mode", core.IntValue(int64(mode))))
-			err = d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+			err = d.Run(defaultVM())
 			if want != "" {
 				require.True(t, err != nil && strings.Contains(err.Error(), want), "%v", err)
 				continue
@@ -1110,7 +1110,7 @@ out = [f(rounding.half_even), host_level.mid, rounding("up"), (2.345d).round(2, 
 		for range 2 {
 			d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 			require.NoError(t, err)
-			require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+			require.NoError(t, d.Run(defaultVM()))
 			out := d.MustGet("out")
 			require.Equal(t, `[rounding.half_even, host_level.mid, rounding.up, "2.35d", ["low", "mid", "high"]]`, out.String())
 			first, _ := out.AsArray()
@@ -1139,7 +1139,7 @@ out = [f(cal.month.december), cal.month("may"), import("calendar").frequency.mon
 		require.NoError(t, c.Encode(&buf, nil))
 		d, err := kavun.DecodeCompiled(bytes.NewReader(buf.Bytes()), nil)
 		require.NoError(t, err)
-		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, d.Run(defaultVM()))
 		out := d.MustGet("out")
 		require.Equal(t, `[calendar.weekday.tuesday, calendar.month.may, calendar.frequency.monthly, calendar.month_step.keep_month_end, 7]`, out.String())
 		xs, _ := out.AsArray()
@@ -1167,7 +1167,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 		require.NoError(t, c.Encode(&buf, nil))
 		d, err := kavun.DecodeCompiled(bytes.NewReader(buf.Bytes()), nil)
 		require.NoError(t, err)
-		require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, d.Run(defaultVM()))
 		out := d.MustGet("out")
 		require.Equal(t, `[fin.timing.advance, fin.day_count.act_365, "30E-ISDA/360", fin.banding.marginal, -483.32d, 30]`, out.String())
 		xs, _ := out.AsArray()
@@ -1191,7 +1191,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	data := buf.Bytes()
 	d, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
 	require.NoError(t, err)
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 	require.Equal(t, "encode_probe.b", d.MustGet("out").String())
 
 	registry.Reset()
@@ -1300,7 +1300,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	require.NoError(t, err)
 	maker, err := kavun.NewScript([]byte(`out = serial_probe.a`), "out").Compile()
 	require.NoError(t, err)
-	require.NoError(t, maker.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, maker.Run(defaultVM()))
 	err = held.Set("x", maker.MustGet("out"))
 	require.Error(t, err)
 	m := regexp.MustCompile(`\(x\) expects type serial_probe \(registered by the host, #(\d+)\), got serial_probe \(registered by the host, #(\d+)\)$`).FindStringSubmatch(err.Error())
@@ -1330,7 +1330,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	data = slices.Clone(buf.Bytes())
 	d, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
 	require.NoError(t, err)
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 	out, _ := d.MustGet("out").AsString()
 	require.Equal(t, `[tier_probe.high, "High", 9, true]`, out)
 	registry.Reset()
@@ -1338,7 +1338,7 @@ out = [f.timing("advance"), f.parse_day_count("ACT/365F"), g(f.day_count.thirty_
 	require.NoError(t, err)
 	d, err = kavun.DecodeCompiled(bytes.NewReader(data), nil)
 	require.NoError(t, err)
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 	out, _ = d.MustGet("out").AsString()
 	require.Equal(t, `[tier_probe.high, "hi", undefined, true]`, out)
 }
@@ -1378,8 +1378,8 @@ func TestRegistrySealedAtFirstUse(t *testing.T) {
 			_, err := vm.Inspect(bytes.NewReader(data), nil)
 			require.NoError(t, err)
 		}},
-		{"VM.Reset", func() { vm.NewVM(0, 0).Reset(decoded, nil) }},
-		{"Compiled.Run", func() { require.NoError(t, c.Run(vm.NewVM(0, 0))) }},
+		{"VM.Reset", func() { defaultVM().Reset(decoded, nil) }},
+		{"Compiled.Run", func() { require.NoError(t, c.Run(defaultVM())) }},
 	} {
 		registry.Reset()
 		require.False(t, registry.Sealed(), use.name)
@@ -1414,13 +1414,13 @@ out = f(2, 0, 0) + h(0, 1) + g(1)
 	names := []string{"f", "h", "g"}
 	c, err := kavun.NewScript([]byte(src), "f", "h", "g", "out").Compile()
 	require.NoError(t, err)
-	require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, c.Run(defaultVM()))
 
 	var buf bytes.Buffer
 	require.NoError(t, c.Encode(&buf, nil))
 	d, err := kavun.DecodeCompiled(&buf, nil)
 	require.NoError(t, err)
-	require.NoError(t, d.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+	require.NoError(t, d.Run(defaultVM()))
 	require.Equal(t, c.MustGet("out"), d.MustGet("out"))
 	require.Equal(t, core.IntValue(11), d.MustGet("out"))
 
@@ -1503,7 +1503,7 @@ export check := func(ctx) {
 
 	require.NoError(t, c.Set("ctx", kavun.MustValueOf(MAP{})))
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	err = c.Run(machine)
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), `key_not_found: (field access) "actiontimes" not found in record`), err.Error())
@@ -1538,7 +1538,7 @@ func TestModuleMounts(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		return c.MustGet("r").Interface(), nil
 	}
 	works := func(src string, want any, mounts ...mount) {
@@ -1716,7 +1716,7 @@ export n := import("rules/count").next()`)},
 		if err != nil {
 			return nil, err
 		}
-		return c, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		return c, c.Run(defaultVM())
 	}
 	// one module from the main script and from another module: one enum type
 	c, err := run(`g := import("rules/geo"); r = [import("lib/x").s == g.status.done, import("lib/x").s, g.n]`)
@@ -1792,7 +1792,7 @@ func TestModuleNameExactMatch(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize))
+		return c.Run(defaultVM())
 	}
 	notFound := func(src, name string, lib ...fs.FS) {
 		t.Helper()
@@ -1881,7 +1881,7 @@ func TestModuleMountOnDisk(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		require.NoError(t, c.Run(vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)))
+		require.NoError(t, c.Run(defaultVM()))
 		return c.MustGet("r").Interface(), nil
 	}
 	got, err := run(`import("c")`)
@@ -1924,7 +1924,7 @@ func TestModuleMountOnDisk(t *testing.T) {
 // same VM, and that the builtin remains accessible by name in scripts that do not reassign it.
 func TestScript_BuiltinReassign_VMReuse(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	// Script A shadows the builtin `len` with a constant.
 	sA := kavun.NewScript([]byte(`len := 42; out = len`), "out")
@@ -1962,7 +1962,7 @@ func TestScript_BuiltinReassign_VMReuse(t *testing.T) {
 // builtin from compile-time globals on every run.
 func TestScript_BuiltinReassign_RecurrentRun(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`
 before := len("abc")
@@ -1985,7 +1985,7 @@ out = before + after
 // Verifies that builtins shadowed in function-local scopes do not leak to outer scopes.
 func TestScript_BuiltinShadow_Scopes(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`
 inner := func() {
@@ -2009,7 +2009,7 @@ out = shadowed + builtin_after
 // own fresh symbol table seeded from the original builtins.
 func TestScript_BuiltinReassign_ModuleIsolation(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	scr := kavun.NewScript([]byte(`
 len := 999
@@ -2086,7 +2086,7 @@ e = mod1.double(s)
 		c.Set("c", core.IntValue(0))
 
 		go func(compiled *kavun.Compiled) {
-			machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+			machine := defaultVM()
 
 			time.Sleep(time.Duration(rand.Int63n(50)) * time.Millisecond)
 			defer wg1.Done()
@@ -2116,7 +2116,7 @@ e = mod1.double(s)
 	wg1.Wait()
 
 	// shared vm
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	var lock sync.RWMutex
 	var wg2 sync.WaitGroup
 	wg2.Add(concurrency)
@@ -2159,7 +2159,7 @@ e = mod1.double(s)
 
 func TestScript_CustomObjects(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`a = c1(); s = string(c1); c2 = c1; c2++`), "c1", "s", "a", "c2")
 	c, err := s.Compile()
@@ -2204,7 +2204,7 @@ func TestScriptMountedModule(t *testing.T) {
 			return core.NewStringValue(strings.Title(s)), nil
 		}).
 		Register())
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	// script1 imports "mod1"
 	scr := kavun.NewScript([]byte(`out = import("mod1").five`), "out")

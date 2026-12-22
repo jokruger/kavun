@@ -3,7 +3,7 @@ package core
 import (
 	"fmt"
 	"slices"
-	"strings"
+	"strconv"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/token"
@@ -23,6 +23,7 @@ const (
 
 type Record struct {
 	Elements map[string]Value
+	mark     heldMark // the memory walk's visit mark (core/held.go)
 	// IsView reports whether Elements is shared with another value (a dict it
 	// was viewed from); set only by the explicit _view constructors
 	IsView bool
@@ -329,25 +330,49 @@ var TypeRecord = ValueTypeDescr{
 }
 
 func recordTypeString(v Value) string {
+	return renderText(v)
+}
+
+// recordRender appends the record's render at nesting level depth (renderer.render): its values one level deeper, keys
+// in order.
+func recordRender(r *renderer, v Value, depth int) error {
 	o := (*Record)(v.Ptr)
-	pairs := make([]string, 0, len(o.Elements))
-	for _, k := range o.sortedKeys() {
-		pairs = append(pairs, fmt.Sprintf("%q: %s", k, o.Elements[k].String()))
+	if err := r.walk.visit(len(o.Elements)); err != nil {
+		return err
 	}
-	return fmt.Sprintf("{%s}", strings.Join(pairs, ", "))
+	if err := r.write("{"); err != nil {
+		return err
+	}
+	for i, k := range o.sortedKeys() {
+		if i > 0 {
+			if err := r.write(", "); err != nil {
+				return err
+			}
+		}
+		if err := r.write(strconv.Quote(k) + ": "); err != nil {
+			return err
+		}
+		if err := r.render(o.Elements[k], depth+1); err != nil {
+			return err
+		}
+	}
+	return r.write("}")
 }
 
 func recordTypeInterface(v Value) any {
-	o := (*Record)(v.Ptr)
-	res := make(map[string]any)
-	for key, v := range o.Elements {
-		res[key] = v.Interface()
-	}
-	return res
+	return interfaceAt(v, 0)
 }
 
 func recordTypeEncodeJSON(v Value) ([]byte, error) {
+	return recordEncodeJSON(jsonWalk(), v, 0)
+}
+
+// recordEncodeJSON is the record's JSON at nesting level depth (encodeJSONAt): its values one level deeper.
+func recordEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
 	o := (*Record)(v.Ptr)
+	if err := w.visit(len(o.Elements)); err != nil {
+		return nil, err
+	}
 	var b []byte
 	b = append(b, '{')
 	keys := o.sortedKeys()
@@ -355,7 +380,7 @@ func recordTypeEncodeJSON(v Value) ([]byte, error) {
 	for idx, key := range keys {
 		b = text.AppendJSONString(b, key)
 		b = append(b, ':')
-		eb, err := o.Elements[key].EncodeJSON()
+		eb, err := encodeJSONAt(w, o.Elements[key], depth+1)
 		if err != nil {
 			return nil, jsonPathPrefix("."+key, err)
 		}
@@ -369,13 +394,21 @@ func recordTypeEncodeJSON(v Value) ([]byte, error) {
 }
 
 func recordTypeEncodeBinary(v Value) ([]byte, error) {
+	return recordEncodeBinary(v, 0)
+}
+
+// recordEncodeBinary is the record's binary body at nesting level depth (encodeBinaryAt): its values one level deeper.
+func recordEncodeBinary(v Value, depth int) ([]byte, error) {
 	o := (*Record)(v.Ptr)
 
 	b := binary.AppendUint64(nil, uint64(len(o.Elements)))
 	for _, key := range o.sortedKeys() {
 		b = binary.AppendBytes(b, []byte(key))
-		eb, err := o.Elements[key].EncodeBinary()
+		eb, err := encodeBinaryAt(o.Elements[key], depth+1)
 		if err != nil {
+			if isFatalError(err) {
+				return nil, err
+			}
 			return nil, fmt.Errorf("record value at key %q: %w", key, err)
 		}
 		b = binary.AppendBytes(b, eb)
@@ -417,33 +450,53 @@ func recordTypeDecodeBinary(v *Value, data []byte) error {
 }
 
 func recordTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
-	if sp.Verb == 'v' {
-		return recordTypeString(v), nil
-	}
 	if sp.Verb == 'T' {
 		return fspec.ApplyGenerics(v.TypeName(), sp, fspec.AlignLeft), nil
 	}
-	if err := format.ValidateContainerSpec(recordTypeName, sp); err != nil {
-		return "", err
+	if sp.Verb != 'v' {
+		if err := format.ValidateContainerSpec(recordTypeName, sp); err != nil {
+			return "", err
+		}
 	}
-	return fspec.ApplyGenerics(recordTypeString(v), sp, fspec.AlignLeft), nil
+	s, err := Render(nil, v, "format")
+	if err != nil || sp.Verb == 'v' {
+		return s, err
+	}
+	return fspec.ApplyGenerics(s, sp, fspec.AlignLeft), nil
 }
 
 // deep=true recursively copies every value (copy()); deep=false only clones the top-level map header, leaving nested
 // containers sharing the source (copy_shallow()). record has no member surface (docs/reference/types/record.md), so
 // neither is reachable as a member call — only via the free copy()/copy_shallow() builtins, through the Value.Copy
 // hook.
-func recordTypeCopy(v Value, deep bool) (Value, error) {
-	o := (*Record)(v.Ptr)
-	c := make(map[string]Value, len(o.Elements))
-	if !deep {
-		for k, e := range o.Elements {
-			c[k] = e
-		}
-		return NewRecordValue(c, false), nil
+func recordTypeCopy(vm VM, v Value, deep bool) (Value, error) {
+	if deep {
+		return copyDeep(vm, v)
 	}
+	o := (*Record)(v.Ptr)
+	if err := Charge(vm, "copy", MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
+	c := make(map[string]Value, len(o.Elements))
 	for k, e := range o.Elements {
-		t, err := e.Copy(true)
+		c[k] = e
+	}
+	return NewRecordValue(c, false), nil
+}
+
+// recordCopyDeep is the record's deep copy at nesting level depth (copier.copy): the top level charged to the copy's
+// cumulative size, its values copied one level deeper.
+func recordCopyDeep(cp *copier, v Value, depth int) (Value, error) {
+	o := (*Record)(v.Ptr)
+	if err := cp.walk.visit(len(o.Elements)); err != nil {
+		return Undefined, err
+	}
+	if err := cp.grow(MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
+	c := make(map[string]Value, len(o.Elements))
+	for k, e := range o.Elements {
+		t, err := cp.copy(e, depth+1)
 		if err != nil {
 			return Undefined, err
 		}
@@ -456,27 +509,29 @@ func recordTypeCopy(v Value, deep bool) (Value, error) {
 // the explicit sharing opt-in); share=false (dict(record_val)) builds an independent shallow copy — a new
 // top-level map, elements copied by reference (not recursively cloned), matching every other type's own `.dict()`
 // conversion. Only reached via the free `dict`/`dict_view` constructors: record has no member surface
-// (docs/reference/types/record.md), so there is no `record_val.dict()` member form.
-func RecordToDict(v Value, share bool) Value {
+// (docs/reference/types/record.md), so there is no `record_val.dict()` member form. The copy is charged to vm
+// before it is made (the conversion dict).
+func RecordToDict(vm VM, v Value, share bool) (Value, error) {
 	o := (*Record)(v.Ptr)
 	if share {
 		d := NewDictValue(o.Elements, v.Immutable)
 		(*Dict)(d.Ptr).IsView = true
-		return d
+		return d, nil
+	}
+	if err := Charge(vm, "dict", MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
 	}
 	c := make(map[string]Value, len(o.Elements))
 	for k, e := range o.Elements {
 		c[k] = e
 	}
-	return NewDictValue(c, false)
+	return NewDictValue(c, false), nil
 }
 
 func recordTypeEqual(v Value, other Value, final bool) bool {
 	switch other.Type {
-	case value.Record:
-		return mapsEqual((*Record)(v.Ptr).Elements, (*Record)(other.Ptr).Elements)
-	case value.Dict:
-		return mapsEqual((*Record)(v.Ptr).Elements, (*Dict)(other.Ptr).Elements)
+	case value.Record, value.Dict:
+		return equalHook(v, other)
 	}
 
 	// default to false if final
@@ -489,7 +544,7 @@ func recordTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func recordTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func recordTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
@@ -498,11 +553,15 @@ func recordTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (V
 	case value.Record:
 		switch op {
 		case tokens.Add:
-			return NewRecordValue(mergeMaps((*Record)(v.Ptr).Elements, (*Record)(other.Ptr).Elements), false), nil
+			m, err := mergeMaps(vm, op.String(), (*Record)(v.Ptr).Elements, (*Record)(other.Ptr).Elements)
+			if err != nil {
+				return Undefined, err
+			}
+			return NewRecordValue(m, false), nil
 		}
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // METHOD-DEPENDENT by contract: purity varies per method name, reported by IsNamedMethodPure (see docs/purity.md)
@@ -540,7 +599,10 @@ func recordTypeAccessNamedProperty(_ VM, v Value, name string) (Value, bool, err
 }
 
 // PURE by contract — x@(k1, …, kn): a new record of the kept fields (a repeated name is held once)
-func recordTypeGather(_ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+func recordTypeGather(vm VM, _ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+	if err := Charge(vm, "subset", MapFootprint(keptCount(kept), 0)); err != nil {
+		return Undefined, err
+	}
 	return NewRecordValue(keptMap(keys, vals, kept), false), nil
 }
 
@@ -555,8 +617,12 @@ func recordTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
-func recordTypeIterator(v Value) (Value, error) {
-	return NewDictIteratorValue((*Record)(v.Ptr).Elements), nil
+func recordTypeIterator(vm VM, v Value) (Value, error) {
+	m := (*Record)(v.Ptr).Elements
+	if err := Charge(vm, "for-in", int64(len(m))*StringHeaderSize); err != nil { // the iterator's sorted keys
+		return Undefined, err
+	}
+	return newDictIteratorOf(v, m), nil
 }
 
 func recordTypeIsTrue(v Value) (bool, error) {
@@ -603,7 +669,7 @@ func recordTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 }
 
 // recordTypeContains is the `in` operator on the KEY axis, exactly dict's rule.
-func recordTypeContains(v Value, e Value) (bool, error) {
+func recordTypeContains(_ VM, v Value, e Value) (bool, error) {
 	return mapContainsKey(v.Type, (*Record)(v.Ptr).Elements, e, false)
 }
 
@@ -611,7 +677,7 @@ func recordTypeContains(v Value, e Value) (bool, error) {
 // has no CallNamedMethod switch, so this is only ever reached that way, never as a member call). Not folded by the
 // optimizer. mutate=false: PURE, returns an independent record without the key (the free delete() builtin),
 // leaving the receiver untouched — works regardless of the receiver's mutability. See docs/purity.md.
-func recordTypeDelete(v Value, key Value, mutate bool) (Value, error) {
+func recordTypeDelete(vm VM, v Value, key Value, mutate bool) (Value, error) {
 	s, ok := keyText(key) // a key converts per type only, as r[k] does
 	if !ok {
 		e := errs.NewInvalidIndexTypeError("delete key", "string", key.TypeName())
@@ -628,6 +694,9 @@ func recordTypeDelete(v Value, key Value, mutate bool) (Value, error) {
 	}
 
 	o := (*Record)(v.Ptr)
+	if err := Charge(vm, "remove", MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
 	c := make(map[string]Value, len(o.Elements))
 	for k, e := range o.Elements {
 		if k != s {

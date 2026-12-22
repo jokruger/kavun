@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/token"
@@ -24,9 +23,16 @@ const (
 // Array is an array's body: its elements.
 type Array struct {
 	Elements []Value
+	// backing is a view's source storage, whole — what the view keeps alive, which the memory walk counts
+	// (core/held.go); nil for a body that is no view.
+	backing *[]Value
+	mark    heldMark // the memory walk's visit mark (core/held.go)
 	// IsView reports whether Elements shares backing storage with another value. Only the _view members
 	// (slice_view, chunk_view) set it; every other constructor answers an independently-owned body.
 	IsView bool
+	// viewed reports that a view of this body's storage was made (markViewed): the memory walk then counts the
+	// storage once by address, whichever of the body and its views it reaches first (core/held.go).
+	viewed bool
 }
 
 // Set replaces the elements — how every _in_place member writes its result back.
@@ -567,43 +573,66 @@ var TypeArray = ValueTypeDescr{
 }
 
 func arrayTypeString(v Value) string {
-	o := (*Array)(v.Ptr)
-	parts := make([]string, len(o.Elements))
-	for i, e := range o.Elements {
-		parts[i] = e.String()
+	return renderText(v)
+}
+
+// arrayRender appends the array's render at nesting level depth (renderer.render): its elements one level deeper.
+func arrayRender(r *renderer, v Value, depth int) error {
+	elems := (*Array)(v.Ptr).Elements
+	if err := r.walk.visit(len(elems)); err != nil {
+		return err
 	}
-	return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
+	if err := r.write("["); err != nil {
+		return err
+	}
+	for i, e := range elems {
+		if i > 0 {
+			if err := r.write(", "); err != nil {
+				return err
+			}
+		}
+		if err := r.render(e, depth+1); err != nil {
+			return err
+		}
+	}
+	return r.write("]")
 }
 
 func arrayTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
-	if sp.Verb == 'v' {
-		return arrayTypeString(v), nil
-	}
 	if sp.Verb == 'T' {
 		return fspec.ApplyGenerics(v.TypeName(), sp, fspec.AlignLeft), nil
 	}
-	if err := format.ValidateContainerSpec(arrayTypeName, sp); err != nil {
-		return "", err
+	if sp.Verb != 'v' {
+		if err := format.ValidateContainerSpec(arrayTypeName, sp); err != nil {
+			return "", err
+		}
 	}
-	return fspec.ApplyGenerics(arrayTypeString(v), sp, fspec.AlignLeft), nil
+	s, err := Render(nil, v, "format")
+	if err != nil || sp.Verb == 'v' {
+		return s, err
+	}
+	return fspec.ApplyGenerics(s, sp, fspec.AlignLeft), nil
 }
 
 func arrayTypeInterface(v Value) any {
-	o := (*Array)(v.Ptr)
-	res := make([]any, len(o.Elements))
-	for i, val := range o.Elements {
-		res[i] = val.Interface()
-	}
-	return res
+	return interfaceAt(v, 0)
 }
 
 func arrayTypeEncodeJSON(v Value) ([]byte, error) {
+	return arrayEncodeJSON(jsonWalk(), v, 0)
+}
+
+// arrayEncodeJSON is the array's JSON at nesting level depth (encodeJSONAt): its elements one level deeper.
+func arrayEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
 	o := (*Array)(v.Ptr)
+	if err := w.visit(len(o.Elements)); err != nil {
+		return nil, err
+	}
 	var b []byte
 	b = append(b, '[')
 	len1 := len(o.Elements) - 1
 	for idx, elem := range o.Elements {
-		eb, err := elem.EncodeJSON()
+		eb, err := encodeJSONAt(w, elem, depth+1)
 		if err != nil {
 			return nil, jsonPathPrefix(fmt.Sprintf("[%d]", idx), err)
 		}
@@ -617,12 +646,21 @@ func arrayTypeEncodeJSON(v Value) ([]byte, error) {
 }
 
 func arrayTypeEncodeBinary(v Value) ([]byte, error) {
+	return arrayEncodeBinary(v, 0)
+}
+
+// arrayEncodeBinary is the array's binary body at nesting level depth (encodeBinaryAt): its elements one level
+// deeper.
+func arrayEncodeBinary(v Value, depth int) ([]byte, error) {
 	o := (*Array)(v.Ptr)
 
 	b := binary.AppendUint64(nil, uint64(len(o.Elements)))
 	for i, elem := range o.Elements {
-		eb, err := elem.EncodeBinary()
+		eb, err := encodeBinaryAt(elem, depth+1)
 		if err != nil {
+			if isFatalError(err) {
+				return nil, err
+			}
 			return nil, fmt.Errorf("array element at index %d: %w", i, err)
 		}
 		b = binary.AppendBytes(b, eb)
@@ -657,24 +695,16 @@ func arrayTypeDecodeBinary(v *Value, data []byte) error {
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
-func arrayTypeIterator(v Value) (Value, error) {
-	return NewArrayIteratorValue((*Array)(v.Ptr).Elements), nil
+func arrayTypeIterator(vm VM, v Value) (Value, error) {
+	it := NewArrayIteratorValue((*Array)(v.Ptr).Elements)
+	(*ArrayIterator)(it.Ptr).src = (*Array)(v.Ptr)
+	return it, nil
 }
 
 func arrayTypeEqual(v Value, other Value, final bool) bool {
 	switch other.Type {
 	case value.Array:
-		l := (*Array)(v.Ptr).Elements
-		r := (*Array)(other.Ptr).Elements
-		if len(l) != len(r) {
-			return false
-		}
-		for i, e := range l {
-			if !e.Equal(r[i]) {
-				return false
-			}
-		}
-		return true
+		return equalHook(v, other)
 	}
 
 	// default to false if final
@@ -687,7 +717,7 @@ func arrayTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func arrayTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		// the left operand had no reading for an array and handed the operation over. An array answers
 		// none: `+` joins two arrays, and an array on the left answers that itself
@@ -697,7 +727,7 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 	// the universal contracts outrank every reading: an undefined or an error operand raises through every
 	// operator, each through its own hook
 	if other.Type == value.Undefined || other.Type == value.Error {
-		return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+		return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 	}
 
 	l := (*Array)(v.Ptr)
@@ -709,6 +739,9 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			return Undefined, operatorRefusal(op, v, other, "+ joins two arrays; to add one element, use push")
 		}
 		r := (*Array)(other.Ptr).Elements
+		if err := Charge(vm, op.String(), ArrayFootprint(len(l.Elements)+len(r))); err != nil {
+			return Undefined, err
+		}
 		t := make([]Value, 0, len(l.Elements)+len(r))
 		t = append(t, l.Elements...)
 		t = append(t, r...)
@@ -728,6 +761,9 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 			if terr != nil {
 				return Undefined, terr
 			}
+			if err := Charge(vm, op.String(), ArrayFootprint(total)); err != nil {
+				return Undefined, err
+			}
 			t := make([]Value, total)
 			// step by the receiver's length, never by the count (see the member form)
 			for i := 0; i < total; i += sl {
@@ -742,22 +778,39 @@ func arrayTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Va
 	}
 
 	if other.Type != value.Array {
-		return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+		return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 	}
 	return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), v.TypeName(), other.TypeName())
 }
 
 // deep=true recursively copies every element (today's copy() semantics); deep=false only clones the top-level
 // slice header, leaving nested containers sharing the source (copy_shallow()).
-func arrayTypeCopy(v Value, deep bool) (Value, error) {
-	o := (*Array)(v.Ptr)
-	c := make([]Value, len(o.Elements))
-	if !deep {
-		copy(c, o.Elements)
-		return NewArrayValue(c, false), nil
+func arrayTypeCopy(vm VM, v Value, deep bool) (Value, error) {
+	if deep {
+		return copyDeep(vm, v)
 	}
+	o := (*Array)(v.Ptr)
+	if err := Charge(vm, "copy", ArrayFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
+	c := make([]Value, len(o.Elements))
+	copy(c, o.Elements)
+	return NewArrayValue(c, false), nil
+}
+
+// arrayCopyDeep is the array's deep copy at nesting level depth (copier.copy): the top level charged to the copy's
+// cumulative size, its elements copied one level deeper.
+func arrayCopyDeep(cp *copier, v Value, depth int) (Value, error) {
+	o := (*Array)(v.Ptr)
+	if err := cp.walk.visit(len(o.Elements)); err != nil {
+		return Undefined, err
+	}
+	if err := cp.grow(ArrayFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
+	c := make([]Value, len(o.Elements))
 	for i, e := range o.Elements {
-		t, err := e.Copy(true)
+		t, err := cp.copy(e, depth+1)
 		if err != nil {
 			return Undefined, err
 		}
@@ -777,7 +830,10 @@ func arrayTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 }
 
 // PURE by contract — x@(k1, …, kn): a new array of the kept elements, in key order
-func arrayTypeGather(_ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+func arrayTypeGather(vm VM, _ Value, _ []Value, vals []Value, kept []bool) (Value, error) {
+	if err := Charge(vm, "subset", ArrayFootprint(keptCount(kept))); err != nil {
+		return Undefined, err
+	}
 	return NewArrayValue(keptValues(vals, kept), false), nil
 }
 
@@ -836,10 +892,13 @@ func arrayTypeAssignIndexMany(v Value, keys []Value, vals []Value) error {
 }
 
 // PURE by contract. a[i:j] always answers an independently-owned copy; sharing is slice_view's job.
-func arrayTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+func arrayTypeSlice(vm VM, v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	si, ei, err := ResolveSliceBounds("slice", s, e, soft, len(elems))
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "slice", ArrayFootprint(ei-si)); err != nil {
 		return Undefined, err
 	}
 	out := make([]Value, ei-si)
@@ -849,7 +908,15 @@ func arrayTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 
 // arrayPieces answers the pieces cut / cut_exact name by their ends (readCutWidths), in an array: each a new,
 // mutable array holding its span of elems shallowly, as the strict slice of that span answers it.
-func arrayPieces(elems []Value, ends []int) Value {
+func arrayPieces(vm VM, name string, elems []Value, ends []int) (Value, error) {
+	// the outer array, a body per piece, and the pieces' elements: the span the last end closes
+	size := ArrayFootprint(len(ends)) + int64(len(ends))*ArrayHeaderSize
+	if len(ends) > 0 {
+		size += int64(ends[len(ends)-1]) * ValueSize
+	}
+	if err := Charge(vm, name, size); err != nil {
+		return Undefined, err
+	}
 	pieces := make([]Value, len(ends))
 	at := 0
 	for i, e := range ends {
@@ -858,17 +925,21 @@ func arrayPieces(elems []Value, ends []int) Value {
 		pieces[i] = NewArrayValue(out, false)
 		at = e
 	}
-	return NewArrayValue(pieces, false)
+	return NewArrayValue(pieces, false), nil
 }
 
 // PURE by contract
-func arrayTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
+func arrayTypeSliceStep(vm VM, v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	elems := (*Array)(v.Ptr).Elements
 	start, end, st, err := ResolveSliceStep(s, e, step, soft, len(elems))
 	if err != nil {
 		return Undefined, err
 	}
-	out := make([]Value, 0)
+	n := sliceStepCount(start, end, st)
+	if err := Charge(vm, "slice", ArrayFootprint(n)); err != nil {
+		return Undefined, err
+	}
+	out := make([]Value, 0, n)
 	if st > 0 {
 		for i := start; i < end; i += st {
 			out = append(out, elems[i])
@@ -903,28 +974,39 @@ func arrayReadElements(name, test string, args []Value, params ...string) ([]Val
 	return args, nil
 }
 
-// arrayInSet reports whether the element e equals one of the set.
-func arrayInSet(e Value, set []Value) bool {
+// arrayInSet reports whether the element e equals one of the set (EqualChecked: two containers nested past
+// MaxNestingDepth raise the fatal NestingError).
+func arrayInSet(vm VM, e Value, set []Value) (bool, error) {
 	for _, x := range set {
-		if e.Equal(x) {
-			return true
+		if eq, err := equalAt(vm, equalityOp, e, x, 0); eq || err != nil {
+			return eq, err
 		}
 	}
-	return false
+	return false, nil
 }
+
+// equalityOp names the element comparisons of the array members in the nesting bound's error (NestingError).
+const equalityOp = "equality"
 
 // arrayFiltered answers the elements that are in the set (want true: keep's) or not (want false: remove's), in
 // order. Shared by keep and remove (their _in_place twins compact: arrayCompactFiltered); name is the member called
 // and test its test form, for the errors.
-func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value, error) {
+func arrayFiltered(vm VM, name, test string, v Value, args []Value, want bool) ([]Value, error) {
 	set, err := arrayReadElements(name, test, args, "x", "more")
 	if err != nil {
 		return nil, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil { // the result's capacity: every element
+		return nil, err
+	}
 	out := make([]Value, 0, len(elems))
 	for _, e := range elems {
-		if arrayInSet(e, set) == want {
+		in, err := arrayInSet(vm, e, set)
+		if err != nil {
+			return nil, err
+		}
+		if in == want {
 			out = append(out, e)
 		}
 	}
@@ -934,7 +1016,7 @@ func arrayFiltered(name, test string, v Value, args []Value, want bool) ([]Value
 // arrayCompactFiltered is the body of keep_in_place (want true) and remove_in_place (want false): arrayFiltered's
 // answer, compacted into the receiver's own storage. Every verdict is decided before the first write (an argument
 // may be the receiver itself, or hold it).
-func arrayCompactFiltered(name, test string, v Value, args []Value, want bool) error {
+func arrayCompactFiltered(vm VM, name, test string, v Value, args []Value, want bool) error {
 	set, err := arrayReadElements(name, test, args, "x", "more")
 	if err != nil {
 		return err
@@ -944,7 +1026,11 @@ func arrayCompactFiltered(name, test string, v Value, args []Value, want bool) e
 	var buf seq.BitsBuf
 	keep := seq.MakeBits(len(elems), &buf)
 	for i, e := range elems {
-		if arrayInSet(e, set) == want {
+		in, err := arrayInSet(vm, e, set)
+		if err != nil {
+			return err
+		}
+		if in == want {
 			keep.Set(i)
 		}
 	}
@@ -957,15 +1043,18 @@ func arrayCompactFiltered(name, test string, v Value, args []Value, want bool) e
 // items copied in, the slots a shrink vacates cleared — and otherwise in one new backing array grown as append
 // grows it. When the result fits, items that share the receiver's storage are copied first, so that moving the
 // tail cannot change them; a new backing array leaves the old one intact, so the items need no copy there.
-func arraySpliceInto(o *Array, start, end int, items []Value) {
+func arraySpliceInto(vm VM, name string, o *Array, start, end int, items []Value) error {
 	elems := o.Elements
 	n := len(elems) - (end - start) + len(items)
+	if err := chargeGrowth(vm, name, elems, n-len(elems), ValueSize); err != nil {
+		return err
+	}
 	if n > cap(elems) {
 		out := slices.Grow(elems[:start], n-start)[:n]
 		copy(out[start:], items)
 		copy(out[start+len(items):], elems[end:])
 		o.Set(out)
-		return
+		return nil
 	}
 	if seq.Overlaps(items, elems) { // the in-place moves below would overwrite items read from the receiver
 		items = slices.Clone(items)
@@ -977,6 +1066,7 @@ func arraySpliceInto(o *Array, start, end int, items []Value) {
 		clear(elems[n:])
 	}
 	o.Set(out)
+	return nil
 }
 
 // arrayTruncate installs the first n elements of elems — the receiver's storage as a compaction twin captured it
@@ -1003,6 +1093,9 @@ func arrayFilteredIf(vm VM, name string, v Value, args []Value, want bool) ([]Va
 		return nil, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil { // the result's capacity: every element
+		return nil, err
+	}
 	out := make([]Value, 0, len(elems))
 	for i, e := range elems {
 		hit, err := cb.Test(i, e)
@@ -1166,15 +1259,22 @@ func arrayPassingEnds(vm VM, name string, v Value, args []Value, start, end bool
 
 // arraySeparated answers the two piles of separate: the elements equal to one of the arguments, and the rest, each
 // in order — exactly keep's and remove's answers, in one pass. name is the member called, for the errors.
-func arraySeparated(name string, v Value, args []Value) (Value, error) {
+func arraySeparated(vm VM, name string, v Value, args []Value) (Value, error) {
 	set, err := arrayReadElements(name, "separate_if", args, "x", "more")
 	if err != nil {
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, arraySeparatedSize(len(elems))); err != nil {
+		return Undefined, err
+	}
 	in, out := make([]Value, 0, len(elems)), make([]Value, 0, len(elems))
 	for _, e := range elems {
-		if arrayInSet(e, set) {
+		hit, err := arrayInSet(vm, e, set)
+		if err != nil {
+			return Undefined, err
+		}
+		if hit {
 			in = append(in, e)
 		} else {
 			out = append(out, e)
@@ -1191,6 +1291,9 @@ func arraySeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, arraySeparatedSize(len(elems))); err != nil {
+		return Undefined, err
+	}
 	in, out := make([]Value, 0, len(elems)), make([]Value, 0, len(elems))
 	for i, e := range elems {
 		hit, err := cb.Test(i, e)
@@ -1206,6 +1309,12 @@ func arraySeparatedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 	return NewArrayValue([]Value{NewArrayValue(in, false), NewArrayValue(out, false)}, false), nil
 }
 
+// arraySeparatedSize is what separate / separate_if make for n elements: two piles, each with room for every
+// element, and the pair holding them.
+func arraySeparatedSize(n int) int64 {
+	return 2*ArrayFootprint(n) + ArrayFootprint(2)
+}
+
 // arrayReplacedIf answers the receiver with every element that passes the test (args[0]) replaced by new
 // (args[1]), one element whatever its type; the body of replace_if (its twin writes in place:
 // arrayWriteReplacedIf).
@@ -1216,6 +1325,9 @@ func arrayReplacedIf(vm VM, name string, v Value, args []Value) ([]Value, error)
 	}
 	repl := args[1]
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil {
+		return nil, err
+	}
 	out := make([]Value, len(elems))
 	for i, e := range elems {
 		hit, err := cb.Test(i, e)
@@ -1279,7 +1391,7 @@ func arrayNeedle(name, test string, x Value) error {
 
 // arrayLocate is the body of index and index_last; name is the member called and test its test form, for the
 // errors.
-func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, error) {
+func arrayLocate(vm VM, name, test string, v Value, args []Value, last bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -1289,7 +1401,11 @@ func arrayLocate(name, test string, v Value, args []Value, last bool) (Value, er
 	needle, dflt := args[0], args[1:]
 	idx := -1
 	for i, e := range (*Array)(v.Ptr).Elements {
-		if e.Equal(needle) {
+		eq, err := equalAt(vm, equalityOp, e, needle, 0)
+		if err != nil {
+			return Undefined, err
+		}
+		if eq {
 			idx = i
 			if !last {
 				break
@@ -1331,51 +1447,65 @@ func arrayReadRunSet(name string, args []Value, hint string) ([][]Value, error) 
 }
 
 // arrayEqualRun reports whether two runs hold equal elements, in order.
-func arrayEqualRun(a, b []Value) bool {
+func arrayEqualRun(vm VM, a, b []Value) (bool, error) {
 	if len(a) != len(b) {
-		return false
+		return false, nil
 	}
 	for i := range a {
-		if !a[i].Equal(b[i]) {
-			return false
+		if eq, err := equalAt(vm, equalityOp, a[i], b[i], 0); !eq || err != nil {
+			return false, err
 		}
 	}
-	return true
+	return true, nil
 }
 
 // arrayTrimmed answers the receiver without its leading (start) and/or trailing (end) elements that belong to the
 // set (arrayTrimSpan), in a new slice.
-func arrayTrimmed(name, test string, v Value, args []Value, start, end bool) ([]Value, error) {
-	elems, lo, hi, err := arrayTrimSpan(name, test, v, args, start, end)
+func arrayTrimmed(vm VM, name, test string, v Value, args []Value, start, end bool) ([]Value, error) {
+	elems, lo, hi, err := arrayTrimSpan(vm, name, test, v, args, start, end)
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(elems[lo:hi]), nil
+	return arrayCloned(vm, name, elems[lo:hi])
 }
 
 // arrayTrimSpan answers the receiver's elements and the bounds [lo, hi) of what remains without the leading (start)
 // and/or trailing (end) elements that belong to the set: trim's (+ _start, _end) decision, shared by the pure form
 // and the _in_place twin (arrayKeepSpan). The name is the member called and test its test form, for the errors: a
 // function is never an element of the set, it raises naming the test form.
-func arrayTrimSpan(name, test string, v Value, args []Value, start, end bool) ([]Value, int, int, error) {
+func arrayTrimSpan(vm VM, name, test string, v Value, args []Value, start, end bool) ([]Value, int, int, error) {
 	if _, err := arrayReadElements(name, test, args, "set"); err != nil {
 		return nil, 0, 0, err
 	}
-	inSet := func(e Value) bool {
+	inSet := func(e Value) (bool, error) {
 		if len(args) == 0 {
-			return e.Type == value.Undefined
+			return e.Type == value.Undefined, nil
 		}
-		return arrayInSet(e, args)
+		return arrayInSet(vm, e, args)
 	}
 	elems := (*Array)(v.Ptr).Elements
 	lo, hi := 0, len(elems)
 	if start {
-		for lo < hi && inSet(elems[lo]) {
+		for lo < hi {
+			in, err := inSet(elems[lo])
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			if !in {
+				break
+			}
 			lo++
 		}
 	}
 	if end {
-		for hi > lo && inSet(elems[hi-1]) {
+		for hi > lo {
+			in, err := inSet(elems[hi-1])
+			if err != nil {
+				return nil, 0, 0, err
+			}
+			if !in {
+				break
+			}
 			hi--
 		}
 	}
@@ -1395,7 +1525,7 @@ func arrayKeepSpan(o *Array, elems []Value, lo, hi int) {
 // arrayAnchoredRun answers the length of the longest run of the argument set found at the start (or, with suffix,
 // the end) of the receiver, or -1 when none is. The empty run is anchored everywhere. The name is the member
 // called, for the errors.
-func arrayAnchoredRun(name string, v Value, args []Value, suffix bool) (int, error) {
+func arrayAnchoredRun(vm VM, name string, v Value, args []Value, suffix bool) (int, error) {
 	runs, err := arrayReadRunSet(name, args, anchoredFunctionHint(suffix))
 	if err != nil {
 		return 0, err
@@ -1410,7 +1540,11 @@ func arrayAnchoredRun(name string, v Value, args []Value, suffix bool) (int, err
 		if suffix {
 			at = elems[len(elems)-len(r):]
 		}
-		if arrayEqualRun(at, r) {
+		eq, err := arrayEqualRun(vm, at, r)
+		if err != nil {
+			return 0, err
+		}
+		if eq {
 			best = len(r)
 		}
 	}
@@ -1419,35 +1553,50 @@ func arrayAnchoredRun(name string, v Value, args []Value, suffix bool) (int, err
 
 // arrayWithoutAnchored answers the receiver without its longest matching prefix (or suffix) — removed once;
 // unchanged when nothing matches. The name is the member called, for the errors.
-func arrayWithoutAnchored(name string, v Value, args []Value, suffix bool) ([]Value, error) {
-	best, err := arrayAnchoredRun(name, v, args, suffix)
+func arrayWithoutAnchored(vm VM, name string, v Value, args []Value, suffix bool) ([]Value, error) {
+	best, err := arrayAnchoredRun(vm, name, v, args, suffix)
 	if err != nil {
 		return nil, err
 	}
 	elems := (*Array)(v.Ptr).Elements
 	switch {
 	case best <= 0:
-		return slices.Clone(elems), nil
+		return arrayCloned(vm, name, elems)
 	case suffix:
-		return slices.Clone(elems[:len(elems)-best]), nil
+		return arrayCloned(vm, name, elems[:len(elems)-best])
 	default:
-		return slices.Clone(elems[best:]), nil
+		return arrayCloned(vm, name, elems[best:])
 	}
+}
+
+// arrayCloned answers a new slice holding elems, charged to the run first (name: the member called).
+func arrayCloned(vm VM, name string, elems []Value) ([]Value, error) {
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil {
+		return nil, err
+	}
+	return slices.Clone(elems), nil
 }
 
 // arrayReplaced answers the receiver with every element equal to old (args[0]) replaced by new (args[1]); both are
 // one element whatever their type. old is a value to match, so a function raises, naming the test form test; new
 // may be any value, a function included. The name is the member called, for the errors. Its twin writes in place:
 // arrayWriteReplaced.
-func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
+func arrayReplaced(vm VM, name, test string, v Value, args []Value) ([]Value, error) {
 	old, repl := args[0], args[1]
 	if IsFunctionValue(old) {
 		return nil, functionAsValueError(name, "old", matchValueKind, test, old)
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil {
+		return nil, err
+	}
 	out := make([]Value, len(elems))
 	for i, e := range elems {
-		if e.Equal(old) {
+		eq, err := equalAt(vm, equalityOp, e, old, 0)
+		if err != nil {
+			return nil, err
+		}
+		if eq {
 			out[i] = repl
 		} else {
 			out[i] = e
@@ -1460,7 +1609,7 @@ func arrayReplaced(name, test string, v Value, args []Value) ([]Value, error) {
 // the receiver's own storage — a view writes through into its source. Only old can raise, and it is checked first;
 // an old that shares the receiver's storage (the receiver itself, a view of it) is copied first, so that the writes
 // cannot change what it matches.
-func arrayWriteReplaced(name, test string, v Value, args []Value) error {
+func arrayWriteReplaced(vm VM, name, test string, v Value, args []Value) error {
 	old, repl := args[0], args[1]
 	if IsFunctionValue(old) {
 		return functionAsValueError(name, "old", matchValueKind, test, old)
@@ -1469,8 +1618,19 @@ func arrayWriteReplaced(name, test string, v Value, args []Value) error {
 	if old.Type == value.Array && seq.Overlaps((*Array)(old.Ptr).Elements, elems) {
 		old = NewArrayValue(slices.Clone((*Array)(old.Ptr).Elements), old.Immutable)
 	}
-	for i, e := range elems {
-		if e.Equal(old) {
+	var buf seq.BitsBuf
+	hits := seq.MakeBits(len(elems), &buf)
+	for i, e := range elems { // every verdict before the first write: the bound raises before anything changes
+		eq, err := equalAt(vm, equalityOp, e, old, 0)
+		if err != nil {
+			return err
+		}
+		if eq {
+			hits.Set(i)
+		}
+	}
+	for i := range elems {
+		if hits.Has(i) {
 			elems[i] = repl
 		}
 	}
@@ -1479,7 +1639,7 @@ func arrayWriteReplaced(name, test string, v Value, args []Value) error {
 
 // arrayPadded answers the receiver filled at the front (start) or the end up to n elements; a width at or below
 // the length leaves it unchanged. The fill is any one value. The name is the member called, for the errors.
-func arrayPadded(name string, v Value, args []Value, start bool) ([]Value, error) {
+func arrayPadded(vm VM, name string, v Value, args []Value, start bool) ([]Value, error) {
 	if len(args) > 2 {
 		return nil, ErrArgCount
 	}
@@ -1493,10 +1653,14 @@ func arrayPadded(name string, v Value, args []Value, start bool) ([]Value, error
 	}
 	elems := (*Array)(v.Ptr).Elements
 	if n <= int64(len(elems)) {
-		return slices.Clone(elems), nil
+		return arrayCloned(vm, name, elems)
 	}
 	width, err := seq.PadWidth(name, n)
 	if err != nil {
+		return nil, err
+	}
+	// the fill and the padded result: count-driven
+	if err := Charge(vm, name, ArrayFootprint(2*width)); err != nil {
 		return nil, err
 	}
 	pad := slices.Repeat([]Value{fill}, width-len(elems))
@@ -1541,14 +1705,23 @@ func arrayNoFunctionKey(name string, key Value) error {
 
 // arrayDeduped answers the elements with each run of equal neighbors (Value.Equal) collapsed to one; a function
 // element raises (arrayNoFunctionElement).
-func arrayDeduped(name string, elems []Value) ([]Value, error) {
+func arrayDeduped(vm VM, name string, elems []Value) ([]Value, error) {
 	if err := arrayNoFunctionElement(name, elems); err != nil {
+		return nil, err
+	}
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil { // the result's capacity: every element
 		return nil, err
 	}
 	out := make([]Value, 0, len(elems))
 	for i, e := range elems {
-		if i > 0 && out[len(out)-1].Equal(e) {
-			continue
+		if i > 0 {
+			eq, err := equalAt(vm, equalityOp, out[len(out)-1], e, 0)
+			if err != nil {
+				return nil, err
+			}
+			if eq {
+				continue
+			}
 		}
 		out = append(out, e)
 	}
@@ -1557,13 +1730,20 @@ func arrayDeduped(name string, elems []Value) ([]Value, error) {
 
 // arrayUniqueElements answers the elements without repeats (Value.Equal), each kept at its first occurrence; a
 // function element raises (arrayNoFunctionElement).
-func arrayUniqueElements(name string, elems []Value) ([]Value, error) {
+func arrayUniqueElements(vm VM, name string, elems []Value) ([]Value, error) {
 	if err := arrayNoFunctionElement(name, elems); err != nil {
+		return nil, err
+	}
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil { // the result's capacity: every element
 		return nil, err
 	}
 	out := make([]Value, 0, len(elems))
 	for _, e := range elems {
-		if !arrayIsSeen(out, e) {
+		seen, err := arrayIsSeen(vm, out, e)
+		if err != nil {
+			return nil, err
+		}
+		if !seen {
 			out = append(out, e)
 		}
 	}
@@ -1572,17 +1752,24 @@ func arrayUniqueElements(name string, elems []Value) ([]Value, error) {
 
 // arrayCompactDeduped is the body of dedup_in_place: arrayDeduped's answer, compacted into the receiver's own
 // storage — every element compared with the one last kept, as dedup compares it. A function element raises before
-// anything is written; no other step can raise, so the compaction runs in the same pass (an element holding the
-// receiver itself is compared against the receiver as compacted so far).
-func arrayCompactDeduped(name string, o *Array) error {
+// anything is written; otherwise only the nesting bound can raise (fatal: the run stops, the receiver unspecified),
+// so the compaction runs in the same pass (an element holding the receiver itself is compared against the receiver
+// as compacted so far).
+func arrayCompactDeduped(vm VM, name string, o *Array) error {
 	elems := o.Elements
 	if err := arrayNoFunctionElement(name, elems); err != nil {
 		return err
 	}
 	w := 0
 	for i, e := range elems {
-		if i > 0 && elems[w-1].Equal(e) {
-			continue
+		if i > 0 {
+			eq, err := equalAt(vm, equalityOp, elems[w-1], e, 0)
+			if err != nil {
+				return err
+			}
+			if eq {
+				continue
+			}
 		}
 		elems[w] = e
 		w++
@@ -1593,16 +1780,21 @@ func arrayCompactDeduped(name string, o *Array) error {
 
 // arrayCompactUnique is the body of unique_in_place: arrayUniqueElements' answer, compacted into the receiver's
 // own storage — the elements kept so far, at its front, are the ones seen. A function element raises before
-// anything is written; no other step can raise, so the compaction runs in the same pass (an element holding the
-// receiver itself is compared against the receiver as compacted so far).
-func arrayCompactUnique(name string, o *Array) error {
+// anything is written; otherwise only the nesting bound can raise (fatal: the run stops, the receiver unspecified),
+// so the compaction runs in the same pass (an element holding the receiver itself is compared against the receiver
+// as compacted so far).
+func arrayCompactUnique(vm VM, name string, o *Array) error {
 	elems := o.Elements
 	if err := arrayNoFunctionElement(name, elems); err != nil {
 		return err
 	}
 	w := 0
 	for _, e := range elems {
-		if !arrayIsSeen(elems[:w], e) {
+		seen, err := arrayIsSeen(vm, elems[:w], e)
+		if err != nil {
+			return err
+		}
+		if !seen {
 			elems[w] = e
 			w++
 		}
@@ -1611,55 +1803,64 @@ func arrayCompactUnique(name string, o *Array) error {
 	return nil
 }
 
-// arrayIsSeen reports whether x equals one of seen (Value.Equal), for unique / unique_by.
-func arrayIsSeen(seen []Value, x Value) bool {
+// arrayIsSeen reports whether x equals one of seen (EqualChecked), for unique / unique_by.
+func arrayIsSeen(vm VM, seen []Value, x Value) (bool, error) {
 	for _, u := range seen {
-		if u.Equal(x) {
-			return true
+		if eq, err := equalAt(vm, equalityOp, u, x, 0); eq || err != nil {
+			return eq, err
 		}
 	}
-	return false
+	return false, nil
 }
 
 // arrayTypeContains is the `in` operator: contains' reading — the operand is one element, whatever its type (an
 // array operand included). A function raises — an operator operand is always a value.
-func arrayTypeContains(v Value, e Value) (bool, error) {
+func arrayTypeContains(vm VM, v Value, e Value) (bool, error) {
 	if IsFunctionValue(e) {
 		return false, inTestRefusal(true)
 	}
-	return arrayInSet(e, (*Array)(v.Ptr).Elements), nil
+	return arrayInSet(vm, e, (*Array)(v.Ptr).Elements)
 }
 
 // arrayConcatItems reads concat/concat_first's operands: every argument is a SEQUENCE — an array, whose elements
 // are joined in argument order. Anything else raises, naming push (push_first for the front twins), the element
 // verb: the verb fixes the role, the argument's type never chooses. A range, a string, runes, bytes are not
 // arrays: their elements join only once the call site spells the array (`a.concat(r.array())`). name is the
-// member called, push the element verb its refusal names.
-func arrayConcatItems(name, push string, args []Value) ([]Value, error) {
-	n := 0
+// member called, push the element verb its refusal names. It answers the number of elements the operands join — a
+// SUM over the arguments, which a spread of one shared array (`concat(xs...)` with `xs = [big] * n`) makes far
+// larger than what the run holds — held to seq.MaxSequenceLen; the caller charges it and joins the operands
+// (arrayAppendItems).
+func arrayConcatItems(name, push string, args []Value) (int, error) {
+	n := int64(0)
 	for _, a := range args {
 		if a.Type != value.Array {
 			e := paramTypeError(name, "xs", "array", a)
 			e.Hint = func() string { return "concat joins sequences; to add one element, use " + push }
-			return nil, e
+			return 0, e
 		}
-		n += len((*Array)(a.Ptr).Elements)
+		n += int64(len((*Array)(a.Ptr).Elements))
 	}
-	items := make([]Value, 0, n)
+	return seq.AllocLen(name, n)
+}
+
+// arrayAppendItems appends the elements of every operand arrayConcatItems accepted to dst, in argument order. An
+// operand that is the receiver itself is read as it was at entry: the receiver's body changes only when the
+// caller installs the result.
+func arrayAppendItems(dst []Value, args []Value) []Value {
 	for _, a := range args {
-		items = append(items, (*Array)(a.Ptr).Elements...)
+		dst = append(dst, (*Array)(a.Ptr).Elements...)
 	}
-	return items, nil
+	return dst
 }
 
 // arrayTypeAppend is the Append hook: concat's reading (arrayConcatItems), reported as concat / concat_in_place.
 // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append).
-func arrayTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
+func arrayTypeAppend(vm VM, v Value, args []Value, mutate bool) (Value, error) {
 	name := "concat"
 	if mutate {
 		name = "concat_in_place"
 	}
-	return arrayTypeConcat(v, name, "push", args, mutate)
+	return arrayTypeConcat(vm, v, name, "push", args, mutate)
 }
 
 // mutate=true: IMPURE, mutates the receiver's own backing struct in place via Set (concat_in_place()) — reuses
@@ -1669,7 +1870,7 @@ func arrayTypeAppend(v Value, args []Value, mutate bool) (Value, error) {
 // returns a fresh, independent array with the items joined (concat()) — never touches the receiver's backing
 // storage, works regardless of the receiver's mutability. Both accept zero arguments as a legal no-op. name is
 // the member called, push the element verb a refusal names. See docs/purity.md.
-func arrayTypeConcat(v Value, name, push string, args []Value, mutate bool) (Value, error) {
+func arrayTypeConcat(vm VM, v Value, name, push string, args []Value, mutate bool) (Value, error) {
 	o := (*Array)(v.Ptr)
 	if mutate && v.Immutable {
 		return Undefined, notMutableError(name, v)
@@ -1677,21 +1878,31 @@ func arrayTypeConcat(v Value, name, push string, args []Value, mutate bool) (Val
 	if mutate && o.IsView {
 		return Undefined, notResizableError(name, v)
 	}
-	items, err := arrayConcatItems(name, push, args)
+	n, err := arrayConcatItems(name, push, args)
 	if err != nil {
 		return Undefined, err
 	}
 
 	if mutate {
-		o.Set(append(o.Elements, items...))
+		if _, err := seq.AllocLen(name, int64(len(o.Elements))+int64(n)); err != nil {
+			return Undefined, err
+		}
+		if err := chargeGrowth(vm, name, o.Elements, n, ValueSize); err != nil {
+			return Undefined, err
+		}
+		o.Set(arrayAppendItems(slices.Grow(o.Elements, n), args))
 		return v, nil
 	}
 
 	// Pure: build a fresh, independent array — never touch o's own backing storage (per docs/conventions.md's
 	// variadic/slice argument immutability rule; append(o.Elements, ...) would risk writing into o's own array).
-	t := make([]Value, 0, len(o.Elements)+len(items))
+	total, err := chargeSum(vm, name, int64(len(o.Elements))+int64(n), ArrayFootprint)
+	if err != nil {
+		return Undefined, err
+	}
+	t := make([]Value, 0, total)
 	t = append(t, o.Elements...)
-	t = append(t, items...)
+	t = arrayAppendItems(t, args)
 	return NewArrayValue(t, false), nil
 }
 
@@ -1721,8 +1932,8 @@ func arrayTypeAsBytes(v Value) ([]byte, bool) {
 
 // valueBefore reports whether a goes strictly before b in ascending order: a < b, the order sort uses. Values the
 // < operator cannot compare raise its error; an undefined answer (< with undefined) reads as false.
-func valueBefore(a, b Value) (bool, error) {
-	less, err := a.BinaryOp(tokens.Less, b)
+func valueBefore(vm VM, a, b Value) (bool, error) {
+	less, err := a.BinaryOp(vm, tokens.Less, b)
 	if err != nil {
 		return false, err
 	}
@@ -1731,12 +1942,12 @@ func valueBefore(a, b Value) (bool, error) {
 
 // arrayStableOrder answers the order of elems sorted stably by <, ascending or — desc — descending (equal elements
 // keep their order either way): the positions of elems, as seq.StableOrder answers them. elems is not touched.
-func arrayStableOrder(elems []Value, desc bool) ([]int, error) {
+func arrayStableOrder(vm VM, elems []Value, desc bool) ([]int, error) {
 	return seq.StableOrder(len(elems), func(a, b int) (bool, error) {
 		if desc {
-			return valueBefore(elems[b], elems[a])
+			return valueBefore(vm, elems[b], elems[a])
 		}
-		return valueBefore(elems[a], elems[b])
+		return valueBefore(vm, elems[a], elems[b])
 	})
 }
 
@@ -1753,37 +1964,45 @@ func arrayGathered(elems []Value, order []int) []Value {
 // and the finished order: a new array (mutate false), or — mutate true — the receiver itself with elems permuted in
 // their own storage (seq.Permute), visible to every alias sharing it, a view writing through into its source. Only
 // a finished order reaches here, so an _in_place twin that raised has left the receiver untouched.
-func arraySortedTo(v Value, elems []Value, order []int, mutate bool) Value {
+func arraySortedTo(vm VM, name string, v Value, elems []Value, order []int, mutate bool) (Value, error) {
 	if !mutate {
-		return NewArrayValue(arrayGathered(elems, order), false)
+		if err := Charge(vm, name, ArrayFootprint(len(order))); err != nil {
+			return Undefined, err
+		}
+		return NewArrayValue(arrayGathered(elems, order), false), nil
 	}
 	seq.Permute(elems, order)
-	return v
+	return v, nil
 }
 
 // arrayFnSort is the body of sort, rsort and their _in_place twins (desc: descending). mutate=false: PURE, a fresh,
 // independently-owned sorted array, source untouched. mutate=true: rejects an immutable receiver, then permutes the
 // receiver's elements in their own storage once the order is known (arraySortedTo).
-func arrayFnSort(name string, v Value, mutate, desc bool) (Value, error) {
+func arrayFnSort(vm VM, name string, v Value, mutate, desc bool) (Value, error) {
 	if mutate && v.Immutable {
 		return Undefined, notMutableError(name, v)
 	}
 	elems := (*Array)(v.Ptr).Elements
-	order, err := arrayStableOrder(elems, desc)
+	order, err := arrayStableOrder(vm, elems, desc)
 	if err != nil {
 		return Undefined, err
 	}
-	return arraySortedTo(v, elems, order, mutate), nil
+	return arraySortedTo(vm, name, v, elems, order, mutate)
 }
 
 // arrayKeys computes the keys of a function form: for each element in order, each callback in order — n × k calls,
 // key j of element i at i*k+j. The n × k slots are held to the sequence ceiling before they are allocated.
-func arrayKeys(name string, elems []Value, cbs []*ElemCallback) ([]Value, error) {
+func arrayKeys(vm VM, name string, elems []Value, cbs []*ElemCallback) ([]Value, error) {
 	size, err := seq.RepeatTotal(name, len(cbs), len(elems))
 	if err != nil {
 		return nil, err
 	}
+	if err := Charge(vm, name, ArrayFootprint(size)); err != nil {
+		return nil, err
+	}
 	keys := make([]Value, size)
+	PushRootFixed(vm, keys) // the keys so far, while the next callback runs
+	defer PopRoot(vm)
 	k := len(cbs)
 	for i, e := range elems {
 		for j, cb := range cbs {
@@ -1808,7 +2027,7 @@ func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool)
 		return Undefined, err
 	}
 	elems := (*Array)(v.Ptr).Elements
-	keys, err := arrayKeys(name, elems, cbs)
+	keys, err := arrayKeys(vm, name, elems, cbs)
 	if err != nil {
 		return Undefined, err
 	}
@@ -1819,11 +2038,11 @@ func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool)
 		}
 		for j := range k {
 			x, y := keys[a*k+j], keys[b*k+j]
-			lt, err := valueBefore(x, y)
+			lt, err := valueBefore(vm, x, y)
 			if err != nil || lt {
 				return lt, err
 			}
-			gt, err := valueBefore(y, x)
+			gt, err := valueBefore(vm, y, x)
 			if err != nil || gt {
 				return false, err
 			}
@@ -1833,7 +2052,7 @@ func arraySortedBy(vm VM, name string, v Value, args []Value, mutate, desc bool)
 	if err != nil {
 		return Undefined, err
 	}
-	return arraySortedTo(v, elems, order, mutate), nil
+	return arraySortedTo(vm, name, v, elems, order, mutate)
 }
 
 // arraySortedWith is the body of sort_with and sort_with_in_place: the elements ordered by the comparator before
@@ -1868,7 +2087,7 @@ func arraySortedWith(vm VM, name string, v Value, args []Value, mutate bool) (Va
 	if err != nil {
 		return Undefined, err
 	}
-	return arraySortedTo(v, elems, order, mutate), nil
+	return arraySortedTo(vm, name, v, elems, order, mutate)
 }
 
 // arrayExtremeBy is the body of min_by (largest false) and max_by: the ELEMENT whose key is smallest (by <) or largest
@@ -1895,12 +2114,14 @@ func arrayExtremeBy(vm VM, name string, v Value, args []Value, largest bool) (Va
 	if err != nil {
 		return Undefined, err
 	}
+	PushRootValue(vm, &bestKey) // the best key so far, while the next callback runs
+	defer PopRoot(vm)
 	for i := 1; i < len(elems); i++ {
 		key, err := cb.Call(i, elems[i])
 		if err != nil {
 			return Undefined, err
 		}
-		res, err := key.BinaryOp(op, bestKey)
+		res, err := key.BinaryOp(vm, op, bestKey)
 		if err != nil {
 			return Undefined, err
 		}
@@ -1924,8 +2145,14 @@ func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		return nil, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	// the result's capacity; seen, the keys kept, is the pass's own buffer, bounded by the elements held
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil {
+		return nil, err
+	}
 	out := make([]Value, 0, len(elems))
 	seen := make([]Value, 0, len(elems))
+	PushRoot(vm, &seen) // the keys kept, while the next callback runs
+	defer PopRoot(vm)
 	for i, e := range elems {
 		key, err := cb.Call(i, e)
 		if err != nil {
@@ -1934,7 +2161,11 @@ func arrayUniqueBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		if err := arrayNoFunctionKey(name, key); err != nil {
 			return nil, err
 		}
-		if !arrayIsSeen(seen, key) {
+		was, err := arrayIsSeen(vm, seen, key)
+		if err != nil {
+			return nil, err
+		}
+		if !was {
 			seen = append(seen, key)
 			out = append(out, e)
 		}
@@ -1955,6 +2186,8 @@ func arrayCompactUniqueBy(vm VM, name string, v Value, args []Value) error {
 	var buf seq.BitsBuf
 	keep := seq.MakeBits(len(elems), &buf)
 	seen := make([]Value, 0, len(elems))
+	PushRoot(vm, &seen) // the keys kept, while the next callback runs
+	defer PopRoot(vm)
 	for i, e := range elems {
 		key, err := cb.Call(i, e)
 		if err != nil {
@@ -1963,7 +2196,11 @@ func arrayCompactUniqueBy(vm VM, name string, v Value, args []Value) error {
 		if err := arrayNoFunctionKey(name, key); err != nil {
 			return err
 		}
-		if !arrayIsSeen(seen, key) {
+		was, err := arrayIsSeen(vm, seen, key)
+		if err != nil {
+			return err
+		}
+		if !was {
 			seen = append(seen, key)
 			keep.Set(i)
 		}
@@ -1981,8 +2218,13 @@ func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		return nil, err
 	}
 	elems := (*Array)(v.Ptr).Elements
+	if err := Charge(vm, name, ArrayFootprint(len(elems))); err != nil { // the result's capacity: every element
+		return nil, err
+	}
 	out := make([]Value, 0, len(elems))
 	var last Value
+	PushRootValue(vm, &last) // the key last kept, while the next callback runs
+	defer PopRoot(vm)
 	for i, e := range elems {
 		key, err := cb.Call(i, e)
 		if err != nil {
@@ -1991,8 +2233,14 @@ func arrayDedupBy(vm VM, name string, v Value, args []Value) ([]Value, error) {
 		if err := arrayNoFunctionKey(name, key); err != nil {
 			return nil, err
 		}
-		if i > 0 && last.Equal(key) {
-			continue
+		if i > 0 {
+			eq, err := equalAt(vm, equalityOp, last, key, 0)
+			if err != nil {
+				return nil, err
+			}
+			if eq {
+				continue
+			}
 		}
 		last = key
 		out = append(out, e)
@@ -2013,6 +2261,8 @@ func arrayCompactDedupBy(vm VM, name string, v Value, args []Value) error {
 	var buf seq.BitsBuf
 	keep := seq.MakeBits(len(elems), &buf)
 	var last Value
+	PushRootValue(vm, &last) // the key last kept, while the next callback runs
+	defer PopRoot(vm)
 	for i, e := range elems {
 		key, err := cb.Call(i, e)
 		if err != nil {
@@ -2021,8 +2271,14 @@ func arrayCompactDedupBy(vm VM, name string, v Value, args []Value) error {
 		if err := arrayNoFunctionKey(name, key); err != nil {
 			return err
 		}
-		if i > 0 && last.Equal(key) {
-			continue
+		if i > 0 {
+			eq, err := equalAt(vm, equalityOp, last, key, 0)
+			if err != nil {
+				return err
+			}
+			if eq {
+				continue
+			}
 		}
 		last = key
 		keep.Set(i)
@@ -2037,7 +2293,18 @@ func arrayCompactDedupBy(vm VM, name string, v Value, args []Value) error {
 // written inside the callback in its own form.
 //
 // PURE by contract.
-func arrayGroupKey(name string, cb *ElemCallback, key Value) (string, error) {
+func arrayGroupKey(vm VM, name string, cb *ElemCallback, key Value) (string, error) {
+	// a runes or bytes answer is converted to a new text each call: charged before (a runes symbol at most 4 octets)
+	switch key.Type {
+	case value.Runes:
+		if err := Charge(vm, name, StringFootprint(4*len((*Runes)(key.Ptr).Elements))); err != nil {
+			return "", err
+		}
+	case value.Bytes:
+		if err := Charge(vm, name, StringFootprint(len((*Bytes)(key.Ptr).Elements))); err != nil {
+			return "", err
+		}
+	}
 	k, ok := keyText(key)
 	if !ok {
 		err := errs.NewConversionError(arrayTypeName, "dict", fmt.Sprintf("(%s) the function answered %s, which is no key (keys are text)", name, key.TypeName()))
@@ -2047,44 +2314,50 @@ func arrayGroupKey(name string, cb *ElemCallback, key Value) (string, error) {
 	return k, nil
 }
 
-// joinSeqWithSep performs the join given pre-resolved seq elements and a separator value.
-// Returns a value whose type is determined by the sep type.
-func joinSeqWithSep(elems []Value, sep Value, name string) (Value, error) {
+// joinedBytes is the join with a byte / bytes separator: the text join, then its octets as new bytes, charged
+// before they are copied.
+func joinedBytes(vm VM, name string, elems []Value, sep string) (Value, error) {
+	s, err := joinElementsToStringCharged(vm, name, elems, sep)
+	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, BytesFootprint(len(s))); err != nil {
+		return Undefined, err
+	}
+	return NewBytesValue([]byte(s), false), nil
+}
+
+// joinSeqWithSep performs the join given pre-resolved seq elements and a separator value, charged to vm for the
+// operation name (joinElementsToStringCharged / joinElementsToRunesCharged: the parts read, then the result before
+// it is built). Returns a value whose type is determined by the sep type.
+func joinSeqWithSep(vm VM, elems []Value, sep Value, name string) (Value, error) {
 	switch sep.Type {
 	case value.String:
-		s, err := joinElementsToString(elems, *(*string)(sep.Ptr))
+		s, err := joinElementsToStringCharged(vm, name, elems, *(*string)(sep.Ptr))
 		if err != nil {
 			return Undefined, err
 		}
 		return NewStringValue(s), nil
 
 	case value.Runes:
-		rs, err := joinElementsToRunes(elems, (*Runes)(sep.Ptr).Elements)
+		rs, err := joinElementsToRunesCharged(vm, name, elems, (*Runes)(sep.Ptr).Elements)
 		if err != nil {
 			return Undefined, err
 		}
 		return NewRunesValue(rs, false), nil
 
 	case value.Rune:
-		rs, err := joinElementsToRunes(elems, []rune{rune(sep.Data)})
+		rs, err := joinElementsToRunesCharged(vm, name, elems, []rune{rune(sep.Data)})
 		if err != nil {
 			return Undefined, err
 		}
 		return NewRunesValue(rs, false), nil
 
 	case value.Byte:
-		s, err := joinElementsToString(elems, string([]byte{byte(sep.Data)}))
-		if err != nil {
-			return Undefined, err
-		}
-		return NewBytesValue([]byte(s), false), nil
+		return joinedBytes(vm, name, elems, string([]byte{byte(sep.Data)}))
 
 	case value.Bytes:
-		s, err := joinElementsToString(elems, string((*Bytes)(sep.Ptr).Elements))
-		if err != nil {
-			return Undefined, err
-		}
-		return NewBytesValue([]byte(s), false), nil
+		return joinedBytes(vm, name, elems, string((*Bytes)(sep.Ptr).Elements))
 
 	default:
 		e := paramTypeError(name, "sep", "string | runes | bytes", sep)

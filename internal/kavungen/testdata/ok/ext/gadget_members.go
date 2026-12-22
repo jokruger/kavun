@@ -15,6 +15,6 @@ func gadgetLen(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.V
 // Render the gadget.
 //
 //kavun:member format pure func([string spec]) string
-func gadgetFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func gadgetFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/member"
@@ -355,7 +356,9 @@ func readReduceArgsOf(vm VM, args []Value, s callbackShape) (Value, *ReduceCallb
 }
 
 // ReduceCallback is a reduce callback read once per member call by readReduceArgs. Like ElemCallback it reuses
-// one argument buffer for every call.
+// one argument buffer for every call. The buffer holds the accumulator while a call runs — the only time anything
+// is allocated during a reduce — so a reduce with a callback that does not copy it onto the stack (argsOnStack)
+// makes the buffer a root (PushRootFixed): the accumulator is part of what the run holds without a root of its own.
 type ReduceCallback struct {
 	vm    VM
 	fn    Value
@@ -375,6 +378,14 @@ func (c *ReduceCallback) Call(acc Value, i int, e Value) (Value, error) {
 	return c.fn.Call(c.vm, c.buf[:2])
 }
 
+// argsOnStack reports whether the callback is a script function without a rest, whose arguments the VM copies onto
+// the run's operand stack before it charges anything — where the memory walk sees the accumulator while the call
+// runs. Any other callable (a builtin, a bound member, a host closure, a script function whose rest array is charged
+// before the arguments are pushed) reads them from buf, which the reduce then registers as a root (PushRootFixed).
+func (c *ReduceCallback) argsOnStack() bool {
+	return c.fn.Type == value.CompiledFunction && !(*CompiledFunction)(c.fn.Ptr).VarArgs
+}
+
 // CallEntry is Call for a map, whose element is its key: f/2 receives (acc, key), f/3 (acc, key, value).
 func (c *ReduceCallback) CallEntry(acc Value, k Value, val Value) (Value, error) {
 	c.buf[0] = acc
@@ -386,36 +397,18 @@ func (c *ReduceCallback) CallEntry(acc Value, k Value, val Value) (Value, error)
 	return c.fn.Call(c.vm, c.buf[:2])
 }
 
-// mapsEqual checks if two maps of string to Value are equal, using Value.Equal for value comparison.
-func mapsEqual(a, b map[string]Value) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, av := range a {
-		bv, ok := b[k]
-		if !ok {
-			return false
-		}
-		if !av.Equal(bv) {
-			return false
-		}
-	}
-	return true
-}
-
-// mergeMaps merges two maps of string to Value by copying all entries from both maps into a new map.
-// If a key exists in both maps, the value from the second map overwrites the value from the first map.
-func mergeMaps(a, b map[string]Value) map[string]Value {
-	if len(a) == 0 {
-		return b
-	}
-	if len(b) == 0 {
-		return a
+// mergeMaps merges two maps of string to Value by copying all entries from both maps into a new map, charged to vm
+// for the operation name before it is made (the map is sized for both: its estimate is both, keys shared). If a key
+// exists in both maps, the value from the second map overwrites the value from the first map. The result is always
+// a new map, never one of the operands: the value built on it is independent of both.
+func mergeMaps(vm VM, name string, a, b map[string]Value) (map[string]Value, error) {
+	if err := Charge(vm, name, MapFootprint(len(a)+len(b), 0)); err != nil {
+		return nil, err
 	}
 	result := make(map[string]Value, len(a)+len(b))
 	maps.Copy(result, a)
 	maps.Copy(result, b)
-	return result
+	return result, nil
 }
 
 // CallbackForm picks the argument count a callback fn is called with: the FEWEST k in fewest..most that fn
@@ -1141,8 +1134,13 @@ func parseRepeatCount(name string, args []Value) (int, error) {
 }
 
 // MapToSortedEntries materializes a map's conversion elements — its entries — as [[k, v], ...] in canonical
-// key-sorted order, so the two directions of the sequence<->map boundary round-trip up to that ordering.
-func MapToSortedEntries(m map[string]Value) []Value {
+// key-sorted order, so the two directions of the sequence<->map boundary round-trip up to that ordering. The
+// entries are charged to vm for the operation name before they are made (EntriesFootprint); the sorted key list is
+// a transient buffer bounded by the map, never held.
+func MapToSortedEntries(vm VM, name string, m map[string]Value) ([]Value, error) {
+	if err := Charge(vm, name, EntriesFootprint(len(m))); err != nil {
+		return nil, err
+	}
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -1152,7 +1150,7 @@ func MapToSortedEntries(m map[string]Value) []Value {
 	for i, k := range keys {
 		entries[i] = NewArrayValue([]Value{NewStringValue(k), m[k]}, false)
 	}
-	return entries
+	return entries, nil
 }
 
 // ElementsToRunes converts an element container's content to symbols for the conversion name (string, runes): each
@@ -1350,22 +1348,33 @@ func timeRangeDetail(t time.Time) string {
 	return fmt.Sprintf("year %d out of range %d..%d", t.UTC().Year(), timetext.MinYear, timetext.MaxYear)
 }
 
-// joinElementsToString stringifies each element via AsString (the same coercion used by the `+` operator) and joins
-// them with `sep`. A container element raises rather than passing through its element-wise text conversion — a
+// joinElementsToStringCharged stringifies each element via AsString (the same coercion used by the `+` operator) and
+// joins them with `sep`. A container element raises rather than passing through its element-wise text conversion — a
 // nested collection has no canonical text, and joining one silently was the data-loss class this rule removes.
-func joinElementsToString(elems []Value, sep string) (string, error) {
+// Charged to vm for the operation name (joinElementParts): the texts read from the elements while they are read, then
+// the result before it is built — the one charging path of every join. Its length is checked
+// against seq.MaxSequenceLen first (a recoverable invalid_value): an array holding one text many times holds little,
+// its join is every copy.
+func joinElementsToStringCharged(vm VM, name string, elems []Value, sep string) (string, error) {
 	if len(elems) == 0 {
 		return "", nil
 	}
-	parts, total, err := joinElementParts(elems)
+	var g Growth
+	parts, total, read, err := joinElementParts(vm, name, &g, elems)
 	if err != nil {
 		return "", err
 	}
 	if len(elems) > 1 {
-		total += (len(elems) - 1) * len(sep)
+		total += int64(len(elems)-1) * int64(len(sep))
+	}
+	if _, err := seq.AllocLen(name, total); err != nil {
+		return "", err
+	}
+	if err := g.Grow(vm, name, read+StringFootprint(int(total))); err != nil {
+		return "", err
 	}
 	var b strings.Builder
-	b.Grow(total)
+	b.Grow(int(total))
 	for i, p := range parts {
 		if i > 0 {
 			b.WriteString(sep)
@@ -1375,18 +1384,35 @@ func joinElementsToString(elems []Value, sep string) (string, error) {
 	return b.String(), nil
 }
 
-// joinElementsToRunes is the runes join: the same acceptance as joinElementsToString, assembled as symbols — every
-// element and the separator keep their own symbols across the seams (a runes element its elements, text decoded on
-// its own), as runes + does.
-func joinElementsToRunes(elems []Value, sep []rune) ([]rune, error) {
+// joinElementsToRunesCharged is the runes join: the same acceptance as joinElementsToStringCharged, assembled as
+// symbols — every element and the separator keep their own symbols across the seams (a runes element its elements,
+// text decoded on its own), as runes + does. Charged the same way: the result's symbols are counted, checked against
+// seq.MaxSequenceLen and charged before it is built.
+func joinElementsToRunesCharged(vm VM, name string, elems []Value, sep []rune) ([]rune, error) {
 	if len(elems) == 0 {
 		return []rune{}, nil
 	}
-	parts, _, err := joinElementParts(elems)
+	var g Growth
+	parts, _, read, err := joinElementParts(vm, name, &g, elems)
 	if err != nil {
 		return nil, err
 	}
-	var out []rune
+	count := int64(len(elems)-1) * int64(len(sep))
+	for i, p := range parts {
+		if elems[i].Type == value.Runes {
+			count += int64(len((*Runes)(elems[i].Ptr).Elements))
+		} else {
+			count += int64(text.TextRuneCount(p))
+		}
+	}
+	n, err := seq.AllocLen(name, count)
+	if err != nil {
+		return nil, err
+	}
+	if err := g.Grow(vm, name, read+RunesFootprint(n)); err != nil {
+		return nil, err
+	}
+	out := make([]rune, 0, n)
 	for i, p := range parts {
 		if i > 0 {
 			out = append(out, sep...)
@@ -1394,38 +1420,79 @@ func joinElementsToRunes(elems []Value, sep []rune) ([]rune, error) {
 		if elems[i].Type == value.Runes {
 			out = append(out, (*Runes)(elems[i].Ptr).Elements...)
 		} else {
-			out = append(out, text.DecodeText(p)...)
+			out = text.AppendDecodedText(out, p)
 		}
-	}
-	if out == nil {
-		out = []rune{}
 	}
 	return out, nil
 }
 
+// textEncodedLen answers the octets text.EncodeText(rs) is made of — an escape one, every other symbol its UTF-8
+// length (an invalid one U+FFFD's) —, the size a string built from symbols is charged before it is made.
+func textEncodedLen(rs []rune) int {
+	n := 0
+	for _, r := range rs {
+		switch l := utf8.RuneLen(r); {
+		case text.IsEscapeRune(r):
+			n++
+		case l < 0:
+			n += utf8.RuneLen(utf8.RuneError)
+		default:
+			n += l
+		}
+	}
+	return n
+}
+
 // joinElementParts reads every element of a join as its text (AsString), an enum element as its name (as f-strings,
-// format and io.print render it); a nested collection and a value with no text form raise. It answers the parts and
-// their total octet length.
-func joinElementParts(elems []Value) ([]string, int, error) {
+// format and io.print render it); a nested collection and a value with no text form raise. It answers the parts,
+// their total octet length and the bytes charged (through g, for the operation name) for the texts it made: a
+// runes or a bytes element is read into a new string, charged before it is made — an element held many times is
+// read many times.
+func joinElementParts(vm VM, name string, g *Growth, elems []Value) ([]string, int64, int64, error) {
+	read := int64(len(elems)) * StringHeaderSize // the parts
+	if err := g.Grow(vm, name, read); err != nil {
+		return nil, 0, 0, err
+	}
 	parts := make([]string, len(elems))
-	total := 0
+	var total int64
+	var renders *RenderBudget // the errors' payloads, rendered
 	for i, e := range elems {
 		switch e.Type {
 		case value.Array, value.Dict, value.Record, value.IntRange:
-			return nil, 0, errs.NewConversionError(e.TypeName(), "string", "a nested collection is not renderable in join")
+			return nil, 0, 0, errs.NewConversionError(e.TypeName(), "string", "a nested collection is not renderable in join")
+		case value.Error:
+			if renders == nil {
+				renders = NewRenderBudget(vm, name)
+			}
+			if err := renders.Add((*Error)(e.Ptr).Payload); err != nil {
+				return nil, 0, 0, err
+			}
+		case value.String, value.Enum: // the text it holds
+		case value.Runes: // at most 4 octets a symbol
+			read += int64(4 * len((*Runes)(e.Ptr).Elements))
+		case value.Bytes:
+			read += int64(len((*Bytes)(e.Ptr).Elements))
+		default: // a scalar's text: a few octets
+			read += joinScalarText
+		}
+		if err := g.Grow(vm, name, read); err != nil {
+			return nil, 0, 0, err
 		}
 		s, ok := e.AsString()
 		if !ok {
 			s, ok = EnumElementName(e)
 		}
 		if !ok {
-			return nil, 0, errs.NewConversionError(e.TypeName(), "string", "")
+			return nil, 0, 0, errs.NewConversionError(e.TypeName(), "string", "")
 		}
 		parts[i] = s
-		total += len(s)
+		total += int64(len(s))
 	}
-	return parts, total, nil
+	return parts, total, read, nil
 }
+
+// joinScalarText is the estimate of the text a scalar element of a join is read into (a number, a time, a uuid).
+const joinScalarText = 32
 
 // PURE by contract
 func defaultFormat(v Value, _ fspec.FormatSpec) (string, error) {
@@ -1433,7 +1500,7 @@ func defaultFormat(v Value, _ fspec.FormatSpec) (string, error) {
 }
 
 // PURE by contract
-func defaultUnaryOp(v Value, op token.Token) (Value, error) {
+func defaultUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	return Undefined, errs.NewInvalidUnaryOperatorError(op.String(), v.TypeName())
 }
 
@@ -1449,11 +1516,11 @@ func defaultEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func defaultBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func defaultBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
 	}
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
 }
 
 // CallMemberByLookup is the last step of every name path for x.name(args): the name may still be in the type's
@@ -1483,7 +1550,7 @@ func groupingRefusal() error {
 // spec and renders through the receiver type's own Format hook. id names the member for errors; a second argument
 // is refused with ErrArgCount, for the dispatcher to report.
 // PURE by contract
-func FormatWithSpec(v Value, id member.ID, args []Value) (Value, error) {
+func FormatWithSpec(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
@@ -1500,6 +1567,9 @@ func FormatWithSpec(v Value, id member.ID, args []Value) (Value, error) {
 	sp, err := fspec.Parse(f)
 	if err != nil {
 		return Undefined, errs.FromFormatSpecError(name, err)
+	}
+	if err := ChargeFormat(vm, name, v, sp); err != nil {
+		return Undefined, err
 	}
 	s, err := ValueTypes[v.Type].Format(v, sp)
 	if err != nil {
@@ -1524,6 +1594,9 @@ func PropertyByLookup(vm VM, v Value, name string) (Value, bool, error) {
 		return r, true, err
 	}
 	if int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
+		if err := Charge(vm, name, BoundMemberSize); err != nil {
+			return Undefined, true, err
+		}
 		return NewBoundMemberValue(v, id, name), true, nil
 	}
 	return Undefined, false, nil
@@ -1540,7 +1613,7 @@ func AssignPropertyByLookup(vm VM, v Value, name string, r Value) (bool, error) 
 }
 
 // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Delete)
-func defaultDelete(v Value, _ Value, _ bool) (Value, error) {
+func defaultDelete(vm VM, v Value, _ Value, _ bool) (Value, error) {
 	return Undefined, errs.NewNotDeletableError(v.TypeName())
 }
 
@@ -1579,7 +1652,7 @@ func MissError(v Value, k Value, selector bool) error {
 		name, _ := k.AsString()
 		switch {
 		case v.Type == value.Record:
-			e := errs.NewKeyNotFoundError("field access", k.String(), v.TypeName())
+			e := errs.NewKeyNotFoundError("field access", RenderCapped(k, MaxMessageLen), v.TypeName())
 			e.Hint = recordFieldHint(name)
 			return e
 		case isModuleType(v.Type):
@@ -1589,7 +1662,7 @@ func MissError(v Value, k Value, selector bool) error {
 			e.Hint = dictSelectorHint(name)
 			return e
 		}
-		e := errs.NewInvalidSelectorError(v.TypeName(), k.String())
+		e := errs.NewInvalidSelectorError(v.TypeName(), RenderCapped(k, MaxMessageLen))
 		e.Hint = memberMissHint(v, name)
 		return e
 	}
@@ -1608,28 +1681,28 @@ func MissError(v Value, k Value, selector bool) error {
 		if ok {
 			k = NewStringValue(text)
 		}
-		e := errs.NewKeyNotFoundError("key access", k.String(), v.TypeName())
+		e := errs.NewKeyNotFoundError("key access", RenderCapped(k, MaxMessageLen), v.TypeName())
 		e.Hint = keyMissHint(v.Type, text, ok && written)
 		return e
 	case isModuleType(v.Type):
 		name, _ := k.AsString()
 		return newModuleNoMemberErrorOf(errs.KindInvalidSelector, v, name, true) // m["name"] misses as m.name
 	}
-	return errs.NewKeyNotFoundError("index access", k.String(), v.TypeName())
+	return errs.NewKeyNotFoundError("index access", RenderCapped(k, MaxMessageLen), v.TypeName())
 }
 
 // MUTATE-DEPENDENT by contract (see ValueTypeDescr.Append) — this type supports neither form.
-func defaultAppend(v Value, _ []Value, _ bool) (Value, error) {
+func defaultAppend(vm VM, v Value, _ []Value, _ bool) (Value, error) {
 	return Undefined, errs.NewNotAppendableError(v.TypeName())
 }
 
 // PURE by contract
-func defaultSlice(v Value, _, _ Value, _ SliceSoft) (Value, error) {
+func defaultSlice(vm VM, v Value, _, _ Value, _ SliceSoft) (Value, error) {
 	return Undefined, errs.NewNotSliceableError(v.TypeName())
 }
 
 // PURE by contract
-func defaultSliceStep(v Value, _, _, _ Value, _ SliceSoft) (Value, error) {
+func defaultSliceStep(vm VM, v Value, _, _, _ Value, _ SliceSoft) (Value, error) {
 	return Undefined, errs.NewNotSliceableError(v.TypeName())
 }
 

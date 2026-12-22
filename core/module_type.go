@@ -131,7 +131,10 @@ func moduleTypeAccessIndex(v Value, k Value) (Value, bool, error) {
 }
 
 // m@("a", "b"): a module holds no subset of its own, so the named members come back as a new record.
-func moduleTypeGather(_ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+func moduleTypeGather(vm VM, _ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+	if err := Charge(vm, "subset", MapFootprint(keptCount(kept), 0)); err != nil {
+		return Undefined, err
+	}
 	return NewRecordValue(keptMap(keys, vals, kept), false), nil
 }
 

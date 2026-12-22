@@ -37,8 +37,8 @@ func stringIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func stringFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func stringFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver, which as an immutable string already is an independent copy.
@@ -75,12 +75,12 @@ func stringFreeze(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member slice pure func(int ?start, int ?end) string
-func stringSlice(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringSlice(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	s, e, err := readSliceArgs(id.String(), args)
 	if err != nil {
 		return Undefined, err
 	}
-	return v.Slice(s, e, 0)
+	return v.Slice(vm, s, e, 0)
 }
 
 // Answer the receiver: a string is immutable and identity-less, so there is nothing to construct.
@@ -109,12 +109,15 @@ func stringString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member bytes pure func([bytes ?default]) bytes ?value
-func stringBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringBytes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("bytes", "bytes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), BytesFootprint(len(*o))); err != nil {
+		return Undefined, err
+	}
 	return ConvMember(id.String(), stringTypeName, args, true, NewBytesValue([]byte(*o), false))
 }
 
@@ -128,12 +131,15 @@ func stringBytes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func stringRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringRunes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("runes", "runes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), RunesFootprint(int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return ConvMember(id.String(), stringTypeName, args, true, NewRunesValue(text.DecodeText(*o), false))
 }
 
@@ -147,10 +153,13 @@ func stringRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // conversion's type or `undefined` (`[T ?default]`), and another type raises `invalid_argument_type`.
 //
 //kavun:member array pure func([array ?default]) array ?value
-func stringArray(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringArray(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault("array", "array"), nil)
 	if derr != nil {
 		return Undefined, derr
+	}
+	if err := Charge(vm, id.String(), ArrayFootprint(int(v.Data))); err != nil {
+		return Undefined, err
 	}
 	t, _ := stringTypeAsArray(v)
 	return ConvMember(id.String(), stringTypeName, args, true, NewArrayValue(t, false))
@@ -292,12 +301,12 @@ func stringUUID(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member regex pure func([regex ?default]) regex ?value
-func stringRegex(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringRegex(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault(id.String(), "regex"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	return textRegexMember(id.String(), stringTypeName, *(*string)(v.Ptr), args)
+	return textRegexMemberCharged(vm, id.String(), stringTypeName, *(*string)(v.Ptr), args)
 }
 
 // Parse the text as a `time` under a [layout](kavun:type/time#text-layouts); text the layout does not read raises unless a
@@ -392,16 +401,22 @@ func stringLen(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member lower pure func() string
-func stringLower(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringLower(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(text.MapRunesCase(text.DecodeText(*o), unicode.ToLower))), nil
 }
 
 // Map every symbol to uppercase; see [`lower`](#lower).
 //
 //kavun:member upper pure func() string
-func stringUpper(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringUpper(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(text.MapRunesCase(text.DecodeText(*o), unicode.ToUpper))), nil
 }
 
@@ -561,9 +576,12 @@ func stringCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // A function raises: the test form is [`keep_if`](#keep_if).
 //
 //kavun:member keep pure func(string x, string ...more) string
-func stringKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringKeep(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := runesReadMatchArgs("keep", "keep_if", stringTypeName, args, false)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "keep", textRewriteSize(len(*(*string)(v.Ptr)), int(v.Data))); err != nil {
 		return Undefined, err
 	}
 	elems := text.DecodeText(*(*string)(v.Ptr))
@@ -595,9 +613,12 @@ func stringKeep(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member remove pure func(string x, string ...more) string
-func stringRemove(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	m, err := runesReadMatchArgs("remove", "remove_if", stringTypeName, args, false)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "remove", textRewriteSize(len(*(*string)(v.Ptr)), int(v.Data))); err != nil {
 		return Undefined, err
 	}
 	elems := text.DecodeText(*(*string)(v.Ptr))
@@ -626,6 +647,9 @@ func stringKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := Charge(vm, id.String(), StringFootprint(len(*(*string)(v.Ptr)))); err != nil { // the text of what was kept
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(out)), nil
 }
 
@@ -643,6 +667,9 @@ func stringKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	out, err := runesFilteredIf(vm, id.String(), text.DecodeText(*(*string)(v.Ptr)), args, false)
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, id.String(), StringFootprint(len(*(*string)(v.Ptr)))); err != nil { // the text of what was kept
 		return Undefined, err
 	}
 	return NewStringValue(text.EncodeText(out)), nil
@@ -663,9 +690,14 @@ func stringRemoveIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member separate pure func(string x, string ...more) string kept, string rest
-func stringSeparate(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringSeparate(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	m, err := runesReadMatchArgs(id.String(), "separate_if", stringTypeName, args, false)
 	if err != nil {
+		return Undefined, err
+	}
+	// two piles of symbols with room for every symbol, their texts (the receiver's octets between them), the pair
+	s := *(*string)(v.Ptr)
+	if err := Charge(vm, id.String(), 2*RunesFootprint(int(v.Data))+StringFootprint(len(s))+StringHeaderSize+ArrayFootprint(2)); err != nil {
 		return Undefined, err
 	}
 	in, out := runesSplitByRuns(text.DecodeText(*(*string)(v.Ptr)), m.runs)
@@ -750,8 +782,8 @@ func stringNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member concat pure func(string ...xs) string
-func stringConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	items, err := stringConcatItems(id.String(), "push", args)
+func stringConcat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := stringConcatItems(vm, id.String(), "push", len(*(*string)(v.Ptr)), args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -761,8 +793,8 @@ func stringConcat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // Join the arguments at the front, in argument order; see [`concat`](#concat).
 //
 //kavun:member concat_first pure func(string ...xs) string
-func stringConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	items, err := stringConcatItems(id.String(), "push_first", args)
+func stringConcatFirst(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	items, err := stringConcatItems(vm, id.String(), "push_first", len(*(*string)(v.Ptr)), args)
 	if err != nil {
 		return Undefined, err
 	}
@@ -779,10 +811,13 @@ func stringConcatFirst(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member push pure func(rune ...items) string
-func stringPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringPush(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	var buf [8]rune // the items of a call with a few arguments, read without an allocation
 	items, err := runeItems(buf[:0], "push", args, "")
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "push", StringFootprint(len(*(*string)(v.Ptr))+4*len(items))); err != nil {
 		return Undefined, err
 	}
 	return NewStringValue(*(*string)(v.Ptr) + text.EncodeText(items)), nil
@@ -791,10 +826,13 @@ func stringPush(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // Add each argument at the front as exactly one element, in argument order; see [`push`](#push).
 //
 //kavun:member push_first pure func(rune ...items) string
-func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringPushFirst(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	var buf [8]rune // the items of a call with a few arguments, read without an allocation
 	items, err := runeItems(buf[:0], "push_first", args, "")
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, "push_first", StringFootprint(len(*(*string)(v.Ptr))+4*len(items))); err != nil {
 		return Undefined, err
 	}
 	return NewStringValue(text.EncodeText(items) + *(*string)(v.Ptr)), nil
@@ -815,22 +853,22 @@ func stringPushFirst(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member trim pure func(string ...set) string
-func stringTrim(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringTrimmed("trim", "trim_if", v, args, true, true)
+func stringTrim(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringTrimmed(vm, "trim", "trim_if", v, args, true, true)
 }
 
 // Drop the leading elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_start pure func(string ...set) string
-func stringTrimStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringTrimmed("trim_start", "trim_start_if", v, args, true, false)
+func stringTrimStart(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringTrimmed(vm, "trim_start", "trim_start_if", v, args, true, false)
 }
 
 // Drop the trailing elements that belong to the set (whitespace ∪ NUL with no argument); see [`trim`](#trim).
 //
 //kavun:member trim_end pure func(string ...set) string
-func stringTrimEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringTrimmed("trim_end", "trim_end_if", v, args, false, true)
+func stringTrimEnd(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringTrimmed(vm, "trim_end", "trim_end_if", v, args, false, true)
 }
 
 // Drop the leading and the trailing run of symbols that pass the test.
@@ -854,7 +892,7 @@ func stringTrimIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	return stringSub(v, lo, hi, int(v.Data)-front-back), nil
+	return stringSub(vm, id.String(), v, lo, hi, int(v.Data)-front-back)
 }
 
 // Drop the leading run of symbols that pass the test; see [`trim_if`](#trim_if).
@@ -867,7 +905,7 @@ func stringTrimStartIf(vm VM, v Value, id member.ID, args []Value) (Value, error
 	if err != nil {
 		return Undefined, err
 	}
-	return stringSub(v, lo, hi, int(v.Data)-front), nil
+	return stringSub(vm, id.String(), v, lo, hi, int(v.Data)-front)
 }
 
 // Drop the trailing run of symbols that pass the test; see [`trim_if`](#trim_if).
@@ -878,7 +916,7 @@ func stringTrimEndIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 	if err != nil {
 		return Undefined, err
 	}
-	return stringSub(v, lo, hi, int(v.Data)-back), nil
+	return stringSub(vm, id.String(), v, lo, hi, int(v.Data)-back)
 }
 
 // Answer the leading run of symbols that pass the test.
@@ -898,7 +936,7 @@ func stringTakeWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 	if err != nil {
 		return Undefined, err
 	}
-	return stringSub(v, 0, lo, front), nil
+	return stringSub(vm, id.String(), v, 0, lo, front)
 }
 
 // Answer the symbols after the leading run that passes the test; the same operation as
@@ -910,7 +948,7 @@ func stringDropWhile(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 	if err != nil {
 		return Undefined, err
 	}
-	return stringSub(v, lo, hi, int(v.Data)-front), nil
+	return stringSub(vm, id.String(), v, lo, hi, int(v.Data)-front)
 }
 
 // Report whether the string starts with the element or run, or with any of a set of them.
@@ -954,18 +992,18 @@ func stringHasSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member remove_prefix pure func(string x, string ...more) string
-func stringRemovePrefix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringRemovePrefix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The longest matching prefix is removed, once.
-	return stringWithoutAnchored("remove_prefix", v, args, false)
+	return stringWithoutAnchored(vm, "remove_prefix", v, args, false)
 }
 
 // Remove the element or run — or the longest of a set of them — once, anchored at the back; absent → unchanged;
 // see [`remove_prefix`](#remove_prefix).
 //
 //kavun:member remove_suffix pure func(string x, string ...more) string
-func stringRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringRemoveSuffix(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The longest matching suffix is removed, once.
-	return stringWithoutAnchored("remove_suffix", v, args, true)
+	return stringWithoutAnchored(vm, "remove_suffix", v, args, true)
 }
 
 // Replace every occurrence of `old`, an element or a run, with `new`.
@@ -980,8 +1018,8 @@ func stringRemoveSuffix(_ VM, v Value, _ member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member replace pure func(string old, string new) string
-func stringReplace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringReplaced("replace", v, args)
+func stringReplace(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringReplaced(vm, "replace", v, args)
 }
 
 // Replace every symbol that passes the test with `new`.
@@ -1016,15 +1054,15 @@ func stringReplaceIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // ```
 //
 //kavun:member pad_start pure func(int n, string fill = ' ') string
-func stringPadStart(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringPadded("pad_start", v, args, true)
+func stringPadStart(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringPadded(vm, "pad_start", v, args, true)
 }
 
 // Pad at the back with the fill element until length `n`; see [`pad_start`](#pad_start).
 //
 //kavun:member pad_end pure func(int n, string fill = ' ') string
-func stringPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return stringPadded("pad_end", v, args, false)
+func stringPadEnd(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return stringPadded(vm, "pad_end", v, args, false)
 }
 
 // Reverse the order of the elements.
@@ -1034,8 +1072,11 @@ func stringPadEnd(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member reverse pure func() string
-func stringReverse(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringReverse(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	rs := text.DecodeText(*o)
 	slices.Reverse(rs)
 	return NewStringValue(text.EncodeText(rs)), nil
@@ -1189,8 +1230,11 @@ func stringMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member sort pure func() string
-func stringSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringSort(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	rs := text.DecodeText(*o)
 	slices.Sort(rs)
 	return NewStringValue(text.EncodeText(rs)), nil
@@ -1203,8 +1247,11 @@ func stringSort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member rsort pure func() string
-func stringRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringRsort(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	rs := text.DecodeText(*o)
 	slices.SortFunc(rs, func(a, b rune) int { return cmp.Compare(b, a) })
 	return NewStringValue(text.EncodeText(rs)), nil
@@ -1217,8 +1264,12 @@ func stringRsort(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member dedup pure func() string
-func stringDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringDedup(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	// the result's symbols and text (the decoded receiver and the symbols seen are the pass's own)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	rs := text.DecodeText(*o)
 	out := make([]rune, 0, len(rs))
 	for i, r := range rs {
@@ -1236,8 +1287,12 @@ func stringDedup(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member unique pure func() string
-func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringUnique(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	// the result's symbols and text (the decoded receiver and the symbols seen are the pass's own)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	rs := text.DecodeText(*o)
 	out := make([]rune, 0, len(rs))
 	seen := make(map[rune]struct{}, len(rs))
@@ -1279,12 +1334,15 @@ func stringUnique(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member cut pure func(int ...widths) array
-func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringCut(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	ends, err := readCutWidths(id.String(), args, int(v.Data), false)
 	if err != nil {
 		return Undefined, err
 	}
-	return stringPieces(v, ends), nil
+	if err := Charge(vm, id.String(), piecesSize(len(ends))); err != nil { // the pieces: substrings (Substring)
+		return Undefined, err
+	}
+	return stringPieces(vm, id.String(), v, ends)
 }
 
 // Cut into exactly the pieces of the given widths, which must cover the string: `k` widths answer `k` strings.
@@ -1305,12 +1363,15 @@ func stringCut(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member cut_exact pure func(int ...widths) array
-func stringCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringCutExact(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	ends, err := readCutWidths(id.String(), args, int(v.Data), true)
 	if err != nil {
 		return Undefined, err
 	}
-	return stringPieces(v, ends), nil
+	if err := Charge(vm, id.String(), piecesSize(len(ends))); err != nil { // the pieces: substrings (Substring)
+		return Undefined, err
+	}
+	return stringPieces(vm, id.String(), v, ends)
 }
 
 // Split into strings of up to `n` symbols, answered as an array.
@@ -1320,7 +1381,7 @@ func stringCutExact(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member chunk pure func(int n) array
-func stringChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringChunk(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	// The last chunk may be shorter.
 	size, err := readChunkSize("chunk", args)
 	if err != nil {
@@ -1331,7 +1392,12 @@ func stringChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	if size < int64(step) {
 		step = int(size)
 	}
-	chunks := make([]Value, 0)
+	// the chunks' texts hold the receiver's octets between them
+	c := arrayChunkCount(len(elems), step)
+	if err := Charge(vm, "chunk", piecesSize(c)+int64(len(*(*string)(v.Ptr)))); err != nil {
+		return Undefined, err
+	}
+	chunks := make([]Value, 0, c)
 	for start := 0; start < len(elems); start += step {
 		chunks = append(chunks, NewStringValue(text.EncodeText(elems[start:min(start+step, len(elems))])))
 	}
@@ -1349,7 +1415,7 @@ func stringChunk(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member insert pure func(int i, rune ...items) string
-func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringInsert(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "insert"
 	elems := text.DecodeText(*(*string)(v.Ptr))
 	at, err := readEditPos(name, args, len(elems))
@@ -1359,6 +1425,10 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 	var buf [8]rune // the items of a call with a few arguments, read without an allocation
 	items, err := runeItems(buf[:0], name, args[1:], "(i, xs...)")
 	if err != nil {
+		return Undefined, err
+	}
+	s := *(*string)(v.Ptr)
+	if err := Charge(vm, name, textRewriteSize(len(s)+4*len(items), len(elems)+len(items))); err != nil {
 		return Undefined, err
 	}
 	return NewStringValue(text.EncodeText(slices.Insert(elems, at, items...))), nil
@@ -1376,7 +1446,7 @@ func stringInsert(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member splice pure func(int start = 0) | func(int start, int delete_count, string | rune ...items) string
-func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringSplice(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	elems := text.DecodeText(*(*string)(v.Ptr))
 	start, end, err := readSpliceRange("splice", args, len(elems))
 	if err != nil {
@@ -1387,9 +1457,12 @@ func stringSplice(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 		if err = textItems("splice", stringTypeName, args[2:]); err != nil {
 			return Undefined, err
 		}
-		if items, err = stringAddItems("splice", args[2:]); err != nil {
+		if items, err = stringAddItems(vm, "splice", len(*(*string)(v.Ptr)), args[2:]); err != nil {
 			return Undefined, err
 		}
+	}
+	if err := Charge(vm, "splice", RunesFootprint(start+len(items)+len(elems)-end)); err != nil {
+		return Undefined, err
 	}
 	out := make([]rune, 0, start+len(items)+len(elems)-end)
 	out = append(out, elems[:start]...)
@@ -1419,6 +1492,9 @@ func stringMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := text.DecodeText(*(*string)(v.Ptr))
+	if err := Charge(vm, name, textRewriteSize(len(*(*string)(v.Ptr)), len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, len(elems))
 	for i, e := range elems {
 		res, err := cb.Call(i, RuneValue(e))
@@ -1461,6 +1537,12 @@ func stringFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	elems := text.DecodeText(*(*string)(v.Ptr))
+	// built in steps: an answer may be one shared text, n times over, so every step is charged before it, against
+	// the cumulative result — its symbols and their text (the first step: room for every symbol)
+	var g Growth
+	if err := g.Grow(vm, name, textRewriteSize(len(elems), len(elems))); err != nil {
+		return Undefined, err
+	}
 	out := make([]rune, 0, len(elems))
 	for i, e := range elems {
 		res, err := cb.Call(i, RuneValue(e))
@@ -1472,6 +1554,13 @@ func stringFlatMap(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 		}
 		enc, _, err := runesEncodeMatchArg(name, res)
 		if err != nil {
+			return Undefined, err
+		}
+		n, err := seq.AllocLen(name, int64(len(out))+int64(len(enc)))
+		if err != nil {
+			return Undefined, err
+		}
+		if err := g.Grow(vm, name, textRewriteSize(n, n)); err != nil {
 			return Undefined, err
 		}
 		out = append(out, enc...)
@@ -1493,6 +1582,10 @@ func stringReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	acc, cb, err := readReduceArgs(vm, args)
 	if err != nil {
 		return Undefined, err
+	}
+	if !cb.argsOnStack() { // the accumulator, while a callback runs
+		PushRootFixed(vm, cb.buf[:])
+		defer PopRoot(vm)
 	}
 	for i, e := range text.DecodeText(*(*string)(v.Ptr)) {
 		acc, err = cb.Call(acc, i, RuneValue(e))
@@ -1517,8 +1610,11 @@ func stringReduce(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member case_fold pure func() string
-func stringCaseFold(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringCaseFold(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	rs := text.DecodeText(*o)
 	for i, r := range rs {
 		rs[i] = text.FoldRuneCanonical(r)
@@ -1539,8 +1635,11 @@ func stringCaseFold(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member title_case pure func() string
-func stringTitleCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringTitleCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	// the label rendering segments on WRITTEN boundaries only (case transitions stay inside words);
 	// the identifier renderings re-segment fully
 	return NewStringValue(text.EncodeText(text.CaseJoinTitle(text.CaseSegmentWritten(text.DecodeText(*o))))), nil
@@ -1562,32 +1661,44 @@ func stringTitleCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member snake_case pure func() string
-func stringSnakeCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringSnakeCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(text.CaseJoinLower(text.CaseSegmentWords(text.DecodeText(*o)), '_'))), nil
 }
 
 // Render the text as a `kebab-case` identifier; see [`snake_case`](#snake_case).
 //
 //kavun:member kebab_case pure func() string
-func stringKebabCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringKebabCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(text.CaseJoinLower(text.CaseSegmentWords(text.DecodeText(*o)), '-'))), nil
 }
 
 // Render the text as a `camelCase` identifier; see [`snake_case`](#snake_case).
 //
 //kavun:member camel_case pure func() string
-func stringCamelCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringCamelCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(text.CaseJoinCapitalized(text.CaseSegmentWords(text.DecodeText(*o)), true))), nil
 }
 
 // Render the text as a `PascalCase` identifier; see [`snake_case`](#snake_case).
 //
 //kavun:member pascal_case pure func() string
-func stringPascalCase(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringPascalCase(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	o := (*string)(v.Ptr)
+	if err := Charge(vm, id.String(), textRewriteSize(len(*o), int(v.Data))); err != nil {
+		return Undefined, err
+	}
 	return NewStringValue(text.EncodeText(text.CaseJoinCapitalized(text.CaseSegmentWords(text.DecodeText(*o)), false))), nil
 }
 
@@ -1714,14 +1825,18 @@ func stringIndexLast(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member repeat pure func(int n) string
-func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringRepeat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	o := (*string)(v.Ptr)
 	n, err := parseRepeatCount(name, args)
 	if err != nil {
 		return Undefined, err
 	}
-	if _, err := seq.RepeatTotal(name, n, len(*o)); err != nil {
+	total, err := seq.RepeatTotal(name, n, len(*o))
+	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, StringFootprint(total)); err != nil {
 		return Undefined, err
 	}
 	return NewStringValue(strings.Repeat(*o, n)), nil
@@ -1751,15 +1866,23 @@ func stringRepeat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member split pure func(string ...seps) array
-func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringSplit(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
+	// the pieces' texts hold at most the receiver's octets between them; their array grows a piece at a time
+	var g Growth
 	if len(args) == 0 {
+		if err := Charge(vm, name, int64(len(*(*string)(v.Ptr)))); err != nil {
+			return Undefined, err
+		}
 		elems := text.DecodeText(*(*string)(v.Ptr))
 		var pieces []Value
 		start := -1
 		for i, e := range elems {
 			if text.IsBlankRune(e) {
 				if start >= 0 {
+					if err := g.Grow(vm, name, piecesSize(len(pieces)+1)); err != nil {
+						return Undefined, err
+					}
 					pieces = append(pieces, stringPiece(elems[start:i]))
 					start = -1
 				}
@@ -1768,6 +1891,9 @@ func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 			}
 		}
 		if start >= 0 {
+			if err := g.Grow(vm, name, piecesSize(len(pieces)+1)); err != nil {
+				return Undefined, err
+			}
 			pieces = append(pieces, stringPiece(elems[start:]))
 		}
 		return NewArrayValue(pieces, false), nil
@@ -1777,17 +1903,26 @@ func stringSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
+	if err := Charge(vm, name, int64(len(*(*string)(v.Ptr)))); err != nil {
+		return Undefined, err
+	}
 	elems := text.DecodeText(*(*string)(v.Ptr))
 	pieces := make([]Value, 0, 4)
 	start := 0
 	for i := 0; i < len(elems); {
 		if k := seq.RunLengthAt(elems, i, runs); k > 0 {
+			if err := g.Grow(vm, name, piecesSize(len(pieces)+1)); err != nil {
+				return Undefined, err
+			}
 			pieces = append(pieces, stringPiece(elems[start:i]))
 			i += k
 			start = i
 		} else {
 			i++
 		}
+	}
+	if err := g.Grow(vm, name, piecesSize(len(pieces)+1)); err != nil {
+		return Undefined, err
 	}
 	pieces = append(pieces, stringPiece(elems[start:]))
 	return NewArrayValue(pieces, false), nil
@@ -1832,7 +1967,7 @@ func stringSplitIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member split_once pure func(string sep, string ...more) string head, string ?separator, string ?tail
-func stringSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func stringSplitOnce(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	runs, err := stringReadSeparators(id.String(), "split_once_if", args, "sep", "more")
 	if err != nil {
 		return Undefined, err
@@ -1841,6 +1976,9 @@ func stringSplitOnce(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	at, n := runesFindSeparator(elems, runs)
 	if at < 0 {
 		return NewArrayValue([]Value{v, Undefined, Undefined}, false), nil
+	}
+	if err := Charge(vm, id.String(), piecesSize(3)+int64(len(*(*string)(v.Ptr)))); err != nil {
+		return Undefined, err
 	}
 	return NewArrayValue([]Value{stringPiece(elems[:at]), stringPiece(elems[at : at+n]), stringPiece(elems[at+n:])}, false), nil
 }
@@ -1868,12 +2006,19 @@ func stringSplitOnceIf(vm VM, v Value, id member.ID, args []Value) (Value, error
 // ```
 //
 //kavun:member split_lines pure func() array
-func stringSplitLines(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
+func stringSplitLines(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 	const name = "split_lines"
 	o := (*string)(v.Ptr)
-	pieces := text.SplitLinesString(*o)
+	pieces := text.SplitLinesString(*o) // the lines are substrings (SubstringOf below); the slice is the pass's own
+	if err := Charge(vm, name, piecesSize(len(pieces))); err != nil {
+		return Undefined, err
+	}
 	arr := make([]Value, len(pieces))
 	for i, p := range pieces {
+		p, err := SubstringOf(vm, name, *o, p)
+		if err != nil {
+			return Undefined, err
+		}
 		arr[i] = NewStringValue(p)
 	}
 	return NewArrayValue(arr, false), nil
@@ -1913,8 +2058,8 @@ func stringNanoseconds(_ VM, v Value, id member.ID, args []Value) (Value, error)
 // ```
 //
 //kavun:member get pure func(int | array | range key[, rune ?default]) rune | array ?value
-func stringGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberGet(v, args, convDefault("get", "rune"))
+func stringGet(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberGet(vm, v, args, convDefault("get", "rune"))
 }
 
 // Narrow the string to the symbols at the keys — a new string — with a default filling each miss instead of raising.
@@ -1941,6 +2086,6 @@ func stringGet(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member pick pure func(int | array | range keys[, string default]) string
-func stringPick(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
-	return memberPick("pick", v, args, pickTextFill("pick", stringTypeName))
+func stringPick(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
+	return memberPick(vm, "pick", v, args, pickTextFill("pick", stringTypeName))
 }

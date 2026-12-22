@@ -45,15 +45,24 @@ func (v Value) EncodeJSON() ([]byte, error) {
 	if err == nil {
 		return b, nil
 	}
+	return nil, jsonEncodeError(v, err)
+}
+
+// jsonEncodeError is EncodeJSON's translation of a hook's error for v: a json_encoding error, a fatal one (the
+// nesting bound) and the run's abort unchanged, anything else a json_encoding error naming v's type.
+func jsonEncodeError(v Value, err error) error {
+	if err == ErrAborted {
+		return err
+	}
 	e := errs.AsError(err)
-	if e != nil && e.Kind == errs.KindJSONEncoding {
-		return nil, err
+	if e != nil && (e.Kind == errs.KindJSONEncoding || e.IsFatal()) { // a fatal error (the nesting bound) unchanged
+		return err
 	}
 	je := errs.NewJSONEncodingError(fmt.Sprintf("(%s) %s", v.TypeName(), err.Error()))
 	if e != nil {
 		je.Hint = e.Hint // the translated error keeps the hook's hint
 	}
-	return nil, je
+	return je
 }
 
 // binaryCodecError is the SINGLE translation point for the EncodeBinary/DecodeBinary hooks. Those hooks may answer
@@ -62,6 +71,9 @@ func (v Value) EncodeJSON() ([]byte, error) {
 // by a nested level passes through untouched; one a container wrapped with its own context ("array element at index
 // 0: %w") is folded into a single *errs.Error whose message is the element path and the nested reason.
 func binaryCodecError(typeName string, err error) error {
+	if isFatalError(err) { // the nesting bound: unchanged
+		return err
+	}
 	if e := errs.AsError(err); e != nil && e.Kind == errs.KindBinaryEncoding {
 		if err == error(e) {
 			return err
@@ -118,13 +130,19 @@ func jsonPathPrefix(seg string, err error) error {
 
 // PURE by contract
 func (v Value) EncodeBinary() ([]byte, error) {
+	b, err := ValueTypes[v.Type].EncodeBinary(v)
+	return binaryEnvelope(v, b, err)
+}
+
+// binaryEnvelope is v's encoding around its body b (the type, the immutable flag), or err translated
+// (binaryCodecError).
+func binaryEnvelope(v Value, b []byte, err error) ([]byte, error) {
+	if err != nil {
+		return nil, binaryCodecError(v.TypeName(), err)
+	}
 	i := byte(0)
 	if v.Immutable {
 		i = byte(1)
-	}
-	b, err := ValueTypes[v.Type].EncodeBinary(v)
-	if err != nil {
-		return nil, binaryCodecError(v.TypeName(), err)
 	}
 	return append([]byte{v.Type, i}, b...), nil
 }
@@ -252,8 +270,10 @@ func (v Value) IsVariadic() bool {
 // Contains is the `in` operator: exactly the contains member's VALUE readings — element | run | family,
 // full member acceptance — raising on an unacceptable operand. A callable operand raises too: an operator
 // operand is always a value; a test is the member's (contains_if(f) ≡ any(f)).
-func (v Value) Contains(e Value) (bool, error) {
-	return ValueTypes[v.Type].Contains(v, e)
+//
+// vm is the run's VM (nil outside a run): the comparisons of an array's elements poll its abort.
+func (v Value) Contains(vm VM, e Value) (bool, error) {
+	return ValueTypes[v.Type].Contains(vm, v, e)
 }
 
 // PURE by contract
@@ -342,19 +362,19 @@ func (v Value) Equal(rhs Value) bool {
 }
 
 // PURE by contract.
-func (v Value) BinaryOp(op token.Token, rhs Value) (Value, error) {
-	return ValueTypes[v.Type].BinaryOp(v, rhs, op, false)
+func (v Value) BinaryOp(vm VM, op token.Token, rhs Value) (Value, error) {
+	return ValueTypes[v.Type].BinaryOp(vm, v, rhs, op, false)
 }
 
 // PURE by contract
-func (v Value) UnaryOp(op token.Token) (Value, error) {
-	return ValueTypes[v.Type].UnaryOp(v, op)
+func (v Value) UnaryOp(vm VM, op token.Token) (Value, error) {
+	return ValueTypes[v.Type].UnaryOp(vm, v, op)
 }
 
 // PURE by contract: deep=true recursively copies nested Values (copy()); deep=false copies only the top-level
 // container/wrapper, sharing nested structure (copy_shallow()).
-func (v *Value) Copy(deep bool) (Value, error) {
-	return ValueTypes[v.Type].Copy(*v, deep)
+func (v *Value) Copy(vm VM, deep bool) (Value, error) {
+	return ValueTypes[v.Type].Copy(vm, *v, deep)
 }
 
 // CallMember answers x.name(args): the type's Methods[id] when that slot is filled, else its CallNamedMethod hook.
@@ -389,6 +409,9 @@ func (v Value) AccessProperty(vm VM, id member.ID, name string) (Value, bool, er
 		return r, true, err
 	}
 	if id != member.Unknown && int(id) < len(d.Methods) && d.Methods[id].Fn != nil {
+		if err := Charge(vm, name, BoundMemberSize); err != nil {
+			return Undefined, true, err
+		}
 		return NewBoundMemberValue(v, id, name), true, nil
 	}
 	return d.AccessNamedProperty(vm, v, name)
@@ -438,8 +461,8 @@ func (v Value) AssignIndex(k Value, r Value) error {
 }
 
 // PURE by contract (constructs new iterator)
-func (v Value) Iterator() (Value, error) {
-	return ValueTypes[v.Type].Iterator(v)
+func (v Value) Iterator(vm VM) (Value, error) {
+	return ValueTypes[v.Type].Iterator(vm, v)
 }
 
 // CALLABLE-DEPENDENT by contract
@@ -454,29 +477,29 @@ func (v Value) Len() int64 {
 
 // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (concat_in_place()); mutate=false
 // returns an independent value with the items joined (concat()).
-func (v Value) Append(args []Value, mutate bool) (Value, error) {
-	return ValueTypes[v.Type].Append(v, args, mutate)
+func (v Value) Append(vm VM, args []Value, mutate bool) (Value, error) {
+	return ValueTypes[v.Type].Append(vm, v, args, mutate)
 }
 
 // MUTATE-DEPENDENT by contract: mutate=true mutates the receiver in place (delete_in_place()); mutate=false
 // returns an independent container without the key (delete()).
-func (v Value) Delete(key Value, mutate bool) (Value, error) {
-	return ValueTypes[v.Type].Delete(v, key, mutate)
+func (v Value) Delete(vm VM, key Value, mutate bool) (Value, error) {
+	return ValueTypes[v.Type].Delete(vm, v, key, mutate)
 }
 
 // PURE by contract. The slice v[s:e]: an undefined bound is omitted; soft marks the soft bounds (x[?lo:?hi]) — a
 // strict bound out of range raises, a soft one clamps.
-func (v Value) Slice(s Value, e Value, soft SliceSoft) (Value, error) {
-	return ValueTypes[v.Type].Slice(v, s, e, soft)
+func (v Value) Slice(vm VM, s Value, e Value, soft SliceSoft) (Value, error) {
+	return ValueTypes[v.Type].Slice(vm, v, s, e, soft)
 }
 
 // PURE by contract. An undefined step is an omitted one, exactly like an undefined bound: a[s:e:undefined] is
 // a[s:e], answered by the Slice hook, so a SliceStep hook only ever sees a given step.
-func (v Value) SliceStep(s Value, e Value, step Value, soft SliceSoft) (Value, error) {
+func (v Value) SliceStep(vm VM, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	if step.Type == value.Undefined {
-		return ValueTypes[v.Type].Slice(v, s, e, soft)
+		return ValueTypes[v.Type].Slice(vm, v, s, e, soft)
 	}
-	return ValueTypes[v.Type].SliceStep(v, s, e, step, soft)
+	return ValueTypes[v.Type].SliceStep(vm, v, s, e, step, soft)
 }
 
 // PURE by contract: exposed to scripts as freeze_shallow() (member call and free builtin). Despite the naming
@@ -495,17 +518,19 @@ func (v Value) ToImmutable() (Value, error) {
 }
 
 // PURE by contract: never mutates the receiver or affects any existing alias into it. Deep-copies first
-// (Copy(true)), then marks only the fresh, not-yet-observable clone immutable throughout (MarkImmutableDeep) —
+// (Copy(vm, true)), then marks only the fresh, not-yet-observable clone immutable throughout (MarkImmutableDeep) —
 // safe for the same reason export's codegen is (see MarkImmutableDeep's own precondition): nothing outside this
 // call can reach the clone yet. This is freeze()'s definition; freeze_shallow() is ToImmutable() by another
 // name — the explicit twin that skips the detach and so does NOT protect against another live, still-mutable
 // alias into the same body.
-func (v Value) Freeze() (Value, error) {
-	c, err := v.Copy(true)
+func (v Value) Freeze(vm VM) (Value, error) {
+	c, err := v.Copy(vm, true)
 	if err != nil {
 		return Undefined, err
 	}
-	c.MarkImmutableDeep()
+	if err := c.MarkImmutableDeep(); err != nil {
+		return Undefined, err
+	}
 	return c, nil
 }
 
@@ -517,31 +542,8 @@ func (v Value) Freeze() (Value, error) {
 // mutable after the top-level one no longer is. Only safe to call when nothing outside the caller can still
 // observe v (or anything under it) as mutable. Deliberately does not recurse into a compiled function's closed-over
 // free variables (CompiledFunction.Free) or ValuePtr indirection: those are variable-capture aliasing, a different
-// mechanism from container nesting, and out of scope here. Does not guard against cyclic containers, matching every
-// other recursive Value walk in this package (e.g. arrayTypeCopy) — Kavun's shared-by-default container model doesn't
-// defend against that anywhere today.
-func (v *Value) MarkImmutableDeep() {
-	v.Immutable = true
-	switch v.Type {
-	case value.Array:
-		o := (*Array)(v.Ptr)
-		for i := range o.Elements {
-			o.Elements[i].MarkImmutableDeep()
-		}
-	case value.Dict:
-		o := (*Dict)(v.Ptr)
-		for k, e := range o.Elements {
-			e.MarkImmutableDeep()
-			o.Elements[k] = e
-		}
-	case value.Record:
-		o := (*Record)(v.Ptr)
-		for k, e := range o.Elements {
-			e.MarkImmutableDeep()
-			o.Elements[k] = e
-		}
-	case value.Error:
-		o := (*Error)(v.Ptr)
-		o.Payload.MarkImmutableDeep()
-	}
+// mechanism from container nesting, and out of scope here. Bounded like every recursive walk over a value: past
+// MaxNestingDepth (a cyclic container included) it stops with the fatal NestingError, the levels it reached marked.
+func (v *Value) MarkImmutableDeep() error {
+	return markImmutableAt(v, 0)
 }

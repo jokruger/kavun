@@ -45,8 +45,8 @@ func regexIsTrue(_ VM, v Value, _ member.ID, _ []Value) (Value, error) {
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func regexFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func regexFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the receiver — a `regex` is always immutable.
@@ -114,12 +114,16 @@ func regexString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func regexRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func regexRunes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
-	return ConvMember(id.String(), regexTypeName, args, true, NewRunesValue(text.DecodeText(RegexOf(v).String()), false))
+	src := RegexOf(v).String()
+	if err := Charge(vm, id.String(), RunesFootprint(text.TextRuneCount(src))); err != nil {
+		return Undefined, err
+	}
+	return ConvMember(id.String(), regexTypeName, args, true, NewRunesValue(text.DecodeText(src), false))
 }
 
 // Report whether the pattern matches anywhere in `s`.
@@ -155,13 +159,13 @@ func regexHasMatch(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member is_full_match pure func(string | runes | bytes s) bool
-func regexIsFullMatch(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func regexIsFullMatch(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	s, err := regexText(name, "s", args[0])
 	if err != nil {
 		return Undefined, err
 	}
-	full, err := regexFull(name, v)
+	full, err := regexFull(vm, name, v)
 	if err != nil {
 		return Undefined, err
 	}
@@ -170,7 +174,7 @@ func regexIsFullMatch(_ VM, v Value, id member.ID, args []Value) (Value, error) 
 
 // regexMatchOne is match_first and match_full: the subject read, then the default (a record or undefined), then the
 // one match of re — a miss answers the default, or raises not_found.
-func regexMatchOne(v Value, id member.ID, args []Value, full bool) (Value, error) {
+func regexMatchOne(vm VM, v Value, id member.ID, args []Value, full bool) (Value, error) {
 	name := id.String()
 	var x *regexSubject
 	args, err := withDefault(args, 1, convDefault(name, "record"), func() error {
@@ -183,11 +187,14 @@ func regexMatchOne(v Value, id member.ID, args []Value, full bool) (Value, error
 	}
 	re := RegexOf(v)
 	if full {
-		if re, err = regexFull(name, v); err != nil {
+		if re, err = regexFull(vm, name, v); err != nil {
 			return Undefined, err
 		}
 	}
 	if m := re.FindStringSubmatchIndex(x.s); m != nil {
+		if err := Charge(vm, name, x.matchFootprint(re, m)); err != nil {
+			return Undefined, err
+		}
 		return x.matchValue(re, m), nil
 	}
 	if len(args) == 2 {
@@ -214,8 +221,8 @@ func regexMatchOne(v Value, id member.ID, args []Value, full bool) (Value, error
 // ```
 //
 //kavun:member match_first pure func(string | runes | bytes s[, record ?default]) record ?match
-func regexMatchFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return regexMatchOne(v, id, args, false)
+func regexMatchFirst(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return regexMatchOne(vm, v, id, args, false)
 }
 
 // Answer the match of the whole of `s`, a [match value](#the-match-value); when the whole text is no match it raises
@@ -232,8 +239,8 @@ func regexMatchFirst(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member match_full pure func(string | runes | bytes s[, record ?default]) record ?match
-func regexMatchFull(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return regexMatchOne(v, id, args, true)
+func regexMatchFull(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return regexMatchOne(vm, v, id, args, true)
 }
 
 // Answer every match in `s`, an array of [match values](#the-match-value) in order; `[]` when nothing matches.
@@ -249,7 +256,7 @@ func regexMatchFull(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member match_all pure func(string | runes | bytes s, int count = -1) array
-func regexMatchAll(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func regexMatchAll(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -263,9 +270,22 @@ func regexMatchAll(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return Undefined, err
 	}
 	re := RegexOf(v)
-	matches := re.FindAllStringSubmatchIndex(x.s, count)
+	matches, err := regexFindAll(vm, name, re, x.s, count, true)
+	if err != nil {
+		return Undefined, err
+	}
+	// the match values, built one by one: charged before each, against the cumulative size
+	var g Growth
+	total := ArrayFootprint(len(matches))
+	if err := g.Grow(vm, name, total); err != nil {
+		return Undefined, err
+	}
 	out := make([]Value, len(matches))
 	for i, m := range matches {
+		total += x.matchFootprint(re, m)
+		if err := g.Grow(vm, name, total); err != nil {
+			return Undefined, err
+		}
 		out[i] = x.matchValue(re, m)
 	}
 	return NewArrayValue(out, false), nil
@@ -286,7 +306,7 @@ func regexMatchAll(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member replace pure func(string | runes | bytes s, string repl) string | runes | bytes
-func regexReplaceMember(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func regexReplaceMember(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	name := id.String()
 	x, err := readRegexSubject(name, "s", args[0])
 	if err != nil {
@@ -299,19 +319,23 @@ func regexReplaceMember(_ VM, v Value, id member.ID, args []Value) (Value, error
 	re := RegexOf(v)
 	var ok bool
 	var res Value
+	var cerr error
 	switch x.typ {
 	case value.Runes:
 		var out []rune
-		ok = regexReplace(re, x.s, repl,
+		ok, cerr = regexReplace(vm, name, re, x.s, repl,
 			func(lo, hi int) { out = append(out, x.rs[x.pos(lo):x.pos(hi)]...) },
 			func(b []byte) { out = text.AppendDecodedText(out, string(b)) })
 		res = NewRunesValue(out, false)
 	default:
 		var out strings.Builder
-		ok = regexReplace(re, x.s, repl,
+		ok, cerr = regexReplace(vm, name, re, x.s, repl,
 			func(lo, hi int) { out.WriteString(x.s[lo:hi]) },
 			func(b []byte) { out.Write(b) })
 		res = x.text(out.String())
+	}
+	if cerr != nil {
+		return Undefined, cerr
 	}
 	if !ok {
 		return Undefined, errs.NewInvalidValueError("(" + name + ") expansion would exceed the replacement size limit")
@@ -333,7 +357,7 @@ func regexReplaceMember(_ VM, v Value, id member.ID, args []Value) (Value, error
 // ```
 //
 //kavun:member split pure func(string | runes | bytes s, int count = -1) array
-func regexSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func regexSplit(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -346,7 +370,17 @@ func regexSplit(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	if err != nil {
 		return Undefined, err
 	}
-	spans := regexSplitSpans(RegexOf(v), x.s, count)
+	spans, err := regexSplitSpans(vm, name, RegexOf(v), x.s, count)
+	if err != nil {
+		return Undefined, err
+	}
+	total := ArrayFootprint(len(spans))
+	for _, sp := range spans {
+		total += x.pieceFootprint(sp[0], sp[1])
+	}
+	if err := Charge(vm, name, total); err != nil {
+		return Undefined, err
+	}
 	out := make([]Value, len(spans))
 	for i, sp := range spans {
 		out[i] = x.piece(sp[0], sp[1])

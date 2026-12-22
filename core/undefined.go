@@ -205,15 +205,15 @@ var TypeUndefined = ValueTypeDescr{
 	// Getting an iterator is an action, so IsIterable answers false and for-in raises.
 	IsIterable: ConstHook(false), // PURE by contract
 
-	Equal:               undefinedTypeEqual,                                                             // PURE by contract
-	UnaryOp:             undefinedTypeUnaryOp,                                                           // PURE by contract
-	BinaryOp:            undefinedTypeBinaryOp,                                                          // PURE by contract
-	AccessIndex:         func(Value, Value) (Value, bool, error) { return Undefined, false, nil },       // PURE by contract — a miss, whatever the key
-	Gather:              func(Value, []Value, []Value, []bool) (Value, error) { return Undefined, nil }, // PURE by contract — every key missed softly (a strict one raised): nothing to rebuild
-	AccessNamedProperty: PropertyByLookup,                                                               // PURE by contract — its members, else a miss
-	Slice:               undefinedTypeSlice,                                                             // PURE by contract
-	SliceStep:           undefinedTypeSliceStep,                                                         // PURE by contract
-	AsBool:              func(Value) (bool, bool) { return false, true },                                // PURE by contract
+	Equal:               undefinedTypeEqual,                                                                 // PURE by contract
+	UnaryOp:             undefinedTypeUnaryOp,                                                               // PURE by contract
+	BinaryOp:            undefinedTypeBinaryOp,                                                              // PURE by contract
+	AccessIndex:         func(Value, Value) (Value, bool, error) { return Undefined, false, nil },           // PURE by contract — a miss, whatever the key
+	Gather:              func(VM, Value, []Value, []Value, []bool) (Value, error) { return Undefined, nil }, // PURE by contract — every key missed softly (a strict one raised): nothing to rebuild
+	AccessNamedProperty: PropertyByLookup,                                                                   // PURE by contract — its members, else a miss
+	Slice:               undefinedTypeSlice,                                                                 // PURE by contract
+	SliceStep:           undefinedTypeSliceStep,                                                             // PURE by contract
+	AsBool:              func(Value) (bool, bool) { return false, true },                                    // PURE by contract
 
 	Methods: undefinedMethods,
 }
@@ -234,7 +234,7 @@ func undefinedTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 
 // PURE by contract. undefined has no parts: a strict slice of it raises, as a strict index does; with a soft bound
 // (x[?lo:hi], x[lo:?hi]) it answers undefined.
-func undefinedTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error) {
+func undefinedTypeSlice(vm VM, v Value, s Value, e Value, soft SliceSoft) (Value, error) {
 	if soft != 0 {
 		return Undefined, nil
 	}
@@ -242,7 +242,7 @@ func undefinedTypeSlice(v Value, s Value, e Value, soft SliceSoft) (Value, error
 }
 
 // PURE by contract
-func undefinedTypeSliceStep(v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
+func undefinedTypeSliceStep(vm VM, v Value, s Value, e Value, step Value, soft SliceSoft) (Value, error) {
 	if soft != 0 {
 		return Undefined, nil
 	}
@@ -273,7 +273,7 @@ func undefinedTypeEqual(v Value, other Value, _ bool) bool {
 // PURE by contract. undefined answers questions about itself (==, != and membership never reach this hook); an
 // operator that needs its value raises, whichever side it is on. Every other type hands an undefined operand over
 // to this hook (it never matches undefined itself), so the refusal is the same for every pair.
-func undefinedTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func undefinedTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		return Undefined, undefinedOperandRefusal(op, other, v)
 	}
@@ -281,6 +281,6 @@ func undefinedTypeBinaryOp(v Value, other Value, op token.Token, reflected bool)
 }
 
 // PURE by contract. A unary operator needs the value: it raises (`!` reads truthiness and never reaches here).
-func undefinedTypeUnaryOp(v Value, op token.Token) (Value, error) {
+func undefinedTypeUnaryOp(vm VM, v Value, op token.Token) (Value, error) {
 	return Undefined, undefinedUnaryRefusal(op, v)
 }

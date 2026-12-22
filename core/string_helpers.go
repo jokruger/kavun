@@ -6,6 +6,7 @@ package core
 import (
 	"slices"
 	"strings"
+	"unsafe"
 
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/internal/seq"
@@ -248,14 +249,81 @@ func stringPassingEnds(vm VM, name string, v Value, args []Value, start, end boo
 	return lo, hi, front, back, nil
 }
 
-// stringSub answers the substring s[lo:hi] of v holding symbols symbols — the receiver itself when that is all of
-// it.
-func stringSub(v Value, lo, hi, symbols int) Value {
+// Substring answers s[i:j] for the operation name (a member, builtin or module function answering a piece of a
+// string it was given): the piece SHARES s's octets only when it is the whole of s or s is small (at most
+// SmallStringShare octets), and is otherwise a copy, charged (Charge, its octets; the string value's header is the
+// caller's, as for any string it makes) before it is made. A Go substring keeps all of its source alive, so a piece
+// kept after its text is dropped would hold the whole text while the memory walk counts the piece — and any relative
+// rule (share a piece of at least half its source) compounds along a chain of pieces: what a piece holds is what it
+// counts only when it owns its octets. A piece of a small source holds at most SmallStringShare octets of backing,
+// which the walk counts for every string (heldStringSize), so sharing it is never under-counted, chains included. EVERY path
+// that answers a substring of a script's string as a value goes through it (or SubstringOf). A nil vm charges
+// nothing. A non-nil error is the fatal memory_limit.
+func Substring(vm VM, name string, s string, i, j int) (string, error) {
+	if substringShares(len(s), j-i) {
+		return s[i:j], nil
+	}
+	if err := Charge(vm, name, int64(j-i)); err != nil {
+		return "", err
+	}
+	return strings.Clone(s[i:j]), nil
+}
+
+// SubstringOf is Substring for a piece a Go function answered (strings.Cut, path.Base, a regexp match): piece is a
+// substring of src, or a string of its own (then kept as it is — a fresh string's octets are its own).
+func SubstringOf(vm VM, name string, src, piece string) (string, error) {
+	if len(piece) == 0 {
+		return "", nil // an empty piece may still point into src
+	}
+	if substringShares(len(src), len(piece)) {
+		return piece, nil
+	}
+	lo := uintptr(unsafe.Pointer(unsafe.StringData(src)))
+	p := uintptr(unsafe.Pointer(unsafe.StringData(piece)))
+	if p < lo || p >= lo+uintptr(len(src)) {
+		return piece, nil // not inside src: nothing of src is kept
+	}
+	if err := Charge(vm, name, int64(len(piece))); err != nil {
+		return "", err
+	}
+	return strings.Clone(piece), nil
+}
+
+// SmallStringShare is the size up to which a piece of a string shares its source's octets (Substring): the memory
+// walk counts every string as at least this many octets (heldStringSize), so what such a piece keeps alive is
+// counted whichever piece of it is held.
+const SmallStringShare = 32
+
+// substringShares reports Substring's rule: a piece of n octets of a source of srcLen octets shares the source only
+// when it is all of it or the source is small (SmallStringShare).
+func substringShares(srcLen, n int) bool {
+	return n == srcLen || srcLen <= SmallStringShare
+}
+
+// substringValue is Substring as a string value holding symbols symbols (the sharing case inlined).
+func substringValue(vm VM, name string, s string, i, j, symbols int) (Value, error) {
+	if substringShares(len(s), j-i) {
+		return newStringValueCounted(s[i:j], int64(symbols)), nil
+	}
+	return substringCopy(vm, name, s[i:j], symbols)
+}
+
+// substringCopy is substringValue's copy: piece charged, then cloned.
+func substringCopy(vm VM, name string, piece string, symbols int) (Value, error) {
+	if err := Charge(vm, name, int64(len(piece))); err != nil {
+		return Undefined, err
+	}
+	return newStringValueCounted(strings.Clone(piece), int64(symbols)), nil
+}
+
+// stringSub answers the substring s[lo:hi] of v holding symbols symbols (Substring) — the receiver itself when that
+// is all of it.
+func stringSub(vm VM, name string, v Value, lo, hi, symbols int) (Value, error) {
 	s := *(*string)(v.Ptr)
 	if lo == 0 && hi == len(s) {
-		return v
+		return v, nil
 	}
-	return newStringValueCounted(s[lo:hi], int64(symbols))
+	return substringValue(vm, name, s, lo, hi, symbols)
 }
 
 // stringSeparatedIf answers the two piles of separate_if: the symbols of v that pass the test and the rest, each in
@@ -267,6 +335,10 @@ func stringSeparatedIf(vm VM, name string, v Value, args []Value) (Value, error)
 		return Undefined, err
 	}
 	s := *(*string)(v.Ptr)
+	// the two texts hold the receiver's octets between them (each builder grows as it is written), and the pair
+	if err := Charge(vm, name, 2*StringFootprint(len(s))+ArrayFootprint(2)); err != nil {
+		return Undefined, err
+	}
 	var in, out strings.Builder
 	for off, i := 0, 0; off < len(s); i++ {
 		r, w := text.TextFirst(s[off:])
@@ -318,6 +390,9 @@ func stringReplacedIf(vm VM, name string, v Value, args []Value) (Value, error) 
 	if err != nil {
 		return Undefined, err
 	}
+	if err := Charge(vm, name, StringFootprint(size)); err != nil {
+		return Undefined, err
+	}
 	var b strings.Builder
 	b.Grow(size)
 	for off, i := 0, 0; off < len(s); i++ {
@@ -341,6 +416,9 @@ func stringSplitPieces(vm VM, name string, v Value, args []Value) (Value, error)
 		return Undefined, err
 	}
 	s := *(*string)(v.Ptr)
+	// the pieces are substrings (Substring: a charged copy unless whole); their array grows a piece
+	// at a time, charged before each step
+	var g Growth
 	pieces := make([]Value, 0, 4)
 	start, startSym := 0, 0
 	for off, i := 0, 0; off < len(s); i++ {
@@ -350,12 +428,26 @@ func stringSplitPieces(vm VM, name string, v Value, args []Value) (Value, error)
 			return Undefined, err
 		}
 		if hit {
-			pieces = append(pieces, newStringValueCounted(s[start:off], int64(i-startSym)))
+			if err := g.Grow(vm, name, piecesSize(len(pieces)+1)); err != nil {
+				return Undefined, err
+			}
+			p, err := substringValue(vm, name, s, start, off, i-startSym)
+			if err != nil {
+				return Undefined, err
+			}
+			pieces = append(pieces, p)
 			start, startSym = off+w, i+1
 		}
 		off += w
 	}
-	pieces = append(pieces, newStringValueCounted(s[start:], int64(v.Data)-int64(startSym)))
+	if err := g.Grow(vm, name, piecesSize(len(pieces)+1)); err != nil {
+		return Undefined, err
+	}
+	p, err := substringValue(vm, name, s, start, len(s), int(v.Data)-startSym)
+	if err != nil {
+		return Undefined, err
+	}
+	pieces = append(pieces, p)
 	return NewArrayValue(pieces, false), nil
 }
 
@@ -375,11 +467,19 @@ func stringCutAtPassing(vm VM, name string, v Value, args []Value) (Value, error
 			return Undefined, err
 		}
 		if hit {
-			return NewArrayValue([]Value{
-				newStringValueCounted(s[:off], int64(i)),
-				newStringValueCounted(s[off:off+w], 1),
-				newStringValueCounted(s[off+w:], int64(v.Data)-int64(i)-1),
-			}, false), nil
+			head, err := substringValue(vm, name, s, 0, off, i)
+			if err != nil {
+				return Undefined, err
+			}
+			tail, err := substringValue(vm, name, s, off+w, len(s), int(v.Data)-i-1)
+			if err != nil {
+				return Undefined, err
+			}
+			sym, err := substringValue(vm, name, s, off, off+w, 1)
+			if err != nil {
+				return Undefined, err
+			}
+			return NewArrayValue([]Value{head, sym, tail}, false), nil
 		}
 		off += w
 	}
@@ -435,7 +535,7 @@ func textMatchArg(name string, a Value) (txt string, isElement bool, matchable b
 // as the set (s.trim(s[0])). The name is the member called and test its test form, for the errors
 // (textSymbolSet).
 // PURE by contract.
-func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (Value, error) {
+func stringTrimmed(vm VM, name, test string, v Value, args []Value, start, end bool) (Value, error) {
 	set, err := textSymbolSet(name, stringTypeName, test, args)
 	if err != nil {
 		return Undefined, err
@@ -469,7 +569,7 @@ func stringTrimmed(name, test string, v Value, args []Value, start, end bool) (V
 	if removed == 0 {
 		return v, nil
 	}
-	return newStringValueCounted(s[lo:hi], int64(v.Data)-int64(removed)), nil
+	return substringValue(vm, name, s, lo, hi, int(v.Data)-removed)
 }
 
 // stringAnchored answers the longest run of the argument set anchored at the start (or, with suffix, the end) of
@@ -512,7 +612,7 @@ func stringAnchored(name string, v Value, args []Value, suffix bool) (octets, sy
 // substring, with the symbol count carried over; unchanged (the receiver itself, which is immutable) when
 // nothing matches. The name is the member called, for the errors.
 // PURE by contract.
-func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Value, error) {
+func stringWithoutAnchored(vm VM, name string, v Value, args []Value, suffix bool) (Value, error) {
 	octets, symbols, err := stringAnchored(name, v, args, suffix)
 	if err != nil {
 		return Undefined, err
@@ -522,9 +622,9 @@ func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Val
 	}
 	s := *(*string)(v.Ptr)
 	if suffix {
-		return newStringValueCounted(s[:len(s)-octets], int64(v.Data)-int64(symbols)), nil
+		return substringValue(vm, name, s, 0, len(s)-octets, int(v.Data)-symbols)
 	}
-	return newStringValueCounted(s[octets:], int64(v.Data)-int64(symbols)), nil
+	return substringValue(vm, name, s, octets, len(s), int(v.Data)-symbols)
 }
 
 // stringReplaced answers the receiver with every occurrence of the run old (args[0]) replaced by new (args[1]),
@@ -535,7 +635,7 @@ func stringWithoutAnchored(name string, v Value, args []Value, suffix bool) (Val
 // and the result is recounted. A function as old raises, naming the test form replace_if; new is read by
 // stringReadReplacement. The name is the member called, for the errors.
 // PURE by contract.
-func stringReplaced(name string, v Value, args []Value) (Value, error) {
+func stringReplaced(vm VM, name string, v Value, args []Value) (Value, error) {
 	if err := textParam(name, "old", stringTypeName, "replace_if", "", args[0]); err != nil {
 		return Undefined, err
 	}
@@ -556,7 +656,11 @@ func stringReplaced(name string, v Value, args []Value) (Value, error) {
 	}
 	if text.TextIsValid(old) {
 		hits := strings.Count(s, old)
-		if _, err := seq.ReplaceTotal(name, len(s)-hits*len(old), hits, len(repl)); err != nil {
+		size, err := seq.ReplaceTotal(name, len(s)-hits*len(old), hits, len(repl))
+		if err != nil {
+			return Undefined, err
+		}
+		if err := Charge(vm, name, StringFootprint(size)); err != nil {
 			return Undefined, err
 		}
 		return NewStringValue(strings.ReplaceAll(s, old, repl)), nil
@@ -574,6 +678,9 @@ func stringReplaced(name string, v Value, args []Value) (Value, error) {
 	}
 	size, err := seq.ReplaceTotal(name, kept, hits, len(repl))
 	if err != nil {
+		return Undefined, err
+	}
+	if err := Charge(vm, name, StringFootprint(size)); err != nil {
 		return Undefined, err
 	}
 	var b strings.Builder
@@ -608,7 +715,7 @@ func stringReadReplacement(name string, a Value) (string, error) {
 // the result has exactly width symbols; an escape fill can complete a sequence with the receiver's edge octets
 // (a string is its octets), so that result is recounted. The name is the member called, for the errors.
 // PURE by contract.
-func stringPadded(name string, v Value, args []Value, start bool) (Value, error) {
+func stringPadded(vm VM, name string, v Value, args []Value, start bool) (Value, error) {
 	if len(args) > 2 {
 		return Undefined, ErrArgCount
 	}
@@ -632,6 +739,9 @@ func stringPadded(name string, v Value, args []Value, start bool) (Value, error)
 	}
 	s := *(*string)(v.Ptr)
 	fillText := text.EncodeRuneText(fill)
+	if err := Charge(vm, name, StringFootprint(len(s))+int64(width-int(count))*int64(len(fillText))); err != nil {
+		return Undefined, err
+	}
 	var b strings.Builder
 	b.Grow(len(s) + (width-int(count))*len(fillText))
 	if !start {
@@ -687,16 +797,20 @@ func stringReadSeparators(name, test string, args []Value, params ...string) ([]
 // stringConcatItems reads concat/concat_first's operands: each is what the + operator accepts
 // (textConcatParams), joined in argument order — x.concat("ab", 'c') is x + "ab" + 'c'. push is the element
 // verb a refusal names.
-func stringConcatItems(name, push string, args []Value) ([]rune, error) {
+func stringConcatItems(vm VM, name, push string, n int, args []Value) ([]rune, error) {
 	if err := textConcatParams(name, stringTypeName, push, args); err != nil {
 		return nil, err
 	}
-	return stringAddItems(name, args)
+	return stringAddItems(vm, name, n, args)
 }
 
 // stringAddItems reads text content in argument order (concat's operands once checked, splice's inserts): a run
-// joins its symbols, a symbol — a rune, a byte, an int code point — is one.
-func stringAddItems(name string, args []Value) ([]rune, error) {
+// joins its symbols, a symbol — a rune, a byte, an int code point — is one. n is the receiver's octets: the items
+// and the string they join are charged before the items are read (stringAddCharge).
+func stringAddItems(vm VM, name string, n int, args []Value) ([]rune, error) {
+	if err := stringAddCharge(vm, name, n, args); err != nil {
+		return nil, err
+	}
 	items := make([]rune, 0, len(args))
 	for _, a := range args {
 		enc, _, err := runesEncodeMatchArg(name, a)
@@ -713,7 +827,7 @@ func stringAddItems(name string, args []Value) ([]rune, error) {
 // stringPieces answers the pieces cut / cut_exact name by their ends (readCutWidths, in symbols), in an array: each
 // the strict slice of its span, the symbol offsets translated to octet offsets as runeSpanToByteSpan translates them
 // — in one walk over the text for all the ends.
-func stringPieces(v Value, ends []int) Value {
+func stringPieces(vm VM, name string, v Value, ends []int) (Value, error) {
 	str := *(*string)(v.Ptr)
 	offs := make([]int, len(ends)) // the octet offset of each end
 	if stringASCIIFastPath(v, str) {
@@ -734,10 +848,14 @@ func stringPieces(v Value, ends []int) Value {
 	pieces := make([]Value, len(ends))
 	at, atb := 0, 0
 	for i, e := range ends {
-		pieces[i] = newStringValueCounted(str[atb:offs[i]], int64(e-at))
+		p, err := substringValue(vm, name, str, atb, offs[i], e-at)
+		if err != nil {
+			return Undefined, err
+		}
+		pieces[i] = p
 		at, atb = e, offs[i]
 	}
-	return NewArrayValue(pieces, false)
+	return NewArrayValue(pieces, false), nil
 }
 
 func runeSpanToByteSpan(v Value, str string, si, ei int64) (int64, int64) {

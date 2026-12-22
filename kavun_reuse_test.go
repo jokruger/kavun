@@ -8,7 +8,6 @@ import (
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/internal/require"
-	"github.com/jokruger/kavun/vm"
 )
 
 // These tests exercise the "reuse the VM across runs" pattern that production embedders use for performance.
@@ -21,7 +20,7 @@ import (
 func runReuse(t *testing.T, src string, times int) []any {
 	t.Helper()
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(src), "out")
 	c, err := s.Compile()
@@ -43,7 +42,7 @@ func runReuse(t *testing.T, src string, times int) []any {
 func runReuseSwitching(t *testing.T, scripts []string, rounds int) []any {
 	t.Helper()
 
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	compiled := make([]*kavun.Compiled, len(scripts))
 	for i, src := range scripts {
@@ -315,7 +314,7 @@ func TestVMReuse(t *testing.T) {
 	// a fatal error, a stack overflow, a contained host panic, and a cancelled context.
 	t.Run("AfterEveryOutcome", func(t *testing.T) {
 		t.Parallel()
-		machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+		machine := defaultVM()
 
 		runSrc := func(t *testing.T, src string) error {
 			t.Helper()
@@ -374,7 +373,7 @@ func TestVMReuse(t *testing.T) {
 // is what makes the root-defer outcome idiom work: the handler assigns a global and the host reads it back.
 func TestGlobalsReadableAfterError(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte(`
 		stage = "inputs"
@@ -406,7 +405,7 @@ func TestGlobalsReadableAfterError(t *testing.T) {
 // Without a handler the same script fails, and the globals it did assign are still readable.
 func TestGlobalsReadableAfterUnhandledError(t *testing.T) {
 	t.Parallel()
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 
 	s := kavun.NewScript([]byte("stage = \"scoring\"\nx := 1 / 0\n"), "stage")
 	c, err := s.Compile()

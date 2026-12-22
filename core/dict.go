@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
+	"strconv"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/token"
@@ -25,6 +25,7 @@ const (
 
 type Dict struct {
 	Elements map[string]Value
+	mark     heldMark // the memory walk's visit mark (core/held.go)
 	// IsView reports whether Elements is shared with another value (a record it
 	// was viewed from); set only by the explicit _view constructors
 	IsView bool
@@ -397,25 +398,49 @@ var TypeDict = ValueTypeDescr{
 }
 
 func dictTypeString(v Value) string {
+	return renderText(v)
+}
+
+// dictRender appends the dict's render at nesting level depth (renderer.render): its values one level deeper, keys
+// in order.
+func dictRender(r *renderer, v Value, depth int) error {
 	o := (*Dict)(v.Ptr)
-	pairs := make([]string, 0, len(o.Elements))
-	for _, k := range o.sortedKeys() {
-		pairs = append(pairs, fmt.Sprintf("%q: %s", k, o.Elements[k].String()))
+	if err := r.walk.visit(len(o.Elements)); err != nil {
+		return err
 	}
-	return fmt.Sprintf("dict({%s})", strings.Join(pairs, ", "))
+	if err := r.write("dict({"); err != nil {
+		return err
+	}
+	for i, k := range o.sortedKeys() {
+		if i > 0 {
+			if err := r.write(", "); err != nil {
+				return err
+			}
+		}
+		if err := r.write(strconv.Quote(k) + ": "); err != nil {
+			return err
+		}
+		if err := r.render(o.Elements[k], depth+1); err != nil {
+			return err
+		}
+	}
+	return r.write("})")
 }
 
 func dictTypeInterface(v Value) any {
-	o := (*Dict)(v.Ptr)
-	res := make(map[string]any)
-	for key, v := range o.Elements {
-		res[key] = v.Interface()
-	}
-	return res
+	return interfaceAt(v, 0)
 }
 
 func dictTypeEncodeJSON(v Value) ([]byte, error) {
+	return dictEncodeJSON(jsonWalk(), v, 0)
+}
+
+// dictEncodeJSON is the dict's JSON at nesting level depth (encodeJSONAt): its values one level deeper.
+func dictEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
 	o := (*Dict)(v.Ptr)
+	if err := w.visit(len(o.Elements)); err != nil {
+		return nil, err
+	}
 	var b []byte
 	b = append(b, '{')
 	keys := o.sortedKeys()
@@ -423,7 +448,7 @@ func dictTypeEncodeJSON(v Value) ([]byte, error) {
 	for idx, key := range keys {
 		b = text.AppendJSONString(b, key)
 		b = append(b, ':')
-		eb, err := o.Elements[key].EncodeJSON()
+		eb, err := encodeJSONAt(w, o.Elements[key], depth+1)
 		if err != nil {
 			return nil, jsonPathPrefix("."+key, err)
 		}
@@ -437,13 +462,21 @@ func dictTypeEncodeJSON(v Value) ([]byte, error) {
 }
 
 func dictTypeEncodeBinary(v Value) ([]byte, error) {
+	return dictEncodeBinary(v, 0)
+}
+
+// dictEncodeBinary is the dict's binary body at nesting level depth (encodeBinaryAt): its values one level deeper.
+func dictEncodeBinary(v Value, depth int) ([]byte, error) {
 	o := (*Dict)(v.Ptr)
 
 	b := binary.AppendUint64(nil, uint64(len(o.Elements)))
 	for _, key := range o.sortedKeys() {
 		b = binary.AppendBytes(b, []byte(key))
-		eb, err := o.Elements[key].EncodeBinary()
+		eb, err := encodeBinaryAt(o.Elements[key], depth+1)
 		if err != nil {
+			if isFatalError(err) {
+				return nil, err
+			}
 			return nil, fmt.Errorf("dict value at key %q: %w", key, err)
 		}
 		b = binary.AppendBytes(b, eb)
@@ -485,31 +518,51 @@ func dictTypeDecodeBinary(v *Value, data []byte) error {
 }
 
 func dictTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
-	if sp.Verb == 'v' {
-		return dictTypeString(v), nil
-	}
 	if sp.Verb == 'T' {
 		return fspec.ApplyGenerics(v.TypeName(), sp, fspec.AlignLeft), nil
 	}
-	if err := format.ValidateContainerSpec(dictTypeName, sp); err != nil {
-		return "", err
+	if sp.Verb != 'v' {
+		if err := format.ValidateContainerSpec(dictTypeName, sp); err != nil {
+			return "", err
+		}
 	}
-	return fspec.ApplyGenerics(dictTypeString(v), sp, fspec.AlignLeft), nil
+	s, err := Render(nil, v, "format")
+	if err != nil || sp.Verb == 'v' {
+		return s, err
+	}
+	return fspec.ApplyGenerics(s, sp, fspec.AlignLeft), nil
 }
 
 // deep=true recursively copies every value (today's copy() semantics); deep=false only clones the top-level
 // map header, leaving nested containers sharing the source (copy_shallow()).
-func dictTypeCopy(v Value, deep bool) (Value, error) {
-	o := (*Dict)(v.Ptr)
-	c := make(map[string]Value, len(o.Elements))
-	if !deep {
-		for k, e := range o.Elements {
-			c[k] = e
-		}
-		return NewDictValue(c, false), nil
+func dictTypeCopy(vm VM, v Value, deep bool) (Value, error) {
+	if deep {
+		return copyDeep(vm, v)
 	}
+	o := (*Dict)(v.Ptr)
+	if err := Charge(vm, "copy", MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
+	c := make(map[string]Value, len(o.Elements))
 	for k, e := range o.Elements {
-		t, err := e.Copy(true)
+		c[k] = e
+	}
+	return NewDictValue(c, false), nil
+}
+
+// dictCopyDeep is the dict's deep copy at nesting level depth (copier.copy): the top level charged to the copy's
+// cumulative size, its values copied one level deeper.
+func dictCopyDeep(cp *copier, v Value, depth int) (Value, error) {
+	o := (*Dict)(v.Ptr)
+	if err := cp.walk.visit(len(o.Elements)); err != nil {
+		return Undefined, err
+	}
+	if err := cp.grow(MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
+	c := make(map[string]Value, len(o.Elements))
+	for k, e := range o.Elements {
+		t, err := cp.copy(e, depth+1)
 		if err != nil {
 			return Undefined, err
 		}
@@ -523,32 +576,38 @@ func dictTypeCopy(v Value, deep bool) (Value, error) {
 // under the new name); share=false (record() / dict_val.record()) builds an independent shallow copy — a new
 // top-level map, elements copied by reference (not recursively cloned), matching every other type's own
 // `.record()` conversion (array/bytes/runes/string/range all shallow-copy the same way). Used by both the
-// dict.record()/dict.record_view() member cases and the free record()/record_view() constructors.
-func DictToRecord(v Value, share bool) Value {
+// dict.record()/dict.record_view() member cases and the free record()/record_view() constructors. The copy is
+// charged to vm before it is made (the conversion record).
+func DictToRecord(vm VM, v Value, share bool) (Value, error) {
 	o := (*Dict)(v.Ptr)
 	if share {
 		r := NewRecordValue(o.Elements, v.Immutable)
 		(*Record)(r.Ptr).IsView = true
-		return r
+		return r, nil
+	}
+	if err := Charge(vm, "record", MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
 	}
 	c := make(map[string]Value, len(o.Elements))
 	for k, e := range o.Elements {
 		c[k] = e
 	}
-	return NewRecordValue(c, false)
+	return NewRecordValue(c, false), nil
 }
 
 // PURE: constructs a fresh iterator. Iterator advancement is a separate hook. See docs/purity.md.
-func dictTypeIterator(v Value) (Value, error) {
-	return NewDictIteratorValue((*Dict)(v.Ptr).Elements), nil
+func dictTypeIterator(vm VM, v Value) (Value, error) {
+	m := (*Dict)(v.Ptr).Elements
+	if err := Charge(vm, "for-in", int64(len(m))*StringHeaderSize); err != nil { // the iterator's sorted keys
+		return Undefined, err
+	}
+	return newDictIteratorOf(v, m), nil
 }
 
 func dictTypeEqual(v Value, other Value, final bool) bool {
 	switch other.Type {
-	case value.Dict:
-		return mapsEqual((*Dict)(v.Ptr).Elements, (*Dict)(other.Ptr).Elements)
-	case value.Record:
-		return mapsEqual((*Dict)(v.Ptr).Elements, (*Record)(other.Ptr).Elements)
+	case value.Dict, value.Record:
+		return equalHook(v, other)
 	}
 
 	// default to false if final
@@ -562,7 +621,7 @@ func dictTypeEqual(v Value, other Value, final bool) bool {
 }
 
 // PURE by contract.
-func dictTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Value, error) {
+func dictTypeBinaryOp(vm VM, v Value, other Value, op token.Token, reflected bool) (Value, error) {
 	if reflected {
 		switch other.Type {
 		case value.Record:
@@ -570,7 +629,7 @@ func dictTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 			switch op {
 			case tokens.Add:
 				l := (*Record)(other.Ptr).Elements
-				return NewDictValue(mergeMaps(l, r), false), nil
+				return dictMerged(vm, op, l, r)
 			}
 		}
 		return Undefined, errs.NewInvalidBinaryOperatorError(op.String(), other.TypeName(), v.TypeName())
@@ -582,14 +641,14 @@ func dictTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		r := (*Dict)(other.Ptr).Elements
 		switch op {
 		case tokens.Add:
-			return NewDictValue(mergeMaps(l, r), false), nil
+			return dictMerged(vm, op, l, r)
 		}
 
 	case value.Record:
 		r := (*Record)(other.Ptr).Elements
 		switch op {
 		case tokens.Add:
-			return NewDictValue(mergeMaps(l, r), false), nil
+			return dictMerged(vm, op, l, r)
 		}
 
 	}
@@ -600,7 +659,16 @@ func dictTypeBinaryOp(v Value, other Value, op token.Token, reflected bool) (Val
 		return Undefined, collectionSubRefusal(v, other)
 	}
 
-	return ValueTypes[other.Type].BinaryOp(other, v, op, true)
+	return ValueTypes[other.Type].BinaryOp(vm, other, v, op, true)
+}
+
+// dictMerged is the dict + operator op: a new dict of l's entries, then r's (mergeMaps, charged to vm).
+func dictMerged(vm VM, op token.Token, l, r map[string]Value) (Value, error) {
+	m, err := mergeMaps(vm, op.String(), l, r)
+	if err != nil {
+		return Undefined, err
+	}
+	return NewDictValue(m, false), nil
 }
 
 // PURE by contract
@@ -614,7 +682,10 @@ func dictTypeAccessIndex(v Value, index Value) (Value, bool, error) {
 }
 
 // PURE by contract — x@(k1, …, kn): a new dict of the kept keys (a repeated key is held once)
-func dictTypeGather(_ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+func dictTypeGather(vm VM, _ Value, keys []Value, vals []Value, kept []bool) (Value, error) {
+	if err := Charge(vm, "subset", MapFootprint(keptCount(kept), 0)); err != nil {
+		return Undefined, err
+	}
 	return NewDictValue(keptMap(keys, vals, kept), false), nil
 }
 
@@ -637,8 +708,11 @@ func dictTypeAccessIndexMany(v Value, keys []Value, vals []Value, found []bool) 
 	return missed, nil
 }
 
-func dictFnKeys(v Value) (Value, error) {
+func dictFnKeys(vm VM, v Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
+	if err := Charge(vm, "keys", KeysFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	sorted := o.sortedKeys()
 	keys := make([]Value, 0, len(sorted))
 	for _, k := range sorted {
@@ -647,8 +721,11 @@ func dictFnKeys(v Value) (Value, error) {
 	return NewArrayValue(keys, false), nil
 }
 
-func dictFnValues(v Value) (Value, error) {
+func dictFnValues(vm VM, v Value) (Value, error) {
 	o := (*Dict)(v.Ptr)
+	if err := Charge(vm, "values", ArrayFootprint(len(o.Elements))); err != nil {
+		return Undefined, err
+	}
 	sorted := o.sortedKeys()
 	values := make([]Value, 0, len(sorted))
 	for _, k := range sorted {
@@ -658,39 +735,47 @@ func dictFnValues(v Value) (Value, error) {
 }
 
 // KeysOf answers the keys of a keyed value as a new array — a dict's or a record's, sorted (the order every map
-// member and for-in walks) — and false for any other value: the builtin keys(x).
+// member and for-in walks) — and false for any other value: the builtin keys(x). The array is charged to vm before
+// it is made; a non-nil error is the fatal memory_limit.
 //
 // PURE by contract.
-func KeysOf(v Value) (Value, bool) {
+func KeysOf(vm VM, v Value) (Value, bool, error) {
 	switch {
 	case v.Type == value.Dict || v.Type == value.Record:
 		m, _ := v.AsDict()
+		if err := Charge(vm, "keys", KeysFootprint(len(m))); err != nil {
+			return Undefined, true, err
+		}
 		keys := slices.Sorted(maps.Keys(m))
 		out := make([]Value, len(keys))
 		for i, k := range keys {
 			out[i] = NewStringValue(k)
 		}
-		return NewArrayValue(out, false), true
+		return NewArrayValue(out, false), true, nil
 	}
-	return Undefined, false
+	return Undefined, false, nil
 }
 
 // ValuesOf answers the values of a keyed value as a new array, in KeysOf's order, and false for any other value: the
-// builtin values(x).
+// builtin values(x). The array is charged to vm before it is made (the sorted keys are a transient buffer bounded
+// by the map); a non-nil error is the fatal memory_limit.
 //
 // PURE by contract.
-func ValuesOf(v Value) (Value, bool) {
+func ValuesOf(vm VM, v Value) (Value, bool, error) {
 	switch {
 	case v.Type == value.Dict || v.Type == value.Record:
 		m, _ := v.AsDict()
+		if err := Charge(vm, "values", ArrayFootprint(len(m))); err != nil {
+			return Undefined, true, err
+		}
 		keys := slices.Sorted(maps.Keys(m))
 		out := make([]Value, len(keys))
 		for i, k := range keys {
 			out[i] = m[k]
 		}
-		return NewArrayValue(out, false), true
+		return NewArrayValue(out, false), true, nil
 	}
-	return Undefined, false
+	return Undefined, false, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -741,13 +826,16 @@ func dictCheckMatchArgs(name, test string, args []Value) error {
 
 // dictFiltered answers the entries whose key is in the set (want true: keep's) or not (want false: remove's).
 // Shared by keep and remove (their _in_place twins: dictFilterInPlace); name is the member called and test its
-// test form, for the errors.
-func dictFiltered(name, test string, v Value, args []Value, want bool) (map[string]Value, error) {
+// test form, for the errors. The result, sized for the receiver, is charged to vm before it is made.
+func dictFiltered(vm VM, name, test string, v Value, args []Value, want bool) (map[string]Value, error) {
 	keys, err := dictReadMatchArgs(name, test, args)
 	if err != nil {
 		return nil, err
 	}
 	o := (*Dict)(v.Ptr)
+	if err := Charge(vm, name, MapFootprint(len(o.Elements), 0)); err != nil {
+		return nil, err
+	}
 	out := make(map[string]Value, len(o.Elements))
 	for k, val := range o.Elements {
 		if _, hit := keys[k]; hit == want {
@@ -793,13 +881,17 @@ func dictFilterInPlace(name, test string, v Value, args []Value, keep bool) erro
 // ---------------------------------------------------------------------------
 
 // dictFilteredIf answers the entries whose test result is want: keep_if's (want true) and remove_if's (want
-// false) (their _in_place twins: dictFilterIfInPlace); name is the member called, for the errors.
+// false) (their _in_place twins: dictFilterIfInPlace); name is the member called, for the errors. The result,
+// sized for the receiver, is charged to vm before it is made.
 func dictFilteredIf(vm VM, name string, v Value, args []Value, want bool) (map[string]Value, error) {
 	cb, err := readEntryCallback(vm, name, "pred", args)
 	if err != nil {
 		return nil, err
 	}
 	o := (*Dict)(v.Ptr)
+	if err := Charge(vm, name, MapFootprint(len(o.Elements), 0)); err != nil {
+		return nil, err
+	}
 	out := make(map[string]Value, len(o.Elements))
 	for _, k := range o.sortedKeys() {
 		e, ok := o.Elements[k]
@@ -946,7 +1038,7 @@ func dictTypeAssignNamedProperty(vm VM, v Value, name string, r Value) error {
 // dictTypeContains is the `in` operator on the KEY axis (a map's element is its key); a submap
 // operand raises as deferred, a function raises — an operator operand is always a value; an array raises with
 // contains' hint to spread it.
-func dictTypeContains(v Value, e Value) (bool, error) {
+func dictTypeContains(_ VM, v Value, e Value) (bool, error) {
 	if e.Type == value.Array {
 		return false, seq.ErrArrayArgument("in", keyArgKind, "d.contains")
 	}
@@ -961,8 +1053,10 @@ func dictTypeContains(v Value, e Value) (bool, error) {
 // exactly the + operator's rule. There is deliberately no single-entry add member: the single-entry spellings
 // are d[k] = v (mutating, a statement) and d.merge(dict([[k, v]])) (non-mutating). mutate=false returns a
 // fresh dict, receiver untouched; mutate=true writes into the receiver's own map, visible to every live alias,
-// and returns the receiver. Both accept zero arguments as a legal no-op.
-func dictTypeMerge(v Value, args []Value, mutate bool) (Value, error) {
+// and returns the receiver. Both accept zero arguments as a legal no-op. The growth is charged to vm before it is
+// made: merge's new map entry by entry as it grows (each new key), merge_in_place's new keys counted, then charged,
+// before the first write — a refused charge changes nothing.
+func dictTypeMerge(vm VM, v Value, args []Value, mutate bool) (Value, error) {
 	name := "merge"
 	if mutate {
 		name = "merge_in_place"
@@ -981,6 +1075,9 @@ func dictTypeMerge(v Value, args []Value, mutate bool) (Value, error) {
 
 	o := (*Dict)(v.Ptr)
 	if mutate {
+		if err := Charge(vm, name, MapGrowth(len(o.Elements), newKeyCount(o.Elements, maps))); err != nil {
+			return Undefined, err
+		}
 		for _, m := range maps {
 			for k, e := range m {
 				o.Elements[k] = e
@@ -989,19 +1086,51 @@ func dictTypeMerge(v Value, args []Value, mutate bool) (Value, error) {
 		return v, nil
 	}
 
+	var g Growth
+	if err := g.Grow(vm, name, MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
 	c := make(map[string]Value, len(o.Elements)+len(args))
 	for k, e := range o.Elements {
 		c[k] = e
 	}
 	for _, m := range maps {
 		for k, e := range m {
+			if _, ok := c[k]; !ok {
+				if err := g.Grow(vm, name, MapFootprint(len(c)+1, 0)); err != nil {
+					return Undefined, err
+				}
+			}
 			c[k] = e
 		}
 	}
 	return NewDictValue(c, false), nil
 }
 
-func dictTypeDelete(v Value, key Value, mutate bool) (Value, error) {
+// newKeyCount answers how many distinct keys of ms the map m does not hold yet: the entries a merge into m adds.
+// Read only; a key repeated across ms counts once.
+func newKeyCount(m map[string]Value, ms []map[string]Value) int {
+	if len(ms) == 1 { // the common case: no set of keys already counted
+		n := 0
+		for k := range ms[0] {
+			if _, ok := m[k]; !ok {
+				n++
+			}
+		}
+		return n
+	}
+	seen := map[string]struct{}{}
+	for _, x := range ms {
+		for k := range x {
+			if _, ok := m[k]; !ok {
+				seen[k] = struct{}{}
+			}
+		}
+	}
+	return len(seen)
+}
+
+func dictTypeDelete(vm VM, v Value, key Value, mutate bool) (Value, error) {
 	s, ok := keyText(key) // a key converts per type only, as d[k] does
 	if !ok {
 		e := errs.NewInvalidIndexTypeError("delete key", "string", key.TypeName())
@@ -1018,6 +1147,9 @@ func dictTypeDelete(v Value, key Value, mutate bool) (Value, error) {
 	}
 
 	o := (*Dict)(v.Ptr)
+	if err := Charge(vm, "remove", MapFootprint(len(o.Elements), 0)); err != nil {
+		return Undefined, err
+	}
 	c := make(map[string]Value, len(o.Elements))
 	for k, e := range o.Elements {
 		if k != s {

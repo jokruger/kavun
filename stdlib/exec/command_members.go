@@ -8,6 +8,7 @@ import (
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/stdlib/internal/modkit"
 )
 
 // exec.command's members: one function per member, each declared by the //kavun:member directive in its doc comment.
@@ -28,8 +29,8 @@ func commandIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.V
 // Render the command per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func commandFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func commandFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the command itself: a command cannot be duplicated (a frozen command's copy is that frozen command).
@@ -43,8 +44,8 @@ func commandCopy(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Val
 // [Frozen commands](#frozen-commands)); the receiver is unaffected.
 //
 //kavun:member freeze pure func() exec.command
-func commandFreeze(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
-	return v.Freeze()
+func commandFreeze(vm core.VM, v core.Value, _ member.ID, _ []core.Value) (core.Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -84,10 +85,13 @@ func commandDone(id member.ID, err error) (core.Value, error) {
 }
 
 // commandError translates a command's Go error into the io error naming the member, except core.ErrAborted, which
-// ends the run as the abort it is.
+// ends the run as the abort it is, and a fatal *errs.Error (a charge's memory_limit), which passes unchanged.
 func commandError(id member.ID, err error) error {
 	if errors.Is(err, core.ErrAborted) {
 		return core.ErrAborted
+	}
+	if modkit.Fatal(err) {
+		return err
 	}
 	return errs.NewIOError(commandContext(id), err)
 }
@@ -137,7 +141,7 @@ func commandOutput(vm core.VM, v core.Value, id member.ID, args []core.Value) (c
 	if v.Immutable {
 		return core.Undefined, frozenError(commandContext(id), v)
 	}
-	out, err := commandOutputOf(vm, CommandOf(v))
+	out, err := commandOutputOf(vm, commandContext(id), CommandOf(v))
 	if err != nil {
 		return core.Undefined, commandError(id, err)
 	}
@@ -154,7 +158,7 @@ func commandCombinedOutput(vm core.VM, v core.Value, id member.ID, args []core.V
 	if v.Immutable {
 		return core.Undefined, frozenError(commandContext(id), v)
 	}
-	out, err := commandCombinedOutputOf(vm, CommandOf(v))
+	out, err := commandCombinedOutputOf(vm, commandContext(id), CommandOf(v))
 	if err != nil {
 		return core.Undefined, commandError(id, err)
 	}

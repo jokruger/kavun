@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"sync"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/value"
@@ -25,7 +26,10 @@ const regexTypeName = value.RegexName
 // whole-text match an alternation allows: `a|ab` on "ab" finds "a").
 type Regex struct {
 	re       *regexp.Regexp
+	size     int64    // what the compiled program holds, estimated (regexCompileSize) when the run compiled it; 0: a constant or a host's
+	mark     heldMark // the memory walk's visit mark (core/held.go)
 	fullOnce sync.Once
+	fullDone atomic.Bool // set once fullOnce has run: the anchored form needs no charge any more
 	full     *regexp.Regexp
 	fullErr  error
 }
@@ -87,10 +91,17 @@ func RegexOf(v Value) *regexp.Regexp {
 // regexFull answers the anchored form of a regex value's expression, built on first use from the parse tree (never by
 // gluing text around the source: `\Qa.b` has no closing `\E` for a suffix to land after) — \A, the parsed
 // expression, \z — and compiled from its rendering with the flags regexp.Compile uses. Should that compile still
-// fail (the anchors add to RE2's program size), the member raises invalid_value.
-func regexFull(name string, v Value) (*regexp.Regexp, error) {
+// fail (the anchors add to RE2's program size), the member raises invalid_value. The first use builds a second
+// program, held by the regex: charged to vm before it is built (ChargeRegexCompile; a later use charges nothing).
+func regexFull(vm VM, name string, v Value) (*regexp.Regexp, error) {
 	o := (*Regex)(v.Ptr)
+	if !o.fullDone.Load() {
+		if err := ChargeRegexCompile(vm, name, o.re.String()); err != nil {
+			return nil, err
+		}
+	}
 	o.fullOnce.Do(func() {
+		defer o.fullDone.Store(true)
 		tree, err := syntax.Parse(o.re.String(), syntax.Perl)
 		if err != nil {
 			o.fullErr = err
@@ -104,6 +115,61 @@ func regexFull(name string, v Value) (*regexp.Regexp, error) {
 		return nil, errs.NewInvalidValueError("(" + name + ") " + o.fullErr.Error())
 	}
 	return o.full, nil
+}
+
+// ChargeRegexCompile charges, for the operation name, what compiling the pattern src builds — BEFORE regexp.Compile
+// builds it: a pattern's program is not bounded by its text (a repeat count multiplies what it repeats, up to RE2's
+// own ceiling of some hundreds of megabytes: a 10 KB pattern can build 200 MB), so the parse tree is read first and
+// its program estimated (regexProgramUnits × regexUnitSize). A pattern that does not parse charges nothing: the
+// compile that follows reports it. A nil vm charges nothing and parses nothing; the error is the fatal memory_limit.
+func ChargeRegexCompile(vm VM, name, src string) error {
+	if vm == nil {
+		return nil
+	}
+	charge, _ := regexCompileSize(src)
+	return Charge(vm, name, charge)
+}
+
+// regexCompileSize is ChargeRegexCompile's estimate of compiling src — its text and its program, with what the
+// compiler builds on the way (the charge) — and of what the compiled regex then holds (held, which the memory walk
+// counts: regexHeldUnitSize per unit, within about 1×…3× of Go's heap for literals, classes and repeats); 0, 0
+// when it does not parse.
+func regexCompileSize(src string) (charge, held int64) {
+	tree, err := syntax.Parse(src, syntax.Perl)
+	if err != nil {
+		return 0, 0
+	}
+	units := regexProgramUnits(tree)
+	return StringFootprint(len(src)) + units*regexUnitSize, StringFootprint(len(src)) + units*regexHeldUnitSize
+}
+
+// regexHeldUnitSize is the bytes a compiled regex holds per unit of its program (measured on Go 1.27: 22…51 bytes
+// per unit for long literals and repeats, more for a short pattern's fixed part).
+const regexHeldUnitSize = 64
+
+// regexUnitSize is the bytes compiling one unit of a pattern's program builds (measured on RE2: 80…340 bytes per
+// unit — the program, its instructions' tables, the compiler's work), the estimate ChargeRegexCompile multiplies.
+const regexUnitSize = 256
+
+// regexProgramUnits estimates the instructions a parsed pattern compiles to: a literal one per symbol, a class one, a
+// repeat its count times what it repeats (an unbounded one, its minimum and one more), every other node one and its
+// parts.
+func regexProgramUnits(re *syntax.Regexp) int64 {
+	switch re.Op {
+	case syntax.OpLiteral:
+		return int64(len(re.Rune)) + 1
+	case syntax.OpRepeat:
+		n := re.Max
+		if n < 0 {
+			n = re.Min + 1
+		}
+		return int64(max(n, 1))*regexProgramUnits(re.Sub[0]) + 1
+	}
+	n := int64(1)
+	for _, sub := range re.Sub {
+		n += regexProgramUnits(sub)
+	}
+	return n
 }
 
 // emptyRegex is regex(), the empty pattern: compiled once, shared (a regex is never written through).
@@ -341,15 +407,24 @@ func regexTypeEqual(v Value, other Value, final bool) bool {
 	return ValueTypes[other.Type].Equal(other, v, true)
 }
 
-// textRegexMember is the text receivers' `regex([default])` conversion: the text compiled. A pattern that does not
-// compile answers the default as-is, or raises conversion with the compiler's reason.
-func textRegexMember(name, from, src string, args []Value) (Value, error) {
+// textRegexMemberCharged is the text receivers' `regex([default])` conversion: the text compiled, the program
+// charged to vm before it is built (ChargeRegexCompile). A pattern that does not compile answers the default as-is,
+// or raises conversion with the compiler's reason.
+func textRegexMemberCharged(vm VM, name, from, src string, args []Value) (Value, error) {
 	if len(args) > 1 {
 		return Undefined, ErrArgCount
 	}
+	var size int64
+	if vm != nil {
+		var charge int64
+		charge, size = regexCompileSize(src)
+		if err := Charge(vm, name, charge); err != nil {
+			return Undefined, err
+		}
+	}
 	r, err := regexp.Compile(src)
 	if err == nil {
-		return RegexValue(r), nil
+		return Value{Type: value.Regex, Immutable: true, Ptr: unsafe.Pointer(&Regex{re: r, size: size})}, nil
 	}
 	if len(args) == 1 {
 		return args[0], nil

@@ -109,7 +109,7 @@ func (e *RuntimeError) Unwrap() error {
 
 // newRuntimeError classifies err and collects the stack trace: the one err carries when it was raised in frames that
 // are gone (a callback's, a deferred call's), else the current frame chain. It consumes the chain (framesIndex is
-// wound back to the main frame) — Run resets it before the next run.
+// wound back to the main frame, the frames above it drop their references) — Run resets it before the next run.
 func (v *VM) newRuntimeError(err error) *RuntimeError {
 	e := &RuntimeError{cause: err}
 
@@ -122,15 +122,11 @@ func (v *VM) newRuntimeError(err error) *RuntimeError {
 		e.Fatal = o.Fatal
 		e.Payload = o.Payload
 		e.hint = o.Hint
-		if s, ok := o.Payload.AsString(); ok {
-			e.Message = s
-		} else {
-			e.Message = o.Payload.String()
-		}
+		e.Message = core.MessageText(o.Payload) // capped: the payload reaches the host whole, in Payload
 	} else {
 		e.Category = errs.CategorySystem
 		e.Payload = core.Undefined
-		e.Message = err.Error()
+		e.Message = errs.CapMessage(err.Error())
 	}
 
 	// an error raised in frames that are gone from the chain carries its whole trace, taken before they were dropped
@@ -139,8 +135,7 @@ func (v *VM) newRuntimeError(err error) *RuntimeError {
 	} else {
 		e.Trace = v.appendFrameTrace(nil)
 	}
-	v.framesIndex = 1
-	v.curFrame = &v.frames[0]
+	v.endChain()
 	v.activeDefers = v.activeDefers[:0] // a contained panic can leave a deferred call recorded
 	return e
 }

@@ -43,7 +43,7 @@ func collectFuncs(bc *vm.Bytecode) []*core.CompiledFunction {
 func runOK(t *testing.T, src string) {
 	t.Helper()
 	bc := compileSrc(t, src)
-	machine := vm.NewVM(vm.DefaultMaxFrames, vm.DefaultStackSize)
+	machine := defaultVM()
 	globals := make([]core.Value, vm.GlobalsSize)
 	machine.Reset(bc, globals)
 	err := machine.Run()
@@ -967,4 +967,13 @@ func TestComputeMaxStack_StaticExtended(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// defaultVM answers a VM with the default limits, which NewVM never refuses.
+func defaultVM() *vm.VM {
+	m, err := vm.NewVM(vm.Limits{})
+	if err != nil {
+		panic(err)
+	}
+	return m
 }

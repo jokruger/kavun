@@ -25,8 +25,8 @@ import (
 // ```
 //
 //kavun:member format pure func([string spec]) string
-func errorFormat(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return FormatWithSpec(v, id, args)
+func errorFormat(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return FormatWithSpec(vm, v, id, args)
 }
 
 // Report truthiness, which is always `true` for an error; see [`bool`](#bool).
@@ -83,15 +83,15 @@ func errorBool(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // ```
 //
 //kavun:member copy pure func() error
-func errorCopy(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return errorTypeCopy(v, true)
+func errorCopy(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return errorTypeCopy(vm, v, true)
 }
 
 // Answer an error whose payload is deep-frozen, leaving the receiver unchanged; see [`copy`](#copy).
 //
 //kavun:member freeze pure func() error
-func errorFreeze(_ VM, v Value, id member.ID, args []Value) (Value, error) {
-	return v.Freeze()
+func errorFreeze(vm VM, v Value, id member.ID, args []Value) (Value, error) {
+	return v.Freeze(vm)
 }
 
 // Answer a new one-element `array` holding the receiver.
@@ -222,14 +222,17 @@ func errorIsRequirement(_ VM, v Value, id member.ID, args []Value) (Value, error
 // given.
 //
 //kavun:member string pure func([string ?default]) string ?value
-func errorString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func errorString(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault(id.String(), "string"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
+	if err := ChargeRender(vm, id.String(), (*Error)(v.Ptr).Payload); err != nil {
+		return Undefined, err
+	}
 	s, err := (*Error)(v.Ptr).Payload.Format(fspec.FormatSpec{})
 	if err != nil {
-		if len(args) == 1 {
+		if len(args) == 1 && !isFatalError(err) { // the nesting bound is no missing rendering
 			return args[0], nil
 		}
 		return Undefined, err
@@ -242,16 +245,22 @@ func errorString(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // As for [`string`](#string), the `default` is answered only when the payload has no rendering.
 //
 //kavun:member runes pure func([runes ?default]) runes ?value
-func errorRunes(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+func errorRunes(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 	args, derr := withDefault(args, 0, convDefault(id.String(), "runes"), nil)
 	if derr != nil {
 		return Undefined, derr
 	}
+	if err := ChargeRender(vm, id.String(), (*Error)(v.Ptr).Payload); err != nil {
+		return Undefined, err
+	}
 	s, err := (*Error)(v.Ptr).Payload.Format(fspec.FormatSpec{})
 	if err != nil {
-		if len(args) == 1 {
+		if len(args) == 1 && !isFatalError(err) { // the nesting bound is no missing rendering
 			return args[0], nil
 		}
+		return Undefined, err
+	}
+	if err := Charge(vm, id.String(), RunesFootprint(text.TextRuneCount(s))); err != nil {
 		return Undefined, err
 	}
 	return NewRunesValue(text.DecodeText(s), false), nil

@@ -34,56 +34,74 @@ func NewSourceModuleValue(name string, exports Value) Value {
 // each marked Frozen so a store into it raises, through containers, an error's payload and a bound member's
 // receiver) — so nothing reachable from the module's
 // scope changes after it (docs/language.md § Modules). The VM calls it once per module per run (StoreModule), when
-// nothing outside the module can reach those values yet. Cycles are walked once.
-func FreezeModule(m Value) {
+// nothing outside the module can reach those values yet. Cycles are walked once; a value nested deeper than
+// MaxNestingDepth stops the walk with the fatal NestingError.
+func FreezeModule(m Value) error {
 	if m.Type != value.SourceModule {
-		return
+		return nil
 	}
-	freezeReachable(&sourceModuleOf(m).roster, make(map[unsafe.Pointer]bool))
+	return freezeReachable(&sourceModuleOf(m).roster, make(map[unsafe.Pointer]bool), 0)
 }
 
-// freezeReachable marks v and everything it reaches immutable, in place; seen holds the bodies already walked.
-func freezeReachable(v *Value, seen map[unsafe.Pointer]bool) {
+// freezeReachable marks v and everything it reaches immutable, in place; seen holds the bodies already walked,
+// depth the levels walked down to v.
+func freezeReachable(v *Value, seen map[unsafe.Pointer]bool, depth int) error {
 	v.Immutable = true
 	switch v.Type {
 	case value.Array, value.Dict, value.Record, value.Error, value.CompiledFunction, value.BoundMember:
 	default:
-		return
+		return nil
 	}
 	if v.Ptr == nil || seen[v.Ptr] {
-		return
+		return nil
+	}
+	if depth >= MaxNestingDepth {
+		return NestingError("module freeze")
 	}
 	seen[v.Ptr] = true
 	switch v.Type {
 	case value.Array:
 		o := (*Array)(v.Ptr)
 		for i := range o.Elements {
-			freezeReachable(&o.Elements[i], seen)
+			if err := freezeReachable(&o.Elements[i], seen, depth+1); err != nil {
+				return err
+			}
 		}
 	case value.Dict:
 		o := (*Dict)(v.Ptr)
 		for k, e := range o.Elements {
-			freezeReachable(&e, seen)
+			if err := freezeReachable(&e, seen, depth+1); err != nil {
+				return err
+			}
 			o.Elements[k] = e
 		}
 	case value.Record:
 		o := (*Record)(v.Ptr)
 		for k, e := range o.Elements {
-			freezeReachable(&e, seen)
+			if err := freezeReachable(&e, seen, depth+1); err != nil {
+				return err
+			}
 			o.Elements[k] = e
 		}
 	case value.Error:
-		freezeReachable(&(*Error)(v.Ptr).Payload, seen)
+		if err := freezeReachable(&(*Error)(v.Ptr).Payload, seen, depth+1); err != nil {
+			return err
+		}
 	case value.CompiledFunction:
 		for _, p := range (*CompiledFunction)(v.Ptr).Free {
 			if p != nil {
 				p.Frozen = true // a store into it raises (the VM's StoreFree)
-				freezeReachable(&p.Value, seen)
+				if err := freezeReachable(&p.Value, seen, depth+1); err != nil {
+					return err
+				}
 			}
 		}
 	case value.BoundMember:
-		freezeReachable(&(*BoundMember)(v.Ptr).Receiver, seen)
+		if err := freezeReachable(&(*BoundMember)(v.Ptr).Receiver, seen, depth+1); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // ExportNames answers the names a source module value exports, sorted.
@@ -158,11 +176,11 @@ func newModuleNoMemberErrorOf(kind string, v Value, name string, index bool) *er
 	}
 	m := sourceModuleOf(v)
 	e := errs.NewRecoverableError(kind, fmt.Sprintf("module '%s' has no member '%s'", m.name, name))
+	if !hint.Quotable(name) {
+		return e // a name no hint can quote or match is not captured (hintText)
+	}
 	exports := m.ExportNames()
 	e.Hint = func() string {
-		if !hint.Quotable(name) {
-			return ""
-		}
 		return hint.DidYouMean(name, exports)
 	}
 	return e

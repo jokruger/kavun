@@ -146,12 +146,20 @@ func functionSlotEqual(l, r Value) bool {
 // EqualOperator answers l == r as the operator op (`==` or `!=`, for the error) written in a script: a function
 // operand raises invalid_binary_operator — whatever the other side, a function included — except beside undefined,
 // where it answers false (a presence test: `f == undefined`, `f != undefined`); any other pair is the values'
-// equality. The VM's Equal / NotEqual run it, so an optimizer fold raises at the same place.
-func EqualOperator(l, r Value, op token.Token) (bool, error) {
+// equality — two containers compared part by part, raising the fatal NestingError past MaxNestingDepth
+// (EqualChecked), polling vm's abort as they go (nil: none). The VM's Equal / NotEqual run it, so an optimizer fold
+// raises at the same place.
+func EqualOperator(vm VM, l, r Value, op token.Token) (bool, error) {
 	if functionTypes[l.Type] || functionTypes[r.Type] {
 		return false, functionOperandEqual(l, r, op)
 	}
-	return l == r || ValueTypes[l.Type].Equal(l, r, false), nil
+	if l == r {
+		return true, nil
+	}
+	if nestingTypes[l.Type] {
+		return equalAt(vm, op.String(), l, r, 0)
+	}
+	return ValueTypes[l.Type].Equal(l, r, false), nil
 }
 
 // functionOperandEqual is the error of EqualOperator when one operand is a function (kept apart so the common path
@@ -201,17 +209,27 @@ func functionTypeEqual(v Value, other Value, _ bool) bool {
 // SameFunction reports whether a and b are the same function — identity, the Go side of f.is_same(g): the same
 // script closure, the same builtin, the same host closure; two bound members are the same when they bind the same
 // member to the same receiver — a function receiver by identity, any other by equality (`"ab".upper` is
-// `"ab".upper`). A function is never the same as a non-function.
+// `"ab".upper`). A function is never the same as a non-function. Past MaxNestingDepth (bound members of bound
+// members, or receivers nested that deep) it answers false; is_same raises there (sameFunctionAt).
 func SameFunction(a, b Value) bool {
+	same, _ := sameFunctionAt(a, b, 0)
+	return same
+}
+
+// sameFunctionAt is SameFunction at nesting level depth, the fatal NestingError past MaxNestingDepth.
+func sameFunctionAt(a, b Value, depth int) (bool, error) {
 	if a.Type == value.BoundMember && b.Type == value.BoundMember {
 		l, r := (*BoundMember)(a.Ptr), (*BoundMember)(b.Ptr)
 		if l.ID != r.ID || l.Name != r.Name {
-			return false
+			return false, nil
+		}
+		if depth >= MaxNestingDepth {
+			return false, NestingError("is_same")
 		}
 		if functionTypes[l.Receiver.Type] || functionTypes[r.Receiver.Type] {
-			return SameFunction(l.Receiver, r.Receiver)
+			return sameFunctionAt(l.Receiver, r.Receiver, depth+1)
 		}
-		return l.Receiver.Equal(r.Receiver)
+		return equalAt(nil, "is_same", l.Receiver, r.Receiver, depth+1)
 	}
-	return a == b
+	return a == b, nil
 }

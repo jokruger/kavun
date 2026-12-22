@@ -28,8 +28,8 @@ func yearFractionIsTrue(_ core.VM, v core.Value, _ member.ID, _ []core.Value) (c
 // Render the year fraction per the [format mini-language](kavun:doc/format_mini_language).
 //
 //kavun:member format pure func([string spec]) string
-func yearFractionFormat(_ core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
-	return core.FormatWithSpec(v, id, args)
+func yearFractionFormat(vm core.VM, v core.Value, id member.ID, args []core.Value) (core.Value, error) {
+	return core.FormatWithSpec(vm, v, id, args)
 }
 
 // Answer the year fraction itself — it is immutable.

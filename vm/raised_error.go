@@ -1,8 +1,6 @@
 package vm
 
 import (
-	"fmt"
-
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
@@ -27,12 +25,12 @@ func newRaisedError(v core.Value) error {
 		kind = o.Kind
 		category = o.Category
 		fatal = o.Fatal
-		str, _ = o.Payload.AsString()
+		str = core.MessageText(o.Payload) // capped (core.MaxMessageLen): the value itself is carried whole
 		if str == "" {
-			str = o.Payload.String()
+			str = core.RenderCapped(o.Payload, core.MaxMessageLen)
 		}
 	} else {
-		str = fmt.Sprintf("error: %s", v.String())
+		str = "error: " + core.RenderCapped(v, core.MaxMessageLen)
 	}
 
 	return &raisedError{
