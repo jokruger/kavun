@@ -303,7 +303,7 @@ func (v *VM) invokeDeferred(ownerIdx int, d deferred) {
 	v.activeDefers = append(v.activeDefers, activeDefer{owner: ownerIdx, ip: d.ip, trampoline: v.framesIndex})
 	v.runDeferred(ownerIdx, d)
 	v.activeDefers = v.activeDefers[:len(v.activeDefers)-1]
-	if v.err != nil && !errors.Is(v.err, errAborted) && calleeTraceOf(v.err) == nil {
+	if v.err != nil && !stopsRun(v.err) && calleeTraceOf(v.err) == nil {
 		// raised before the call had frames (a native, a wrong count) or by a native: the defer statement is its line
 		v.err = &calleeTraceError{err: v.err, trace: v.deferredCallTrace(ownerIdx, d.ip)}
 	}
@@ -479,7 +479,7 @@ func (v *VM) runDeferred(ownerIdx int, d deferred) {
 	if v.err == nil && v.framesIndex > trampolineIdx+1 {
 		v.err = errAborted
 	}
-	if v.err != nil && !errors.Is(v.err, errAborted) {
+	if v.err != nil && !stopsRun(v.err) {
 		// the deferred call's frames are still above the trampoline: take the trace before the restore drops them
 		v.err = v.withCalleeTrace(v.err)
 	}

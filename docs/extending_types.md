@@ -279,10 +279,12 @@ func waitFor(vm core.VM, args []core.Value) (core.Value, error) {
 }
 ```
 
-Return `core.ErrAborted` as-is: never wrap it into an `errs.Error` (it is the one error deliberately left
+Return `core.ErrAborted` as-is: never wrap it into an `errs.Error` (it is deliberately left
 untranslated). Not being an `*errs.Error` makes it fatal, so no `recover()` or `defer` in the script sees it, and
 `Run` answers it as the abort it is — no error (`RunContext` answers `ctx.Err()`). Answer it only when
-`vm.Context()` is done: from a run that was not aborted, `Run` reports it as a fatal `internal` error.
+`vm.Context()` is done: from a run that was not aborted, `Run` reports it as a fatal `internal` error. The same
+holds for an error a `VM.Call` answers your builtin: return it unchanged — besides the abort, it may be the
+`*core.ExitError` of an `os.exit` in the callback, which ends the run the same way.
 
 ### A frozen value changes nothing
 

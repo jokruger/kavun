@@ -7,14 +7,18 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T230**
+Next free ID: **T243**
 
 ## 1. Diagnostics and hints
 
 A model (or a newcomer) does not know Kavun; what counts is how fast a wrong attempt is corrected.
 
-- **T007** · Multi-error reporting — the compiler stops at the first error (probed); needs error recovery in
-  parser and compiler. Belongs with `kavun check` (T017).
+- **T007** · Multi-error reporting — every command reports the first error (the parser's first, else the
+  compiler's: exact, Python's behaviour); an LSP wants the compiler to go on after an error. Needs error recovery in
+  parser and compiler; `kavun.Diagnose` and `Script.Check` already answer a slice of `diag.Diagnostic`.
+- **T239** · The example runner's layout messages carry advice — `reference/examples`' problems for a misplaced
+  check comment, an empty check, unbalanced brackets (`kavun test`'s `invalid_check`) say what to do inside the
+  message; split the advice into a hint (P-22: the message says what happened, the hint what to do).
 - **T008** · Arrow body starting with a record literal *(agent)* — `() => {a: 1} == …` is a parse error today;
   decide the reading or give it a clear message.
 - **T173** · Name-table rows from embedders — the foreign-name tables (`internal/hint`: `Members`, `Names`,
@@ -67,32 +71,21 @@ Places where a mistaken script silently lands in another valid reading instead o
 
 ## 3. Tooling and authoring loop
 
-- **T015** · CLI subcommands *(agent)* — **DECIDED**: subcommands, not more flags (the existing `-no-hints` flag
-  belongs to the run form and moves with it); a bare `kavun file.kvn` keeps running. `kavun run` (file, command-line expression, stdin), `kavun check`, `kavun doc`; `--json` for a RUN's
-  error too (kind, category, position, trace, and the hint as a field — `RuntimeError.Hint()`, the compile and parse
-  errors' `Hint`; the text output already prints it on its `hint:` line).
-- **T016** · `kavun doc <name>` *(agent)* — the reference embedded in the binary (`kavun doc array.keep`,
-  `kavun doc io`, a search form), so an agent with a shell looks a member up instead of guessing.
 - **T213** · Reference pages for source modules — a builtin module has its page from its `//kavun:` directives; a
   source module's exports (names, kinds, declared types, function headers, enums, aliases) are known at compile
   time but documented nowhere. Render a page from the module's source (doc comments on exported declarations), for
-  `kavun doc` (T016), the LSP and an embedder's own library docs, so builtin and source modules read alike.
+  `kavun doc`, the LSP and an embedder's own library docs, so builtin and source modules read alike.
 - **T214** · Derived module purity shown by tooling — a source module reaches the world exactly when it imports a
   world module, directly or through another source module (P-35); the grant enforces it, but nothing shows it.
   The reference page (T213), `kavun check` and the LSP should say so with the path: `world (via fs)`,
   `world (via rules/io_helpers → io)`.
-- **T017** · `kavun check` + machine-readable diagnostics — parse, resolve, compile and run the static checks
-  WITHOUT executing; non-zero exit; `--json` one record per diagnostic
-  (`severity, kind, message, file, line, col, end_col, hint` — the hint from the compile / parse error's `Hint`
-  field, never part of `message`). Go twin `Script.Check()` returning the same
-  structs. Consumers: agents, hosts, CI, the LSP — design the struct once.
 - **T196** · NOTE, not a task: a linter warning for a `??` that can never fall back — `!a ?? b`, `(a == b) ?? c`,
   `(a || b) ?? c`: the left side is a bool, never `undefined`. Accepted by the language on purpose (a possible
   logical error, not a technical one: refusing `!a ?? b` would oblige refusing `(a == b) ?? c` too); a warning for
-  `kavun check` (T017).
+  `kavun check`.
 - **T197** · NOTE, not a task: a linter warning for an untyped `?v` in a for-in — `for i, ?v in xs` is accepted
   (the typed form is the untyped one plus a type, and `?` on an untyped name changes nothing), so it is likely a
-  typo for `int ?v`; a warning for `kavun check` (T017).
+  typo for `int ?v`; a warning for `kavun check`.
 - **T018** · Check warnings for name typos — "assigned but never read", "declared output binding never
   assigned": the typo classes explicit declaration does not catch (`=` on an undeclared name is already a compile
   error).
@@ -107,16 +100,31 @@ Places where a mistaken script silently lands in another valid reading instead o
   `nil`, no silent zeros, `[default]` member form, …).
   Examples run under the example runner. Wanted now, not after the syntax settles.
 - **T022** · MCP server and skill *(agent)* — tools `check`, `run` (pure grant, deadline), `doc`, `search`, their
-  errors as T017's diagnostic struct (the hint a field of it); the skill is the crib + habits list, generated with
+  errors as `diag.Diagnostic` records (the hint a field of it); the skill is the crib + habits list, generated with
   the docs. **RULED**: own command `cmd/kavun-mcp`, not a
   subcommand. Open: dependencies — standard library only (JSON-RPC 2.0 over stdio, one shared `internal/`
   package with the LSP) vs a nested module with its own `go.mod`.
 - **T023** · LSP — `cmd/kavun-lsp` (**RULED**: own command), on the shared analysis engine (T020) and the
-  diagnostic struct (T017); a diagnostic's hint is the natural quick-fix text.
+  diagnostic record (`diag.Diagnostic`); a diagnostic's hint is the natural quick-fix text.
 - **T024** · `kavun fmt` — one canonical layout, not configurable; needs comments kept in the AST and a printer.
 - **T025** · `inspect`-pattern example *(agent)* — `docs/examples/`: a host caching a large tool result and
   answering expressions over it, with the one-paragraph crib an agent needs in its prompt.
-- **T026** · Disassembler surface — show `MaxStack` and `NumLocals` per function.
+- **T232** · SARIF output — `--json` writes JSON Lines of `diag.Diagnostic`; a SARIF format for CI code-scanning
+  tools would be a separate format with a name of its own, never a change of the record.
+- **T233** · `kavun test` beyond check lines — an expected-output file per test (stdout compared with a golden,
+  an update flag) and `test_*` functions (each run on its own, reported by name). Today a file is one script whose
+  `// =>` / `// Error:` lines and `require` calls are the checks.
+- **T234** · `kavun disasm --json` — the listing as data (code units, rows, decoded operands) for tools; the text is
+  for reading and may change between releases.
+- **T235** · A pager for `kavun doc` — a long page (a type with every member) scrolls past; page it on a terminal
+  (`$PAGER`, `less -R`), as `git` and `man` do. Today the output is piped by hand.
+- **T240** · The example runner splits statements by bracket depth per line — `reference/examples` counts
+  brackets line by line, so a multi-line raw string or block comment holding brackets can be misread as a layout
+  problem (unbalanced brackets, a check comment inside a statement). Open: read the statements from the
+  scanner's tokens.
+- **T242** · `--json` on `kavun build` and `kavun disasm` — both compile source and print a parse or compile error
+  as text (`--no-hints`, `--color` as for `run`); a tool driving them gets no diagnostic record. Add `--json` as
+  `run` has it (stderr, since build prints the output path and disasm the listing on stdout).
 - **T027** · README: say "written in pure Go, no cgo".
 
 ## 4. Embedding API
@@ -418,6 +426,9 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T095** · `io` input, the remainder — `io.read_bytes(n)` → `bytes`; `io.read_key()` (raw terminal mode =
   a new dependency `golang.org/x/term`, a key-name table, must read through `VM.Stdin()`).
 - **T096** · Move `stdlib/json` to `encoding/json/v2`.
+- **T238** · `os.args()` needs the whole `os` grant — the arguments are set by the runner (`VM.SetArgs`), never
+  read from the process, so reading them touches no world; yet a script reads them only where `os` (exit, env,
+  chdir) is granted. Open: move `args` to a pure place, or a grant finer than a module.
 
 ## 12. Benchmarks and positioning
 
@@ -447,6 +458,9 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
   by construction. No dispatcher / bytecode change. Open: the docs merge rule. Pairs with T073.
 - **T106** · `Hash` for `Value` and every type — cached in `.Data` for pointer-backed values; used by equality,
   `unique` / `dedup`, dict keys.
+- **T237** · DEFECT: the parser accepts a label after `continue` / `break` — `for { continue x }` compiles (and
+  `kavun check` passes it) though the language has no labels; the label is parsed into `statement.Branch.Label` and
+  ignored. Refuse it as a parse error, or design labels.
 - **T165** · DEFECT: `go run ./cmd/bench` panics with `invalid_value: int overflow` in its "iter" script.
 - **T170** · Abort during a long `sort_with` with a native comparator — the comparator is not polled for abort
   (a script comparator is, at its calls), so a long sort with a builtin or host comparator ignores `VM.Abort` /
@@ -547,6 +561,9 @@ Measure before starting any of these (profile evidence first).
 - **T142** · LAST: a JIT — no supported way in Go (executable memory, per-architecture trampolines, code outside
   the GC's bookkeeping; hardened environments forbid it). Speeds up integer loops and recursion, not the target
   workloads. Precondition: profile evidence that instruction dispatch dominates a real workload.
+- **T231** · POSTPONED: `kavun repl` (split from the CLI subcommands) — low value for the target authors (rules, finance,
+  agents), high cost: state carried across lines meets declared typed variables, compile-time module resolution
+  and modules frozen after initialisation; a REPL that half-works there is worse than none. Revisit on demand.
 
 ## 16. Derived candidates (family gaps — unreviewed)
 
@@ -567,12 +584,9 @@ Proposed while reorganising, where an existing group has an evident gap. None di
   `is_business_day(cal)`, `add_business_days(n, cal)`, `next_business_day(cal)`, business-day rolling rules;
   none exists today. Its home is the `calendar` module (its enums: month, weekday, frequency, month_step).
 - **T151** · *(derived, T061)* introspection mirroring `FuncInfo` — `signature()` (the template),
-  `location()`, and a `help(x)` / `x.doc()` backed by the embedded reference (T016).
+  `location()`, and a `help(x)` / `x.doc()` backed by the embedded reference (`kavun doc`).
 - **T152** · *(derived, `?` slots T069)* soft iteration and soft spread — `for x in ?xs` (absent = no
   iterations), `f(...?xs)`.
-- **T153** · *(derived, CLI T015)* further subcommands — `kavun build` (today's `-o` / `-key` / `-genkey` /
-  `-info` flags), `kavun disasm` (T026), `kavun repl`, `kavun test` (run a directory of example scripts with
-  `// =>` expectations, the doc-example runner exposed).
 - **T154** · *(derived, check warnings T018)* the usual lint set — unused import, unused variable / parameter,
   unreachable code, shadowed name, constant condition, a bound member in condition position (the forgotten
   call, provable statically), `&&` / `||` mixing a comparison with a non-bool operand (`100 * (x > 0 || 0.2)`

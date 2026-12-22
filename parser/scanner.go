@@ -59,6 +59,8 @@ func NewScanner(file *ast.SourceFile, src []byte, errorHandler ScannerErrorHandl
 		panic(fmt.Sprintf("file size (%d) does not match src len (%d)", file.Size, len(src)))
 	}
 
+	file.SetSource(src) // reported positions count their character columns from it
+
 	s := &Scanner{
 		file:         file,
 		src:          src,

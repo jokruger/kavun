@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "18.0",
+  "core_version": "19.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -48423,11 +48423,23 @@
               "type": "array"
             }
           ],
-          "summary": "Answer the command-line arguments, an array of `string`s.",
-          "doc": [],
+          "summary": "Answer the script's arguments, a new array of `string`s: the script, then the arguments given to it.",
+          "doc": [
+            {
+              "kind": "text",
+              "markdown": "The runner sets them; they are never read from the process. The `kavun` command answers the script's path as\ngiven on its command line (`-e` for code given with `kavun run -e`, `-` for a script read from stdin), then every\nargument after it: `kavun app.kvn x -y` gives `[\"app.kvn\", \"x\", \"-y\"]`. A host embedding Kavun sets them on the\nVM (`VM.SetArgs`, [embedding](kavun:doc/embedding#script-arguments)); a run whose host set none answers `[]`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "os := import(\"os\")\nrest := os.args()[?1:]   // the arguments after the script, [] when there are none",
+              "line": 67,
+              "norun": true,
+              "reason": "the arguments depend on the run"
+            }
+          ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 61
+            "line": 71
           }
         },
         {
@@ -48463,7 +48475,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 263
+            "line": 279
           }
         },
         {
@@ -48489,7 +48501,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 225
+            "line": 241
           }
         },
         {
@@ -48515,7 +48527,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 89
+            "line": 105
           }
         },
         {
@@ -48542,16 +48554,16 @@
               "type": "undefined"
             }
           ],
-          "summary": "Exit the process with `code`.",
+          "summary": "End the run at once, with exit code `code`.",
           "doc": [
             {
               "kind": "text",
-              "markdown": "`code` is an `int`."
+              "markdown": "Nothing runs after the call: no further statement, no deferred function, and no `recover()` sees it — an exit is\nno error. What the code means is the host's to decide: the `kavun` command exits its process with it, `kavun test`\nreports the file as a problem, and an embedding host reads it from the run's answer\n([embedding](kavun:doc/embedding#exiting-a-run)); the host's own process goes on."
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 77
+            "line": 94
           }
         },
         {
@@ -48587,7 +48599,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 202
+            "line": 218
           }
         },
         {
@@ -48613,7 +48625,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 309
+            "line": 325
           }
         },
         {
@@ -48657,12 +48669,12 @@
             {
               "kind": "example",
               "code": "os := import(\"os\")\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", \"fallback\")   // => \"fallback\"\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", undefined)    // => undefined\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\")               // Error: key_not_found\nos.get_env(\"KAVUN_SURELY_UNSET_VARIABLE\", 0)            // Error: invalid_argument_type",
-              "line": 111
+              "line": 127
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 118
+            "line": 134
           }
         },
         {
@@ -48688,7 +48700,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 295
+            "line": 311
           }
         },
         {
@@ -48714,7 +48726,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 302
+            "line": 318
           }
         },
         {
@@ -48740,7 +48752,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 316
+            "line": 332
           }
         },
         {
@@ -48766,7 +48778,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 334
+            "line": 350
           }
         },
         {
@@ -48792,7 +48804,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 274
+            "line": 290
           }
         },
         {
@@ -48818,7 +48830,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 281
+            "line": 297
           }
         },
         {
@@ -48844,7 +48856,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 288
+            "line": 304
           }
         },
         {
@@ -48870,7 +48882,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 247
+            "line": 263
           }
         },
         {
@@ -48906,12 +48918,12 @@
             {
               "kind": "example",
               "code": "os := import(\"os\")\nos.has_env(\"KAVUN_SURELY_UNSET_VARIABLE\")   // => false",
-              "line": 184
+              "line": 200
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 188
+            "line": 204
           }
         },
         {
@@ -48937,7 +48949,7 @@
           "doc": [],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 233
+            "line": 249
           }
         },
         {
@@ -48968,7 +48980,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 346
+            "line": 362
           }
         },
         {
@@ -49008,7 +49020,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 152
+            "line": 168
           }
         },
         {
@@ -49044,7 +49056,7 @@
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 169
+            "line": 185
           }
         },
         {
@@ -49075,12 +49087,12 @@
             {
               "kind": "example",
               "code": "os := import(\"os\")\nu := os.uuid_v4()\nu.version()             // => 4\nu == os.uuid_v4()       // => false",
-              "line": 358
+              "line": 374
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 364
+            "line": 380
           }
         },
         {
@@ -49111,12 +49123,12 @@
             {
               "kind": "example",
               "code": "os := import(\"os\")\na := os.uuid_v7()\nb := os.uuid_v7()\na.version()             // => 7\na < b                   // => true",
-              "line": 381
+              "line": 397
             }
           ],
           "pos": {
             "file": "stdlib/os/os.go",
-            "line": 388
+            "line": 404
           }
         }
       ],

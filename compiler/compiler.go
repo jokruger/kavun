@@ -24,6 +24,12 @@ type CompilerError struct {
 	Node    ast.Node
 	Err     error
 
+	// Kind names the error's situation: an entry of the errs kind registry reported in the compile phase
+	// (errs.LookupKind(kind).Has(errs.PhaseCompile)) — a runtime kind where the situation is that kind's
+	// (undefined_variable, unpack_count, module_not_allowed, …), else a compile kind (duplicate_name, invalid_name, …).
+	// A stable name; Error() does not include it.
+	Kind string
+
 	// Hint is advice for the author — what to write instead — or "" for none, computed when the error is made.
 	// Error() never includes it.
 	Hint string
@@ -32,6 +38,22 @@ type CompilerError struct {
 func (e *CompilerError) Error() string {
 	filePos := e.FileSet.Position(e.Node.Pos())
 	return fmt.Sprintf("Compile Error: %s\n\tat %s", e.Err.Error(), filePos)
+}
+
+// Pos answers where the error is: the start of its node.
+func (e *CompilerError) Pos() ast.SourceFilePos {
+	return e.FileSet.Position(e.Node.Pos())
+}
+
+// End answers where the error's node ends: the position right after it (exclusive, as ast.Node.End). A node that
+// has no end, or none after its start, answers its start.
+func (e *CompilerError) End() ast.SourceFilePos {
+	start := e.FileSet.Position(e.Node.Pos())
+	end := e.FileSet.Position(e.Node.End())
+	if !end.IsValid() || end.Filename != start.Filename || end.Offset < start.Offset {
+		return start
+	}
+	return end
 }
 
 // Compiler compiles the AST into a bytecode.
@@ -147,6 +169,14 @@ func (c *Compiler) Compile(file *ast.SourceFile, src []byte, trace io.Writer) er
 	if err != nil {
 		return err
 	}
+	return c.CompileFile(file, f)
+}
+
+// CompileFile compiles f, the syntax tree the parser read from file: it is Compile after the parse, for a host that
+// changes the tree before it compiles (the kavun CLI's `run -e` stores its last expression's value in a binding).
+// Every position in the tree is reported against file, so a node the host adds takes the position of the source it
+// stands for.
+func (c *Compiler) CompileFile(file *ast.SourceFile, f *ast.File) error {
 	f, _ = desugarPlaceholders(f).(*ast.File)
 	if err := c.lowerDeclarations(f); err != nil {
 		return err

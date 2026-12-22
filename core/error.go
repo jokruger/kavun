@@ -13,7 +13,7 @@ import (
 )
 
 const errorTypeName = value.ErrorName
-const KindUser = "user"
+const KindUser = errs.KindUser
 
 type Error struct {
 	Payload  Value

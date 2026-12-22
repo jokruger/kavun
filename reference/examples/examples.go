@@ -2,7 +2,7 @@
 // blocks of the //kavun: doc comments, which kavun-gen carries into kavun_reference.json as example blocks. Kavun
 // checks its own examples with it (TestDocExamples, kavun_test.go), and an embedder checks the examples of its own
 // types and modules the same way, against its own kavun_reference.json, from a test of the program that registers
-// them.
+// them. A whole source file is an example too (FromFile): kavun test checks the files it is given that way.
 //
 // An example block is a standalone Kavun script, checked line by line through its comments:
 //
@@ -24,7 +24,10 @@
 package examples
 
 import (
+	"bytes"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/jokruger/kavun/reference"
 )
@@ -43,7 +46,34 @@ type Example struct {
 	Callable *reference.Callable
 	Type     string
 	Module   string
+
+	// mainName names the script's main body in a mapped trace (Problem.Err); "" keeps "(main)".
+	mainName string
 }
+
+// FromFile answers a whole Kavun source file as one example: name is the file name its checks and problems report
+// (Example.File, the path as the caller names it), src its source, whose first line is the example's line 1. It
+// documents no declaration (Callable nil), so its `// =>` lines get no result-type check; an unexpected raise's trace
+// names the main body by the file's stem, as the kavun command does. A leading UTF-8 byte order mark is left out, as
+// the parser skips it at the start of a file (the runner puts its own code before the file's). kavun test runs each
+// file it is given this way.
+func FromFile(name string, src []byte) Example {
+	src = bytes.TrimPrefix(src, []byte(byteOrderMark))
+	base := filepath.Base(name)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if stem == "" {
+		stem = base
+	}
+	return Example{
+		Owner:    "file " + name,
+		File:     name,
+		Block:    reference.Block{Kind: reference.BlockExample, Code: string(src), Line: 1},
+		mainName: stem,
+	}
+}
+
+// byteOrderMark is the UTF-8 byte order mark.
+const byteOrderMark = "\uFEFF"
 
 // String renders an example's place for messages: file:line (owner), the line its code starts on.
 func (e Example) String() string {

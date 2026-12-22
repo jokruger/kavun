@@ -80,7 +80,9 @@ func (e *RuntimeError) Error() string {
 // TraceFrame is one line of a RuntimeError's trace: a source position and the function whose code holds it.
 type TraceFrame struct {
 	// Pos is the position in the frame's function: where the error was raised (the innermost frame), the call that
-	// left the frame (the others), or the defer statement of a deferred call.
+	// left the frame (the others), or the defer statement of a deferred call. Its Column is a 1-based character
+	// column while the program's source is known (compiled in this process), and 0 for a program decoded from
+	// bytecode, which keeps no source: the position then renders as file:line.
 	Pos ast.SourceFilePos
 
 	// Function is the display name of the function whose code holds Pos: its name, "anonymous@file:line:col" for an
@@ -91,8 +93,8 @@ type TraceFrame struct {
 	Deferred bool
 }
 
-// String renders the trace line without its leading tab: "at file:line:col in name", plus " (deferred)" when the
-// line is a defer statement.
+// String renders the trace line without its leading tab: "at file:line:col in name" ("at file:line in name" when
+// the column is unknown), plus " (deferred)" when the line is a defer statement.
 func (f TraceFrame) String() string {
 	s := "at " + f.Pos.String() + " in " + f.Function
 	if f.Deferred {

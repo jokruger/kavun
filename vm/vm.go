@@ -32,6 +32,21 @@ import (
 // abort it is — no error.
 var errAborted = core.ErrAborted
 
+// ExitError is what Run, and a host's VM.Call, answer when the script called os.exit(code): the run ended there — no
+// further instruction, no recover(), no deferred call. It is no RuntimeError (the script did not fail; kavun.Diagnose
+// answers nil for it): what an exit means is the host's to decide. Read the code with errors.As.
+type ExitError = core.ExitError
+
+// stopsRun reports whether err ends the run without being a runtime error: the abort, or an exit (os.exit). Neither
+// takes a trace.
+func stopsRun(err error) bool {
+	if errors.Is(err, errAborted) {
+		return true
+	}
+	_, ok := errors.AsType[*ExitError](err)
+	return ok
+}
+
 var (
 	callbackTrampolineInstructions = bc.Instructions{bc.Instruction{Op: opcodes.Suspend}}
 	callbackTrampolineFn           = &core.CompiledFunction{FunctionProto: &core.FunctionProto{Instructions: callbackTrampolineInstructions[:]}}
@@ -129,6 +144,11 @@ type VM struct {
 	stdin     *bufio.Reader
 	stdout    io.Writer
 
+	// Script arguments (os.args()): those in effect, and those SetArgs set, applied at the next Reset.
+	args        []string
+	nextArgs    []string
+	argsPending bool
+
 	// Limits (vm/limits.go): those in effect, those SetLimits asked for (applied at the next Reset), and what the
 	// current or last run used (cleared by Reset).
 	limits        Limits
@@ -181,6 +201,10 @@ func (v *VM) Reset(bytecode *Bytecode, globals []core.Value) {
 	if v.limitsPending {
 		v.applyLimits(v.nextLimits)
 		v.limitsPending = false
+	}
+	if v.argsPending {
+		v.args = v.nextArgs
+		v.argsPending = false
 	}
 	v.startBudget()
 
@@ -626,7 +650,7 @@ func (v *VM) Call(cfv core.Value, args []core.Value) (core.Value, error) {
 	if v.err == nil {
 		// The return value is at savedSp (the callee slot position)
 		result = v.stack[savedSp]
-	} else if !errors.Is(v.err, errAborted) {
+	} else if !stopsRun(v.err) {
 		// the callee's frames are still above the trampoline: take the trace before the restore drops them
 		v.err = v.withCalleeTrace(v.err)
 	}
@@ -719,7 +743,8 @@ func (v *VM) panicError(p any) (err error) {
 	return err
 }
 
-// Run starts the execution.
+// Run starts the execution. It answers nil when the script ends (or is aborted), the *RuntimeError of a failure, and
+// the *ExitError of an os.exit.
 func (v *VM) Run() (err error) {
 	// A Go panic from a builtin, a host hook or a VM invariant must never cross into the host: contain it as a fatal
 	// internal error, reported like any other. It bypasses recover() (fatal), so a script cannot mistake a defect in
@@ -847,10 +872,16 @@ func (v *VM) runRootDefers(from *core.Value, ct **calleeTraceError) {
 	}
 }
 
-// runError answers what Run reports for v.err: nothing for an abort, which stops a script without failing it,
-// and the annotated runtime error otherwise. core.ErrAborted from a run that was not aborted is a native function
+// runError answers what Run reports for v.err: nothing for an abort, which stops a script without failing it, the
+// *ExitError of an os.exit as it is, and the annotated runtime error otherwise. core.ErrAborted from a run that was not aborted is a native function
 // misusing the sentinel: it is reported as the fatal internal error it is, never as a silent stop.
 func (v *VM) runError() error {
+	if ee, ok := errors.AsType[*ExitError](v.err); ok {
+		v.err = nil
+		v.endChain() // an exit is no error: no trace reads the frames it left
+		v.activeDefers = v.activeDefers[:0]
+		return ee
+	}
 	if errors.Is(v.err, errAborted) {
 		if atomic.LoadInt64(&v.abort) == 0 {
 			v.err = errs.NewInternalError("a native function answered core.ErrAborted, but the run was not aborted (answer it only when vm.Context() is done)")

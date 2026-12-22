@@ -7,6 +7,8 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/diag"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/vm"
 )
@@ -21,6 +23,7 @@ type Script struct {
 	moduleFileExt   string // "" = compiler.DefaultSourceFileExt
 	bindings        []string
 	source          []byte
+	fileName        string // "" = "(main)"
 }
 
 // moduleMount is one MountModules call: a prefix and its file system.
@@ -57,6 +60,12 @@ func (s *Script) SetOptimizationConfig(oc *compiler.OptimizationConfig) {
 // SetSource sets the source code for the script.
 func (s *Script) SetSource(source []byte) {
 	s.source = source
+}
+
+// SetFileName sets the file name the script's positions report — in errors, traces and diagnostics — and its main
+// body's display name is derived from; "(main)" by default. It names the source only: nothing is read from it.
+func (s *Script) SetFileName(name string) {
+	s.fileName = name
 }
 
 // SetBindings sets the script's bindings: names or typed declarations (`int limit`, `int ?limit`), as NewScript
@@ -124,6 +133,33 @@ func (s *Script) SetModuleFileExt(ext string) error {
 // Compile compiles the script and returns a Compiled instance containing bytecode and global variable indexes. It
 // seals the registries before it reads the bindings' types (as every compile does: compiler.NewCompiler).
 func (s *Script) Compile() (*Compiled, error) {
+	return s.compile(s.oc)
+}
+
+// Check parses and compiles the script as it is written — at optimization level 0, with every check a compile makes
+// before it optimizes — against its mounts, its module grant and its bindings, and answers what is wrong as
+// diagnostics (package diag), or nil when nothing is. It never runs the script and keeps no bytecode. The answer is
+// the first error Compile reports at level 0; every compile-time refusal is the same at every level, so it is what
+// Compile reports at any level. A refusal of the script's configuration rather than its source — a binding
+// declaration Compile refuses — is a record too, of the compile phase, with the error's kind and no position.
+func (s *Script) Check() []diag.Diagnostic {
+	_, err := s.compile(compiler.O0())
+	if err == nil {
+		return nil
+	}
+	ds := Diagnose(err)
+	if ds == nil {
+		return []diag.Diagnostic{{Severity: diag.SeverityError, Phase: diag.PhaseCompile, Kind: errs.KindHost, Message: err.Error()}}
+	}
+	if ds[0].Phase == diag.PhaseRun {
+		// a bare engine error of the compile — a refused binding declaration (host) — is the compile's
+		ds[0].Phase, ds[0].Category, ds[0].Fatal = diag.PhaseCompile, "", false
+	}
+	return ds
+}
+
+// compile compiles the script at the optimization oc.
+func (s *Script) compile(oc *compiler.OptimizationConfig) (*Compiled, error) {
 	registry.Seal()
 	symbolTable := compiler.NewSymbolTable()
 	for idx, name := range vm.BuiltinFunctionNames {
@@ -149,9 +185,13 @@ func (s *Script) Compile() (*Compiled, error) {
 	}
 
 	fileSet := ast.NewFileSet()
-	srcFile := fileSet.AddFile("(main)", -1, len(s.source))
+	fileName := s.fileName
+	if fileName == "" {
+		fileName = "(main)"
+	}
+	srcFile := fileSet.AddFile(fileName, -1, len(s.source))
 
-	c := compiler.NewCompiler(s.oc, nil, srcFile, symbolTable, s.allowedModules, nil)
+	c := compiler.NewCompiler(oc, nil, srcFile, symbolTable, s.allowedModules, nil)
 	if s.allowAllModules {
 		c.AllowAllModules()
 	}

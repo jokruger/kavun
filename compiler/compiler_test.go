@@ -3,6 +3,9 @@ package compiler_test
 import (
 	"errors"
 	"fmt"
+	goast "go/ast"
+	goparser "go/parser"
+	gotoken "go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +23,7 @@ import (
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/require"
 	_ "github.com/jokruger/kavun/stdlib" // registers the builtin modules the test script imports
 	"github.com/jokruger/kavun/vm"
@@ -341,6 +345,7 @@ func traceCompile(input string, symbols map[string]core.Value) (res *vm.Bytecode
 	c := compiler.NewCompiler(compiler.O0(), nil, file, symTable, nil, tr)
 
 	err = c.Compile(file, []byte(input), nil)
+	err = kindChecked(err)
 	res = c.Bytecode()
 
 	trace = append(trace, fmt.Sprintf("Compiler Trace:\n%s", strings.Join(tr.Out, "")))
@@ -1750,6 +1755,108 @@ func TestCompiler_LogicalToBool(t *testing.T) {
 		res, trace, err := traceCompile(c.src, nil)
 		require.NoError(t, err)
 		require.Equal(t, c.nots, countOpcode(res.MainFunction.Instructions, opcodes.UnaryNot), c.src+"\n"+strings.Join(trace, "\n"))
+	}
+}
+
+// kindChecked answers err, or — a compile error whose kind is no compile-phase kind of the errs registry — an error
+// saying so that keeps none of the message, so no expectation on err passes over it.
+func kindChecked(err error) error {
+	var ce *compiler.CompilerError
+	if errors.As(err, &ce) {
+		if k, ok := errs.LookupKind(ce.Kind); !ok || !k.Has(errs.PhaseCompile) {
+			return fmt.Errorf("compile error of unregistered kind %q at %s", ce.Kind, ce.Pos())
+		}
+	}
+	return err
+}
+
+// TestCompileErrorKindSites holds every call of errorf / errorHint in the compiler's sources to the kind registry: its
+// kind argument is an errs.Kind* constant naming a compile-phase kind, or one of the few expressions that pass a kind
+// along (each with its reason; an entry no site uses fails). A site whose kind is computed is covered by the run-time
+// check of every compile error the tests provoke (kindChecked, and the harness's in the root package).
+func TestCompileErrorKindSites(t *testing.T) {
+	t.Parallel()
+	passed := map[string]string{
+		"kind":    "checkTypeExpr: unknown_type for an unknown name, else invalid_type_expression",
+		"e.Kind":  "a store the compiler proves refused: the run-time refusal's own kind (storeError, staticStore)",
+		"re.Kind": "staticRestStore: the run-time refusal of a typed rest (invalid_type)",
+		"f.kind":  "a module file a mount refuses: io (cannot be read) or module_ambiguous (two mounts)",
+	}
+	fset := gotoken.NewFileSet()
+	consts := map[string]string{} // errs.Kind* constant → its value
+	errsFiles, err := filepath.Glob("../errs/*.go")
+	require.NoError(t, err)
+	for _, name := range errsFiles {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := goparser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, err)
+		for _, d := range f.Decls {
+			g, ok := d.(*goast.GenDecl)
+			if !ok || g.Tok != gotoken.CONST {
+				continue
+			}
+			for _, spec := range g.Specs {
+				vs := spec.(*goast.ValueSpec)
+				for i, n := range vs.Names {
+					if i < len(vs.Values) {
+						if lit, ok := vs.Values[i].(*goast.BasicLit); ok && lit.Kind == gotoken.STRING {
+							consts[n.Name] = strings.Trim(lit.Value, "\"`")
+						}
+					}
+				}
+			}
+		}
+	}
+	sources, err := filepath.Glob("*.go")
+	require.NoError(t, err)
+	sites, used := 0, map[string]bool{}
+	for _, name := range sources {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := goparser.ParseFile(fset, name, nil, 0)
+		require.NoError(t, err)
+		goast.Inspect(f, func(n goast.Node) bool {
+			call, ok := n.(*goast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*goast.SelectorExpr)
+			if !ok || (sel.Sel.Name != "errorf" && sel.Sel.Name != "errorHint") || len(call.Args) == 0 {
+				return true
+			}
+			sites++
+			at := fset.Position(call.Pos()).String()
+			arg := call.Args[0]
+			if k, ok := arg.(*goast.SelectorExpr); ok {
+				if x, ok := k.X.(*goast.Ident); ok && x.Name == "errs" {
+					v, ok := consts[k.Sel.Name]
+					require.True(t, ok, "%s: errs.%s is no string constant of package errs", at, k.Sel.Name)
+					info, ok := errs.LookupKind(v)
+					require.True(t, ok && info.Has(errs.PhaseCompile), "%s: kind %q is no compile-phase kind of the registry", at, v)
+					return true
+				}
+			}
+			text := ""
+			switch a := arg.(type) {
+			case *goast.Ident:
+				text = a.Name
+			case *goast.SelectorExpr:
+				if x, ok := a.X.(*goast.Ident); ok {
+					text = x.Name + "." + a.Sel.Name
+				}
+			}
+			_, ok = passed[text]
+			require.True(t, ok, "%s: the kind argument is neither an errs.Kind* constant nor a listed pass-through", at)
+			used[text] = true
+			return true
+		})
+	}
+	require.True(t, sites > 150, "found %d sites", sites)
+	for text := range passed {
+		require.True(t, used[text], "pass-through %q is used by no site: drop it", text)
 	}
 }
 

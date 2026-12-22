@@ -31,6 +31,20 @@ import (
 // that was not aborted, Run reports it as a fatal internal error.
 var ErrAborted = errors.New("aborted")
 
+// ExitError is what os.exit answers: the script asked to end its run with Code. Like ErrAborted it is deliberately
+// not an *errs.Error, so errs.IsCritical reads it as fatal: no further instruction runs, no recover() sees it, no
+// deferred call runs, every member propagates it unchanged. Run answers it as it is (vm.ExitError is this type) —
+// not a runtime error: what an exit means is the host's to decide (the kavun command exits the process with Code).
+// Never translate it into an errs.Error at a module boundary.
+type ExitError struct {
+	Code int
+}
+
+// Error renders the exit as a process's exit status reads: "exit status 3".
+func (e *ExitError) Error() string {
+	return fmt.Sprintf("exit status %d", e.Code)
+}
+
 type VM interface {
 	Abort()                             // aborts execution of the current script
 	Context() context.Context           // cancelled when the run is aborted (Abort, a RunContext deadline); never nil
@@ -40,6 +54,7 @@ type VM interface {
 	Recover() Value                     // returns the in-flight error if in "deferred-for" frame
 	Stdin() io.Reader                   // the reader the io module reads from
 	Stdout() io.Writer                  // the writer the io module prints to
+	Args() []string                     // the script arguments os.args() answers (vm.VM.SetArgs); read only, never changed
 	// InitialisingModule answers the name of the source module whose initialisation (its top-level code, run by its
 	// first import in a run) is running, the innermost; "" when none is: a world module's function refuses to run
 	// while one is (docs/language.md § Modules).

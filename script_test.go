@@ -3,8 +3,11 @@ package kavun_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"math/rand"
 	"os"
 	"path"
@@ -26,9 +29,12 @@ import (
 	"github.com/jokruger/kavun/core/bytecode/opcodes"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/diag"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
+	"github.com/jokruger/kavun/parser"
 	stdfin "github.com/jokruger/kavun/stdlib/fin"
 	"github.com/jokruger/kavun/vm"
 )
@@ -2237,4 +2243,432 @@ func TestScriptMountedModule(t *testing.T) {
 	v, err = c.Get("out")
 	require.NoError(t, err)
 	require.Equal(t, "Foo", v.Interface())
+}
+
+// os.args() answers what the host set with VM.SetArgs — never the process's command line — and [] when it set
+// nothing. SetArgs copies the slice and applies it at the next Reset, as SetLimits does; later runs keep it.
+func TestScriptArgs(t *testing.T) {
+	s := kavun.NewScript([]byte(`out = import("os").args()`), "out")
+	s.SetAllowedModules("os")
+	c, err := s.Compile()
+	require.NoError(t, err)
+	machine, err := vm.NewVM(vm.Limits{})
+	require.NoError(t, err)
+	require.NoError(t, machine.SetAllowedModules("os"))
+	args := func() string {
+		t.Helper()
+		require.NoError(t, c.Run(machine))
+		return c.MustGet("out").String()
+	}
+
+	require.Equal(t, `[]`, args())
+	require.True(t, machine.Args() == nil)
+
+	argv := []string{"rules/vat", "2026", "-v"}
+	machine.SetArgs(argv)
+	require.True(t, machine.Args() == nil) // applied at the next Reset, not before
+	argv[1] = "changed"                    // copied
+	require.Equal(t, `["rules/vat", "2026", "-v"]`, args())
+	require.Equal(t, `["rules/vat", "2026", "-v"]`, args()) // kept for the runs after
+	require.True(t, slices.Equal([]string{"rules/vat", "2026", "-v"}, machine.Args()))
+
+	machine.SetArgs(nil)
+	require.Equal(t, `[]`, args())
+
+	// a new array every call: changing it changes nothing the next call sees
+	machine.SetArgs([]string{"a"})
+	s = kavun.NewScript([]byte(`xs := import("os"); a := xs.args(); a.push("b"); out = xs.args()`), "out")
+	s.SetAllowedModules("os")
+	c, err = s.Compile()
+	require.NoError(t, err)
+	require.Equal(t, `["a"]`, args())
+
+	// the arguments are charged to the memory budget
+	s = kavun.NewScript([]byte(`out = import("os").args().len()`), "out")
+	s.SetAllowedModules("os")
+	c, err = s.Compile()
+	require.NoError(t, err)
+	machine.SetArgs([]string{strings.Repeat("x", 1<<20)})
+	require.NoError(t, machine.SetLimits(vm.Limits{MaxMemory: 512 << 10}))
+	err = c.Run(machine)
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(err, &re) && re.Kind == "memory_limit", "%v", err)
+}
+
+// A source the parser cannot read from its first octet — a UTF-16 file, NUL — compiles to a parse error, never a
+// panic.
+func TestScriptIllegalFirstOctet(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"\xff\xfex\x00 \x00:\x00=\x00 \x001\x00", "\x00", "\xff"} {
+		_, err := kavun.NewScript([]byte(src)).Compile()
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%q: %v", src, err)
+		require.Equal(t, "(main):1:1", pe.Pos.String())
+	}
+}
+
+// The script keeps its own copy of the source: a host that reuses its buffer after Compile changes no reported
+// column — of a compile error read afterwards, or of a run's trace.
+func TestScriptSourceBufferReused(t *testing.T) {
+	t.Parallel()
+	buf := []byte(`s := "é"; x := s + nope`)
+	_, err := kavun.NewScript(buf).Compile()
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%v", err)
+	copy(buf, `s := "ab"`) // 'é' (two octets) becomes two characters
+	require.Equal(t, "(main):1:20", ce.Pos().String())
+	require.Equal(t, "(main):1:24", ce.End().String())
+
+	buf = []byte(`s := "é"; x := s.int()`)
+	c, err := kavun.NewScript(buf).Compile()
+	require.NoError(t, err)
+	copy(buf, `s := "ab"`)
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(c.Run(newTestVM(t)), &re))
+	require.Equal(t, "(main):1:18", re.Trace[0].Pos.String())
+}
+
+// An f-string's interpolation is reported where it is written: a compile error's span and a run-time trace point
+// into the script, by character column (not into a synthetic file).
+func TestScriptFStringPositions(t *testing.T) {
+	t.Parallel()
+	_, err := kavun.NewScript([]byte(`s := "日本"; x := f"{s} {1 + nope}"`)).Compile()
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%v", err)
+	require.Equal(t, "(main):1:28", ce.Pos().String())
+	require.Equal(t, "(main):1:32", ce.End().String())
+	require.Equal(t, "Compile Error: unresolved reference 'nope'\n\tat (main):1:28", ce.Error())
+
+	c, err := kavun.NewScript([]byte("s := \"日本\"\nx := f\"{\\\"a\\\"} {s.int()}\"")).Compile()
+	require.NoError(t, err)
+	var re *kavun.RuntimeError
+	require.True(t, errors.As(c.Run(newTestVM(t)), &re))
+	require.Equal(t, "(main):2:19", re.Trace[0].Pos.String())
+
+	_, err = kavun.NewScript([]byte(`x := f"{1 + }"`)).Compile()
+	require.Equal(t, "Parse Error: f-string expression \"1 + \": expected operand, found 'EOF'\n\tat (main):1:13", err.Error())
+}
+
+// newTestVM answers a VM with the default limits.
+func newTestVM(t *testing.T) *vm.VM {
+	t.Helper()
+	machine, err := vm.NewVM(vm.Limits{})
+	require.NoError(t, err)
+	return machine
+}
+
+// diagJSON answers d as its JSON record, decoded into a map: the fields present and their values.
+func diagJSON(t *testing.T, d diag.Diagnostic) map[string]any {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, diag.Write(&buf, d))
+	require.True(t, strings.HasSuffix(buf.String(), "\n") && strings.Count(buf.String(), "\n") == 1, "%q", buf.String())
+	m := map[string]any{}
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &m))
+	return m
+}
+
+// requireKeys holds the record m to exactly the fields keys.
+func requireKeys(t *testing.T, m map[string]any, keys ...string) {
+	t.Helper()
+	got := slices.Sorted(maps.Keys(m))
+	slices.Sort(keys)
+	require.True(t, slices.Equal(keys, got), "fields %q, want %q", got, keys)
+}
+
+// Script.Check parses and compiles as written at O0 and answers the first error as a diagnostic — the error Compile
+// reports, at O0 and at every other level — or nil; it never runs the script.
+func TestScriptCheck(t *testing.T) {
+	t.Parallel()
+	require.True(t, kavun.NewScript([]byte(`x := 1; raise("never run")`)).Check() == nil)
+
+	// a parse error: kind syntax, the offending token's span, a list reports its first error
+	ds := kavun.NewScript([]byte("x := 1 +\ny := )\nz := )")).Check()
+	require.Equal(t, 1, len(ds))
+	d := ds[0]
+	require.Equal(t, diag.PhaseParse, d.Phase)
+	require.Equal(t, "syntax", d.Kind)
+	require.Equal(t, diag.SeverityError, d.Severity)
+	require.Equal(t, "(main)", d.File)
+	require.Equal(t, 2, d.Line)
+	m := diagJSON(t, d)
+	requireKeys(t, m, "severity", "phase", "kind", "message", "file", "line", "col", "end_line", "end_col")
+
+	// a compile error: its kind, the node's span in characters, its hint
+	s := kavun.NewScript([]byte(`s := "ééé"; x := s + zzz_name`))
+	s.SetFileName("app.kvn")
+	ds = s.Check()
+	require.Equal(t, 1, len(ds))
+	d = ds[0]
+	require.Equal(t, diag.PhaseCompile, d.Phase)
+	require.Equal(t, "undefined_variable", d.Kind)
+	require.Equal(t, "unresolved reference 'zzz_name'", d.Message)
+	require.Equal(t, "app.kvn", d.File)
+	require.True(t, d.Line == 1 && d.Col == 22 && d.EndLine == 1 && d.EndCol == 30, "%+v", d)
+	ds = kavun.NewScript([]byte("x := 1\nio.print(x)")).Check()
+	require.Equal(t, 1, len(ds))
+	require.Equal(t, `import it first: io := import("io")`, ds[0].Hint)
+	m = diagJSON(t, ds[0])
+	require.Equal(t, `import it first: io := import("io")`, m["hint"])
+	requireKeys(t, m, "severity", "phase", "kind", "message", "hint", "file", "line", "col", "end_line", "end_col")
+
+	// the same first error Compile reports, at every level: literal-proven refusals included
+	for _, src := range []string{
+		"x := ", `x = 1`, `byte b = 300`, `a, b := [1, 2, 3]`, `int x = 1; x == "a"`, `return 1`,
+		"f := func() {\n\tx := 1\n\tx := 2\n}", `if false { y := nope }`, `import("os")`, `x := 1`,
+	} {
+		ds := kavun.NewScript([]byte(src)).Check()
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O3()} {
+			sc := kavun.NewScript([]byte(src))
+			sc.SetOptimizationConfig(oc)
+			_, err := sc.Compile()
+			require.True(t, reflect.DeepEqual(kavun.Diagnose(err), ds), "%s at %d: %v vs %+v", src, oc.MaxPasses, err, ds)
+		}
+	}
+	// the grant: a world module is refused unless granted
+	ds = kavun.NewScript([]byte(`os := import("os")`)).Check()
+	require.True(t, len(ds) == 1 && ds[0].Kind == "module_not_allowed", "%+v", ds)
+	s = kavun.NewScript([]byte(`os := import("os")`))
+	s.AllowAllModules()
+	require.True(t, s.Check() == nil)
+
+	// the mounts: a module is compiled and checked, its error reported in its own file
+	s = kavun.NewScript([]byte(`v := import("lib/rates").v`))
+	require.NoError(t, s.MountModules("lib", fstest.MapFS{"rates.kvn": {Data: []byte("export v := 1\n")}}))
+	require.True(t, s.Check() == nil)
+	s = kavun.NewScript([]byte(`v := import("lib/rates").v`))
+	require.NoError(t, s.MountModules("lib", fstest.MapFS{"rates.kvn": {Data: []byte("x := 1\nexport v := nope\n")}}))
+	ds = s.Check()
+	require.True(t, len(ds) == 1 && ds[0].Kind == "undefined_variable" && ds[0].Line == 2, "%+v", ds)
+	require.True(t, ds[0].File != "(main)" && strings.Contains(ds[0].File, "rates"), "%+v", ds)
+	ds = kavun.NewScript([]byte(`v := import("lib/rates").v`)).Check()
+	require.True(t, len(ds) == 1 && ds[0].Kind == "module_not_found", "%+v", ds)
+
+	// the bindings: a binding is declared; a refused declaration is a record of its own, with no position
+	s = kavun.NewScript([]byte(`out := limit + 1`), "int limit")
+	require.True(t, s.Check() == nil)
+	ds = kavun.NewScript([]byte(`out := 1`), "len").Check()
+	require.True(t, len(ds) == 1 && ds[0].Phase == diag.PhaseCompile && ds[0].Kind == "host" && ds[0].Line == 0, "%+v", ds)
+	require.Equal(t, `binding "len" is the name of a builtin function`, ds[0].Message)
+	require.Equal(t, "choose another name", ds[0].Hint)
+}
+
+// Diagnose converts a run error into its record: the innermost position, the trace, the category and severity, and
+// the payload of the script's own errors as JSON when it encodes; a load refusal into a load record; a bare engine
+// error into a run record without a position; any other error into nothing.
+func TestDiagnose(t *testing.T) {
+	t.Parallel()
+	require.True(t, kavun.Diagnose(nil) == nil)
+	require.True(t, kavun.Diagnose(errors.New("boom")) == nil)
+	for _, e := range []error{errs.NewHostError("x"), fmt.Errorf("run: %w", errs.NewInternalError("contained panic"))} {
+		ds := kavun.Diagnose(e)
+		require.Equal(t, 1, len(ds), "%v", e)
+		ae := errs.AsError(e)
+		require.True(t, reflect.DeepEqual(diag.Diagnostic{
+			Severity: diag.SeverityError, Phase: diag.PhaseRun, Kind: ae.Kind, Message: ae.Message, Category: "system", Fatal: true,
+		}, ds[0]), "%+v", ds[0])
+		requireKeys(t, diagJSON(t, ds[0]), "severity", "phase", "kind", "message", "file", "category", "fatal")
+	}
+	hinted := errs.NewRecoverableError("invalid_value", "m")
+	hinted.Hint = func() string { return "write it so" }
+	require.Equal(t, "write it so", kavun.Diagnose(hinted)[0].Hint)
+	hinted.Hint = func() string { panic("no") }
+	require.Equal(t, "", kavun.Diagnose(hinted)[0].Hint)
+
+	run := func(src string) error {
+		t.Helper()
+		c, err := kavun.NewScript([]byte(src)).Compile()
+		require.NoError(t, err)
+		err = c.Run(defaultVM())
+		require.Error(t, err)
+		return err
+	}
+	one := func(err error) diag.Diagnostic {
+		t.Helper()
+		ds := kavun.Diagnose(err)
+		require.Equal(t, 1, len(ds), "%v", err)
+		return ds[0]
+	}
+
+	// require with a record: category requirement, the payload as JSON, the trace innermost first
+	d := one(run("f := func() {\n\trequire(false, {code: 42, at: 1.5d})\n}\nf()"))
+	require.Equal(t, diag.PhaseRun, d.Phase)
+	require.Equal(t, "requirement", d.Kind)
+	require.Equal(t, "requirement", d.Category)
+	require.False(t, d.Fatal)
+	require.Equal(t, `{"at":"1.5","code":42}`, string(d.Payload))
+	require.True(t, d.File == "(main)" && d.Line == 2 && d.Col > 0, "%+v", d)
+	require.True(t, len(d.Trace) == 2 && d.Trace[0].Function == "f" && d.Trace[0].Line == 2 && d.Trace[1].Line == 4, "%+v", d.Trace)
+	m := diagJSON(t, d)
+	requireKeys(t, m, "severity", "phase", "kind", "message", "file", "line", "col", "category", "fatal", "trace", "payload")
+	require.Equal(t, false, m["fatal"])
+	require.Equal(t, map[string]any{"code": 42.0, "at": "1.5"}["code"], m["payload"].(map[string]any)["code"])
+	frame := m["trace"].([]any)[0].(map[string]any)
+	requireKeys(t, frame, "function", "file", "line", "col")
+
+	// raise with a record: category user; a payload that does not encode is left out, the message renders it
+	d = one(run(`raise({a: 1, b: "x"})`))
+	require.True(t, d.Kind == "user" && d.Category == "user", "%+v", d)
+	require.Equal(t, `{"a":1,"b":"x"}`, string(d.Payload))
+	d = one(run(`raise({f: func() {}})`))
+	require.True(t, d.Category == "user" && d.Payload == nil && d.Message != "", "%+v", d)
+	_, has := diagJSON(t, d)["payload"]
+	require.False(t, has)
+	d = one(run(`raise("plain")`))
+	require.Equal(t, `"plain"`, string(d.Payload))
+
+	// a runtime kind: its message is its payload, so none
+	d = one(run("x := [1]\ny := x[5]"))
+	require.True(t, d.Kind == "index_out_of_bounds" && d.Category == "runtime" && d.Payload == nil && d.Line == 2, "%+v", d)
+	require.True(t, d.EndLine == 0 && d.EndCol == 0, "%+v", d)
+	// a fatal one: category system, fatal, present in JSON
+	d = one(run("f := undefined; f = func() { return f() + 1 }; f()"))
+	require.True(t, d.Kind == "stack_overflow" && d.Category == "system" && d.Fatal, "%+v", d)
+	require.Equal(t, true, diagJSON(t, d)["fatal"])
+	// a hint
+	d = one(run(`x := "a".uper()`))
+	require.Equal(t, "did you mean upper?", d.Hint)
+
+	// a program decoded from bytecode keeps no source: no column, in the record and its frames
+	c, err := kavun.NewScript([]byte("f := func() {\n\tx := [1]\n\treturn x[3]\n}\nf()")).Compile()
+	require.NoError(t, err)
+	var buf bytes.Buffer
+	require.NoError(t, c.Encode(&buf, nil))
+	data := slices.Clone(buf.Bytes())
+	dc, err := kavun.DecodeCompiled(bytes.NewReader(data), nil)
+	require.NoError(t, err)
+	d = one(dc.Run(defaultVM()))
+	require.True(t, d.Line == 3 && d.Col == 0 && len(d.Trace) == 2 && d.Trace[0].Col == 0, "%+v", d)
+	m = diagJSON(t, d)
+	requireKeys(t, m, "severity", "phase", "kind", "message", "hint", "file", "line", "category", "fatal", "trace")
+	requireKeys(t, m["trace"].([]any)[0].(map[string]any), "function", "file", "line")
+
+	// load refusals: phase load, the sentinel's kind, no position
+	key := vm.HMACSigner(bytes.Repeat([]byte{1}, vm.MinHMACKeyLen))
+	_, err = kavun.DecodeCompiled(bytes.NewReader(data), key)
+	d = one(err)
+	require.True(t, d.Phase == diag.PhaseLoad && d.Kind == "untrusted" && d.Line == 0 && d.File == "", "%+v", d)
+	require.Equal(t, "untrusted bytecode: unsigned, and this application requires a signature", d.Message)
+	requireKeys(t, diagJSON(t, d), "severity", "phase", "kind", "message", "file")
+	_, err = kavun.DecodeCompiled(bytes.NewReader([]byte("nope")), nil)
+	require.Equal(t, "not_bytecode", one(err).Kind)
+	old := slices.Clone(data)
+	old[5] = 0xff // the core version's major: another engine's
+	_, err = kavun.DecodeCompiled(bytes.NewReader(old), nil)
+	require.Equal(t, "incompatible", one(err).Kind)
+	require.Equal(t, "recompile it from its source", one(err).Hint)
+	require.NoError(t, hint.CheckStyle(one(err).Hint))
+	// following the hint: compiled again from its source, the program loads and runs
+	c, err = kavun.NewScript([]byte("f := func() {\n\tx := [1]\n\treturn x[3]\n}\nf()")).Compile()
+	require.NoError(t, err)
+	buf.Reset()
+	require.NoError(t, c.Encode(&buf, nil))
+	dc, err = kavun.DecodeCompiled(bytes.NewReader(buf.Bytes()), nil)
+	require.NoError(t, err)
+	require.Equal(t, "index_out_of_bounds", one(dc.Run(defaultVM())).Kind)
+	require.Equal(t, "", one(fmt.Errorf("%w: x", vm.ErrUntrusted)).Hint) // the other load refusals: none
+	require.Equal(t, "host_version_unset", one(fmt.Errorf("%w: x", vm.ErrHostVersionUnset)).Kind)
+
+	// every kind a diagnostic names is in the registry, in the record's phase
+	for _, k := range []string{"untrusted", "incompatible", "not_bytecode", "host_version_unset"} {
+		info, ok := errs.LookupKind(k)
+		require.True(t, ok && info.Phases == errs.PhaseLoad, k)
+	}
+
+	// a parse error list: the first error only; a compile error wrapped by the host is still found
+	list := parser.ErrorList{{Msg: "first"}, {Msg: "second"}}
+	ds := kavun.Diagnose(fmt.Errorf("load: %w", list))
+	require.True(t, len(ds) == 1 && ds[0].Message == "first" && ds[0].Kind == "syntax", "%+v", ds)
+}
+
+// os.exit(n) ends the run, not the process (D-33): no further statement, no deferred call, no recover() sees it; Run,
+// RunContext and Eval answer *ExitError{n} — no RuntimeError, no diagnostic — and the VM runs again after it. A host's
+// VM.Call answers it too.
+func TestOSExitEndsTheRun(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, src string
+		code      int
+	}{
+		{"top level", `log.push_in_place("a"); import("os").exit(3); log.push_in_place("after")`, 3},
+		{"inside a function", `f := func() { log.push_in_place("a"); import("os").exit(4); log.push_in_place("f after") }; f(); log.push_in_place("after")`, 4},
+		{"a recover()ing region", `
+f := func() any r { defer func() { log.push_in_place("deferred"); r = recover() }(); log.push_in_place("a"); import("os").exit(5) }
+f(); log.push_in_place("after")`, 5},
+		{"the main body's deferred calls", `defer func() { log.push_in_place("deferred") }(); defer func() { recover() }(); log.push_in_place("a"); import("os").exit(0)`, 0},
+		{"inside a deferred call", `
+f := func() { defer func() { log.push_in_place("d2") }(); defer func() { log.push_in_place("a"); import("os").exit(6); log.push_in_place("d1 after") }() }
+f(); log.push_in_place("after")`, 6},
+		{"inside a callback", `[1, 2].for_each(func(x) { log.push_in_place("a"); import("os").exit(7) }); log.push_in_place("after")`, 7},
+		{"a deferred native call", `func() { defer import("os").exit(8); log.push_in_place("a") }(); log.push_in_place("after")`, 8},
+		{"a negative code", `log.push_in_place("a"); import("os").exit(-1)`, -1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := kavun.NewScript([]byte(tt.src), "log")
+			s.SetAllowedModules("os")
+			c, err := s.Compile()
+			require.NoError(t, err)
+			machine, err := vm.NewVM(vm.Limits{})
+			require.NoError(t, err)
+			require.NoError(t, machine.SetAllowedModules("os"))
+			log := core.NewArrayValue(nil, false)
+			require.NoError(t, c.Set("log", log))
+			err = c.Run(machine)
+			var ee *kavun.ExitError
+			require.True(t, errors.As(err, &ee), "%T %v", err, err)
+			require.Equal(t, tt.code, ee.Code)
+			require.Equal(t, fmt.Sprintf("exit status %d", tt.code), err.Error())
+			var re *kavun.RuntimeError
+			require.False(t, errors.As(err, &re), "an exit is no runtime error")
+			require.True(t, kavun.Diagnose(err) == nil, "an exit is no diagnostic")
+			require.Equal(t, `["a"]`, c.MustGet("log").String()) // nothing ran after the exit: no statement, no deferred call
+
+			// the VM runs again
+			ok := kavun.NewScript([]byte(`log.push_in_place("b")`), "log")
+			okc, err := ok.Compile()
+			require.NoError(t, err)
+			out := core.NewArrayValue(nil, false)
+			require.NoError(t, okc.Set("log", out))
+			require.NoError(t, okc.Run(machine))
+			require.Equal(t, `["b"]`, okc.MustGet("log").String())
+		})
+	}
+
+	t.Run("RunContext and Eval", func(t *testing.T) {
+		t.Parallel()
+		s := kavun.NewScript([]byte(`import("os").exit(9)`))
+		s.SetAllowedModules("os")
+		c, err := s.Compile()
+		require.NoError(t, err)
+		machine, err := vm.NewVM(vm.Limits{})
+		require.NoError(t, err)
+		require.NoError(t, machine.SetAllowedModules("os"))
+		err = c.RunContext(context.Background(), machine)
+		var ee *kavun.ExitError
+		require.True(t, errors.As(err, &ee) && ee.Code == 9, "%v", err)
+
+		// Eval grants the pure modules only: os is refused at compile time, so an exit cannot reach it
+		_, err = kavun.Eval(context.Background(), `import("os").exit(2)`, nil)
+		require.True(t, err != nil && !errors.As(err, &ee), "%v", err)
+	})
+
+	t.Run("a host's VM.Call", func(t *testing.T) {
+		t.Parallel()
+		s := kavun.NewScript([]byte(`f = func(n) { import("os").exit(n) }`), "f")
+		s.SetAllowedModules("os")
+		c, err := s.Compile()
+		require.NoError(t, err)
+		machine, err := vm.NewVM(vm.Limits{})
+		require.NoError(t, err)
+		require.NoError(t, machine.SetAllowedModules("os"))
+		require.NoError(t, c.Run(machine))
+		_, err = machine.Call(c.MustGet("f"), []core.Value{core.IntValue(11)})
+		var ee *kavun.ExitError
+		require.True(t, errors.As(err, &ee) && ee.Code == 11, "%T %v", err, err)
+		// the VM is as before the call: the function can be called again
+		_, err = machine.Call(c.MustGet("f"), []core.Value{core.IntValue(12)})
+		require.True(t, errors.As(err, &ee) && ee.Code == 12, "%T %v", err, err)
+	})
 }

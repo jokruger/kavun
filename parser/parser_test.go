@@ -1071,6 +1071,38 @@ func TestParserErrorList(t *testing.T) {
 	list.Add(ast.SourceFilePos{Offset: 10, Line: 1, Column: 10}, "error 1")
 	list.Sort()
 	require.Equal(t, "Parse Error: error 1\n\tat 1:10 (and 2 more errors)", list.Error())
+	require.Equal(t, "Parse Error: error 1\n\tat 1:10 (and 1 more error)", list[:2].Error())
+}
+
+// A parse error is of kind syntax and spans the offending token: End is right after it (exclusive) — the token
+// scanned again from the error's position — and equals Pos at the end of the file or at no token's start.
+func TestParserErrorKindAndEnd(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		src, msg   string
+		start, end string // file:line:col, character columns
+		endOffset  int
+	}{
+		// a one-character token
+		{"f(1, 2) )", "expected statement, found ')'", "test:1:9", "test:1:10", 9},
+		// a multi-character token, after non-ASCII text: columns are characters, offsets octets
+		{"x := \"ééé\" true false", "expected ';', found 'true'", "test:1:12", "test:1:16", 18},
+		// the scanner's own error: an unterminated string spans what was scanned of it
+		{"x := \"abc", "string literal not terminated", "test:1:6", "test:1:10", 9},
+		// at the end of the file: no token, End is Pos
+		{"x := \"ééé\" + ", "expected operand, found 'EOF'", "test:1:14", "test:1:14", 16},
+	}
+	for _, tc := range cases {
+		f := ast.NewFileSet().AddFile("test", -1, len(tc.src))
+		_, err := parser.NewParser(f, []byte(tc.src), nil).ParseFile()
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%s: %v", tc.src, err)
+		require.Equal(t, "syntax", pe.Kind())
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+		require.Equal(t, tc.start, pe.Pos.String(), tc.src)
+		require.Equal(t, tc.end, pe.End.String(), tc.src)
+		require.Equal(t, tc.endOffset, pe.End.Offset, tc.src)
+	}
 }
 
 func TestParseArray(t *testing.T) {
@@ -4456,6 +4488,92 @@ func TestScanner_IntBeforeEllipsis(t *testing.T) {
 			require.Equal(t, w, tok, input)
 		}
 	}
+}
+
+// A reported column counts characters: a valid UTF-8 sequence one, each undecodable octet one (Offset stays the
+// byte offset). The scanner reports every illegal octet, so both land on the same line.
+func TestScanner_CharacterColumns(t *testing.T) {
+	t.Parallel()
+	src := "x := \"\xffé\xff\" // ü"
+	file := ast.NewFileSet().AddFile("test", -1, len(src))
+	var got []ast.SourceFilePos
+	s := parser.NewScanner(file, []byte(src), func(at ast.SourceFilePos, _ string) { got = append(got, at) }, 0)
+	for tok, _, _ := s.Scan(); tok != tokens.EOF; tok, _, _ = s.Scan() {
+	}
+	require.Equal(t, 2, len(got))
+	require.Equal(t, "test:1:7", got[0].String())
+	require.Equal(t, 6, got[0].Offset)
+	require.Equal(t, "test:1:9", got[1].String()) // byte column 10: 'é' is two octets, one character
+	require.Equal(t, 9, got[1].Offset)
+
+	// a position past the line's non-ASCII text, and the end of the file
+	require.Equal(t, 12, file.Position(file.FileSetPos(12)).Column)       // the comment's '/' (byte column 13)
+	require.Equal(t, 16, file.Position(file.FileSetPos(len(src))).Column) // the end, after "ü" (byte column 18)
+
+	// a file whose source is not known (a decoded program's) has positions without a column
+	bare := ast.NewFileSet().AddFile("bare", -1, len(src))
+	require.Equal(t, 0, bare.Position(bare.FileSetPos(9)).Column)
+	require.Equal(t, "bare:1", bare.Position(bare.FileSetPos(9)).String())
+}
+
+// A source whose first octet is illegal — NUL, an undecodable octet, a UTF-16 byte order mark — is a parse error
+// at 1:1, reported from the scanner's constructor, never a panic. A UTF-8 byte order mark at the start of a file
+// is skipped and is no character of line 1.
+func TestParserFirstOctet(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, msg, at string }{
+		{"\x00", "illegal character NUL", "test:1:1"},
+		{"\xff", "illegal UTF-8 encoding", "test:1:1"},
+		{"\xff\xfex\x00 \x00:\x00=\x001\x00", "illegal UTF-8 encoding", "test:1:1"},
+		{"\ufeffx := ", "expected operand, found 'EOF'", "test:1:6"},
+		{"\ufeffx := \"é\" +", "expected operand, found 'EOF'", "test:1:11"},
+	} {
+		f := ast.NewFileSet().AddFile("test", -1, len(tc.src))
+		_, err := parser.NewParser(f, []byte(tc.src), nil).ParseFile()
+		var pe *parser.Error
+		require.True(t, errors.As(err, &pe), "%q: %v", tc.src, err)
+		require.Equal(t, tc.msg, pe.Msg, tc.src)
+		require.Equal(t, tc.at, pe.Pos.String(), tc.src)
+	}
+}
+
+// The expression of an f-string's interpolation is reported where it is written: a parse error inside {…} (one
+// position, the sub-parser's), and every node's position — so a compile error's span and a run-time trace — in the
+// enclosing file, by character column, past non-ASCII text, an escaped quote (\") and inside a dynamic format spec.
+func TestFStringPositions(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ src, msg, at string }{
+		{`s := "日本"; x := f"{s} {1 + }"`, `f-string expression "1 + ": expected operand, found 'EOF'`, "test:1:28"},
+		{`x := f"{\"a\" + \"b\"} {1 + }"`, `f-string expression "1 + ": expected operand, found 'EOF'`, "test:1:29"},
+		{`x := f"{1:>{w +}}"`, `f-string expression "w +": expected operand, found 'EOF'`, "test:1:16"},
+		{`x := f"{1 2}"`, `f-string: unexpected token "2" after expression "1 2"`, "test:1:11"},
+		{"y := 1\nx := f\"é{c ? 1 : 2}\"", `f-string expression "c ? 1 ": there is no '? :' operator`, "test:2:12"},
+	} {
+		f := ast.NewFileSet().AddFile("test", -1, len(tc.src))
+		_, err := parser.NewParser(f, []byte(tc.src), nil).ParseFile()
+		var list parser.ErrorList
+		require.True(t, errors.As(err, &list), "%s: %v", tc.src, err)
+		require.Equal(t, 1, len(list), tc.src)
+		require.Equal(t, tc.msg, list[0].Msg, tc.src)
+		require.Equal(t, tc.at, list[0].Pos.String(), tc.src)
+		require.Equal(t, 1, strings.Count(err.Error(), "\tat "), err.Error())
+	}
+
+	// the nodes: `nope` (and `y` in an escaped-quote interpolation, `w` in a format spec, `s` in a nested f-string)
+	src := `s := "日本"; x := f"{\"a\" + s} {1 + nope:>{w}} {f\"{s}\"}"`
+	set := ast.NewFileSet()
+	f := set.AddFile("test", -1, len(src))
+	file, err := parser.NewParser(f, []byte(src), nil).ParseFile()
+	require.NoError(t, err)
+	parts := file.Stmts[1].(*statement.Assign).RHS[0].(*expression.FString).Parts
+	span := func(n ast.Node) string { return set.Position(n.Pos()).String() + ".." + set.Position(n.End()).String() }
+	require.Equal(t, "test:1:20..test:1:29", span(parts[0].Expr))                          // \"a\" + s
+	require.Equal(t, "test:1:28..test:1:29", span(parts[0].Expr.(*expression.Binary).RHS)) // s
+	require.Equal(t, "test:1:36..test:1:40", span(parts[2].Expr.(*expression.Binary).RHS)) // nope
+	require.Equal(t, "test:1:43..test:1:44", span(parts[2].SpecExprs[0]))                  // w
+	inner := parts[4].Expr.(*expression.FString)
+	require.Equal(t, "test:1:48..test:1:56", span(inner))
+	require.Equal(t, "test:1:52..test:1:53", span(inner.Parts[0].Expr)) // s, in the nested f-string
 }
 
 // parseFirstExpr parses src and answers its first statement's expression, or the parse error.

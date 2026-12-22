@@ -10,6 +10,7 @@ import (
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/vm"
 )
@@ -292,7 +293,7 @@ func (c *Compiler) checkAlias(sc *aliasScope, i int) error {
 		}
 		for _, n := range te.WrittenNames() {
 			if n.Name == s.Name {
-				return c.errorf(typeNameNode{n}, aliasSelfMsg, s.Name)
+				return c.errorf(errs.KindInvalidTypeExpression, typeNameNode{n}, aliasSelfMsg, s.Name)
 			}
 		}
 		sc.expand(te, i)
@@ -312,7 +313,7 @@ func (c *Compiler) checkAlias(sc *aliasScope, i int) error {
 		if refusal(te) == nil {
 			h = hint.Fit("write type " + s.Name + " = " + te.String() + " and declare " + s.Name + " ?x")
 		}
-		return c.errorHint(typeNameNode{ast.TypeName{Name: "?", NamePos: s.SoftPos, NameEnd: s.SoftPos + 1}}, h, "%s", aliasSoftMsg)
+		return c.errorHint(errs.KindInvalidTypeExpression, typeNameNode{ast.TypeName{Name: "?", NamePos: s.SoftPos, NameEnd: s.SoftPos + 1}}, h, "%s", aliasSoftMsg)
 	}
 	err := refusal(s.Type)
 	if !s.Assign.IsValid() {
@@ -320,7 +321,7 @@ func (c *Compiler) checkAlias(sc *aliasScope, i int) error {
 		if err == nil {
 			h = hint.Fit("write type " + s.Name + " = " + s.Type.String())
 		}
-		return c.errorHint(s.Type, h, "%s", aliasAssignMsg)
+		return c.errorHint(errs.KindInvalidTypeExpression, s.Type, h, "%s", aliasAssignMsg)
 	}
 	return err
 }
@@ -336,11 +337,11 @@ func (c *Compiler) typeNameTaken(s *statement.TypeAlias) error {
 	}
 	switch _, isType := core.LookupTypeName(s.Name); {
 	case isType || s.Name == "any":
-		return c.errorf(name, msgs[0], s.Name)
+		return c.errorf(errs.KindInvalidName, name, msgs[0], s.Name)
 	case s.Name == "var":
-		return c.errorf(name, "%s", msgs[1]) // the word the parser refuses where a type is written
+		return c.errorf(errs.KindInvalidName, name, "%s", msgs[1]) // the word the parser refuses where a type is written
 	case s.Name == "_":
-		return c.errorf(name, "%s", msgs[2])
+		return c.errorf(errs.KindInvalidName, name, "%s", msgs[2])
 	}
 	if _, ok := core.LookupModule(s.Name); ok {
 		// a module's name: `type calendar = …` would make calendar.month read as the statement's in one position and
@@ -349,7 +350,7 @@ func (c *Compiler) typeNameTaken(s *statement.TypeAlias) error {
 		if s.Enum != nil {
 			kind = "an enum"
 		}
-		return c.errorf(name, typeModuleNameMsg, s.Name, kind)
+		return c.errorf(errs.KindInvalidName, name, typeModuleNameMsg, s.Name, kind)
 	}
 	return nil
 }
@@ -361,12 +362,12 @@ func (c *Compiler) typeNameTaken(s *statement.TypeAlias) error {
 func (c *Compiler) compileTypeAlias(node *statement.TypeAlias) error {
 	if sym, depth, ok := c.symbolTable.Lookup(node.Name); ok && sym.Scope != ScopeBuiltin && depth <= 1 {
 		name := typeNameNode{ast.TypeName{Name: node.Name, NamePos: node.NamePos, NameEnd: node.NamePos + core.Pos(len(node.Name))}}
-		return c.errorf(name, "'%s' redeclared in this block", node.Name)
+		return c.errorf(errs.KindDuplicateName, name, "'%s' redeclared in this block", node.Name)
 	}
 	if node.Enum != nil {
 		e := c.sb.EnumAt(node.TypePos)
 		if e == nil {
-			return c.errorf(node, "internal error: enum '%s' was not declared", node.Name)
+			return c.errorf(errs.KindInternal, node, "internal error: enum '%s' was not declared", node.Name)
 		}
 		sym := c.symbolTable.DefineAlias(node.Name, []string{node.Name})
 		sym.Enum, sym.EnumPos = e, node.TypePos
@@ -394,7 +395,7 @@ func (c *Compiler) aliasValueError(node ast.Node, sym *Symbol, call bool) error 
 			h = hint.Fit(fmt.Sprintf("write %s(…)", target))
 		}
 	}
-	return c.errorHint(node, h, aliasValueMsg, sym.Name, sym.Name)
+	return c.errorHint(errs.KindNotAValue, node, h, aliasValueMsg, sym.Name, sym.Name)
 }
 
 // aliasCallee answers the type alias the callee of a call names, nil when it names none: a call of an alias is

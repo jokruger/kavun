@@ -143,10 +143,12 @@ func (c *Compiler) lowerDeclarations(node ast.Node) error {
 // name is the declared name (the alias's in slotAlias), "" for an unnamed result.
 func (c *Compiler) checkTypeExpr(te *ast.TypeExpr, s typeSlot, name string) error {
 	if node, h, msg := typeExprRefusal(te, s, name); msg != "" {
+		kind := errs.KindInvalidTypeExpression
 		if n, ok := node.(typeNameNode); ok && msg == fmt.Sprintf(unknownTypeMsg, n.n.Name) {
+			kind = errs.KindUnknownType
 			h = unknownTypeHint(n.n.Name, c.aliases.names(n.n.NamePos)...) // the aliases visible there are candidates too
 		}
-		return c.errorHint(node, h, "%s", msg)
+		return c.errorHint(kind, node, h, "%s", msg)
 	}
 	return nil
 }
@@ -299,7 +301,10 @@ func (c *Compiler) lowerDeclStmt(n *statement.Assign) error {
 	for _, x := range n.LHS { // `module m, module n = …`, `module m = import("x") + 1`: the form declares one name
 		if t, ok := x.(*expression.UnpackTarget); ok && t.Type != nil && !t.Soft && !t.IsRest() && len(t.Type.Names) == 1 &&
 			t.Type.Names[0].Name == value.ModuleName && len(n.RHS) > 0 {
-			return c.errorf(x, moduleDeclFormMsg, t.Name.Name)
+			if len(n.LHS) != 1 || len(n.RHS) != 1 { // several names or values: the form takes one of each
+				return c.errorf(errs.KindAssignmentMismatch, x, moduleDeclFormMsg, t.Name.Name)
+			}
+			return c.errorf(errs.KindInvalidType, x, moduleDeclFormMsg, t.Name.Name) // the value is no import
 		}
 	}
 	for _, x := range n.LHS {
@@ -317,7 +322,7 @@ func (c *Compiler) lowerDeclStmt(n *statement.Assign) error {
 		// a typed name always holds a value of its type: declared bare, it may only be one that may have none
 		for _, x := range n.LHS {
 			if t, ok := x.(*expression.UnpackTarget); ok && t.Type != nil && !t.Type.IsAny() && !t.Soft {
-				return c.errorHint(t, bareTypedHint(n.LHS, t), bareTypedMsg, t.String())
+				return c.errorHint(errs.KindMissingValue, t, bareTypedHint(n.LHS, t), bareTypedMsg, t.String())
 			}
 		}
 	}
@@ -379,7 +384,30 @@ func (c *Compiler) declType(e ast.Expression) (*core.TypeSet, error) {
 // typeSetOf answers the type set of a checked type expression (checkTypeExpr), soft for a '?' name: a name the
 // alias expansion resolved to a script enum (ast.TypeName.Enum) stands for that enum's type, by identity.
 func (c *Compiler) typeSetOf(te *ast.TypeExpr, soft bool) (*core.TypeSet, error) {
-	return typeSetOfEnums(te, soft, c.sb.EnumAt)
+	ts, err := typeSetOfEnums(te, soft, c.sb.EnumAt)
+	var ue *undeclaredEnumError
+	if errors.As(err, &ue) {
+		return nil, c.errorf(errs.KindInternal, te, "%s", ue.Error())
+	}
+	return ts, err
+}
+
+// undeclaredEnumError is typeSetOfEnums' refusal of a name the alias expansion resolved to an enum the program does
+// not declare: a defect of the compiler (an internal error), never of the source.
+type undeclaredEnumError struct{ name string }
+
+func (e *undeclaredEnumError) Error() string {
+	return fmt.Sprintf("enum type %q is not declared", e.name)
+}
+
+// typeSetError is the compile error of a type expression whose type set typeSetOf could not build: err itself when
+// it is one already (an internal error), else err's text, formatted by format, as a compile error of kind at node.
+func (c *Compiler) typeSetError(kind string, node ast.Node, err error, format string, args ...any) error {
+	var ce *CompilerError
+	if errors.As(err, &ce) {
+		return err
+	}
+	return c.errorf(kind, node, format, args...)
 }
 
 // typeSetOf answers the type set of a checked type expression naming no script enum (a host binding's).
@@ -411,7 +439,7 @@ func typeSetOfEnums(te *ast.TypeExpr, soft bool, enumAt func(core.Pos) *core.Enu
 				e = enumAt(n.Enum)
 			}
 			if e == nil {
-				return nil, fmt.Errorf("enum type %q is not declared", n.Name)
+				return nil, &undeclaredEnumError{name: n.Name}
 			}
 			members[i] = core.EnumTypeMember(e)
 			continue
@@ -477,7 +505,7 @@ func (c *Compiler) lowerFunctionType(ft *expression.FunctionType) error {
 			if n := r.Type.Names[0].Name; n != "any" && n != "undefined" && !strings.Contains(n, ".") && !r.Type.Names[0].Enum.IsValid() {
 				if _, ok := core.LookupTypeName(n); !ok {
 					h := namedResultHint(ft, n, c.aliases.names(r.Type.Names[0].NamePos))
-					return c.errorHint(typeNameNode{r.Type.Names[0]}, h, unknownTypeMsg, n)
+					return c.errorHint(errs.KindUnknownType, typeNameNode{r.Type.Names[0]}, h, unknownTypeMsg, n)
 				}
 			}
 		}
@@ -560,7 +588,7 @@ func (c *Compiler) emitTypeCheck(node ast.Node, sym *Symbol, depth int, elements
 		return nil
 	}
 	if depth > maxCount {
-		return c.errorf(node, "too many names in assignment: more than %d", maxCount+1)
+		return c.errorf(errs.KindLimitExceeded, node, "too many names in assignment: more than %d", maxCount+1)
 	}
 	i := c.sb.AddTypeCheck(core.TypeCheck{Set: *sym.Type, Site: symbolSite(sym)})
 	_, err := c.emit(node, NewCheckType(depth, i, elements || sym.Rest)) // a typed rest: each element of an array
@@ -635,7 +663,8 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 			if soft {
 				srcName += " | undefined" // a '?' source: either may be what it holds
 			}
-			return false, c.errorf(node, "%s", core.StoreTypeError(site, ts, srcName).Message)
+			e := core.StoreTypeError(site, ts, srcName) // the run-time refusal: invalid_type, or invalid_argument_type at a parameter
+			return false, c.errorf(e.Kind, node, "%s", e.Message)
 		}
 		return false, nil
 	}
@@ -697,7 +726,8 @@ func (c *Compiler) staticRestStore(sym *Symbol, e ast.Expression, node ast.Node)
 	if got == "" {
 		return nil
 	}
-	return c.errorf(node, "%s", errs.NewTypedRestError(name, got).Message)
+	re := errs.NewTypedRestError(name, got)
+	return c.errorf(re.Kind, node, "%s", re.Message)
 }
 
 // storeError is the compile error of a store the compiler proved refused: the run-time refusal's message and hint.
@@ -707,9 +737,9 @@ func (c *Compiler) storeError(node ast.Node, err error) error {
 		if e.Hint != nil {
 			h = e.Hint()
 		}
-		return c.errorHint(node, h, "%s", e.Message)
+		return c.errorHint(e.Kind, node, h, "%s", e.Message)
 	}
-	return c.errorf(node, "%s", err.Error())
+	return c.errorf(errs.KindInternal, node, "%s", err.Error())
 }
 
 // constantValue answers the value of e when the compiler knows it: a scalar literal, or an expression of scalar
@@ -806,7 +836,7 @@ func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
 	} else if h == "" {
 		h = c.calendarNumberHint(node, l, r)
 	}
-	return c.errorHint(operatorNode{node}, h, equalTypesMsg, node.Token.String(), ln, rn)
+	return c.errorHint(errs.KindImpossibleComparison, operatorNode{node}, h, equalTypesMsg, node.Token.String(), ln, rn)
 }
 
 // operatorNode positions an error at a binary expression's operator.
@@ -1151,7 +1181,7 @@ func (c *Compiler) checkEmptyBody(f *expression.Function) error {
 		}
 	}
 	if k > 1 {
-		return c.errorf(f.Body, noResultsAtEndMsg, k)
+		return c.errorf(errs.KindResultCount, f.Body, noResultsAtEndMsg, k)
 	}
 	if results[0].Type.IsAny() || (len(results[0].Type.Names) == 1 && results[0].Type.Names[0].Name == "undefined") {
 		return nil
@@ -1160,5 +1190,5 @@ func (c *Compiler) checkEmptyBody(f *expression.Function) error {
 	if err != nil {
 		return nil // an unknown type: checkTypeExpr reports it
 	}
-	return c.errorf(f.Body, typedAtEndMsg, ts.String())
+	return c.errorf(errs.KindResultCount, f.Body, typedAtEndMsg, ts.String())
 }

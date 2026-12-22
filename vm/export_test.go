@@ -1,5 +1,7 @@
 package vm
 
+import bc "github.com/jokruger/kavun/core/bytecode"
+
 // StaleRefs answers where the VM still references what the run has left: the stack slots at or above sp holding a
 // reference (a vacated slot may keep a scalar — an int, a bool — which references nothing), and the frames at or
 // above framesIndex that still hold a function, free variables, deferred calls, an in-flight error or an owner. Both
@@ -28,3 +30,13 @@ func (v *VM) Walks() int {
 func (v *VM) Roots() int {
 	return len(v.roots)
 }
+
+// DisasmDecodes reports whether the disassembler decodes op's operands itself rather than listing all three raw.
+func DisasmDecodes(op bc.Opcode) bool {
+	d := disassembler{b: &Bytecode{}}
+	_, _, ok := d.decodeKnown(&unitInfo{}, bc.Instruction{Op: op})
+	return ok
+}
+
+// DisasmRegexLiteral is the disassembler's spelling of a static regex pattern.
+var DisasmRegexLiteral = regexLiteral

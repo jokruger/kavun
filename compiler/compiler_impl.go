@@ -45,7 +45,7 @@ type loop struct {
 // compileExpression compiles node; name is the static name path node is bound to ("" = none, see CompileNode).
 func (c *Compiler) compileExpression(node ast.Expression, name string, read, asValue bool) (err error) {
 	if declarationLeft(node) {
-		return c.errorf(node, "internal error: a declaration was not lowered")
+		return c.errorf(errs.KindInternal, node, "internal error: a declaration was not lowered")
 	}
 	switch node := node.(type) {
 	case *scalar.Undefined:
@@ -123,7 +123,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 		i, rerr := c.addStaticRegex(node.Pattern, node.Compiled)
 		if rerr != nil {
 			// the parser compiled the pattern already; a node built otherwise is refused here
-			return c.errorf(node, "illegal regex literal: %s", rerr.Error())
+			return c.errorf(errs.KindInternal, node, "illegal regex literal: %s", rerr.Error())
 		}
 		_, err = c.emit(node, NewLoadStaticRegex(i))
 		if err != nil {
@@ -328,7 +328,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 			}
 		}
 		if len(node.Args) > maxCallArgs {
-			return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(node.Args), maxCallArgs)
+			return c.errorf(errs.KindLimitExceeded, node, "too many arguments in function call: %d (max: %d)", len(node.Args), maxCallArgs)
 		}
 		_, err = c.emitAt(node, node.LParen, NewCallFunction(len(node.Args), node.Ellipsis.IsValid()))
 		if err != nil {
@@ -362,7 +362,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 			}
 		}
 		if len(node.Args) > maxMemberArgs {
-			return c.errorf(node, "too many arguments in member call: %d (max: %d)", len(node.Args), maxMemberArgs)
+			return c.errorf(errs.KindLimitExceeded, node, "too many arguments in member call: %d (max: %d)", len(node.Args), maxMemberArgs)
 		}
 		i := c.addStaticString(node.MethodName)
 		_, err = c.emitAt(node, node.MethodPos, NewCallMember(len(node.Args), member.Lookup(node.MethodName), i, node.Ellipsis.IsValid()))
@@ -387,7 +387,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 		return c.compileIdentifier(node, read, asValue)
 
 	default:
-		return c.errorf(node, "unknown expression type: %T", node)
+		return c.errorf(errs.KindInternal, node, "unknown expression type: %T", node)
 	}
 
 	return nil
@@ -395,7 +395,7 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 
 func (c *Compiler) compileStatement(node ast.Statement) (err error) {
 	if declarationLeft(node) {
-		return c.errorf(node, "internal error: a declaration was not lowered")
+		return c.errorf(errs.KindInternal, node, "internal error: a declaration was not lowered")
 	}
 	switch node := node.(type) {
 
@@ -453,7 +453,7 @@ func (c *Compiler) compileStatement(node ast.Statement) (err error) {
 		// do nothing
 
 	default:
-		return c.errorf(node, "unknown statement type: %T", node)
+		return c.errorf(errs.KindInternal, node, "unknown statement type: %T", node)
 	}
 
 	return nil
@@ -479,7 +479,7 @@ func (c *Compiler) compileUnaryExpr(node *expression.Unary) (err error) {
 	case tokens.Add:
 		_, err = c.emitAt(node, node.TokenPos, NewUnaryPlus())
 	default:
-		return c.errorf(node, "invalid unary operator: %s", node.Token.String())
+		return c.errorf(errs.KindInternal, node, "invalid unary operator: %s", node.Token.String())
 	}
 
 	return err
@@ -555,7 +555,7 @@ func (c *Compiler) compileBinaryExpr(node *expression.Binary) (err error) {
 	case tokens.In:
 		_, err = c.emitAt(node, node.TokenPos, NewContains())
 	default:
-		return c.errorf(node, "invalid binary operator: %s", node.Token.String())
+		return c.errorf(errs.KindInternal, node, "invalid binary operator: %s", node.Token.String())
 	}
 
 	return err
@@ -725,13 +725,13 @@ func (c *Compiler) compileIdentifier(node *expression.Identifier, read, asValue 
 func (c *Compiler) compileRangeExpr(node *expression.Range) (err error) {
 	for _, e := range []ast.Expression{node.Low, node.High, node.Step} {
 		if e != nil && isBarePlaceholder(e) {
-			return c.errorHint(e, "write a lambda, or a slice x[lo:hi] with the placeholder as its bound",
+			return c.errorHint(errs.KindMisplaced, e, "write a lambda, or a slice x[lo:hi] with the placeholder as its bound",
 				"a placeholder cannot stand inside a range (lo..hi, lo..hi:step)")
 		}
 	}
 	sym, ok := c.symbolTable.ResolveBuiltin("range")
 	if !ok {
-		return c.errorf(node, "unresolved reference 'range'")
+		return c.errorf(errs.KindUndefinedVariable, node, "unresolved reference 'range'")
 	}
 	if _, err = c.emit(node, NewLoadBuiltinFunction(sym.Index)); err != nil {
 		return err
@@ -838,7 +838,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 			continue
 		}
 		if seen[p.Name] {
-			return c.errorf(p, "'%s' used more than once in parameters", p.Name)
+			return c.errorf(errs.KindDuplicateName, p, "'%s' used more than once in parameters", p.Name)
 		}
 		seen[p.Name] = true
 	}
@@ -858,7 +858,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		}
 		ts, err := c.typeSetOf(d.Type, d.Soft)
 		if err != nil {
-			return c.errorf(d.Type, "%s", err.Error())
+			return c.typeSetError(errs.KindInvalidTypeExpression, d.Type, err, "%s", err.Error())
 		}
 		if node.Type.Params.VarArgs && i == len(node.Type.Params.List)-1 {
 			ts.Soft = false // a rest takes no '?': each extra argument is a value
@@ -880,7 +880,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 	// by name in the body, and is answered by a bare `return`, the end of the body and a recovered raise — one as
 	// is, several as an array.
 	if len(node.Type.Results) > maxResults {
-		return c.errorf(node, "too many function results: %d (max: %d)", len(node.Type.Results), maxResults)
+		return c.errorf(errs.KindLimitExceeded, node, "too many function results: %d (max: %d)", len(node.Type.Results), maxResults)
 	}
 	numParams := len(params)
 	for _, r := range node.Type.Results {
@@ -889,17 +889,17 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		}
 		rn := r.Name.Name
 		if rn == "_" {
-			return c.errorf(r.Name, "named result cannot be '_'")
+			return c.errorf(errs.KindInvalidName, r.Name, "named result cannot be '_'")
 		}
 		// Disallow shadowing parameters and another result.
 		for _, p := range node.Type.Params.List {
 			if p.Name == rn {
-				return c.errorf(r.Name, "named result %q conflicts with parameter name", rn)
+				return c.errorf(errs.KindDuplicateName, r.Name, "named result %q conflicts with parameter name", rn)
 			}
 		}
 		for _, other := range c.results.named {
 			if other.Name == rn {
-				return c.errorf(r.Name, "named result %q declared twice", rn)
+				return c.errorf(errs.KindDuplicateName, r.Name, "named result %q declared twice", rn)
 			}
 		}
 		s := c.symbolTable.Define(rn)
@@ -908,7 +908,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 			// a typed named result: every store into it is checked, as a result's ("(f) result r expects …")
 			ts, err := c.typeSetOf(r.Type, r.Soft)
 			if err != nil {
-				return c.errorf(r.Type, "%s", err.Error())
+				return c.typeSetError(errs.KindInvalidTypeExpression, r.Type, err, "%s", err.Error())
 			}
 			s.Type, s.Result = ts, c.results.fname
 			if r.Value == nil && !r.Soft {
@@ -920,7 +920,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 			}
 		}
 		if s.Index != numParams+len(c.results.named) {
-			return c.errorf(node, "internal error: named result %q in local slot %d, expected %d", rn, s.Index,
+			return c.errorf(errs.KindInternal, node, "internal error: named result %q in local slot %d, expected %d", rn, s.Index,
 				numParams+len(c.results.named))
 		}
 		c.results.named = append(c.results.named, s)
@@ -1021,11 +1021,11 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 
 	l := len(node.Type.Params.List)
 	if l > maxParams {
-		return c.errorf(node, "too many function parameters: %d (max: %d)", l, maxParams)
+		return c.errorf(errs.KindLimitExceeded, node, "too many function parameters: %d (max: %d)", l, maxParams)
 	}
 	sig, err := parameterSignature(node.Type.Params)
 	if err != nil {
-		return c.errorf(node, "internal error: parameter list %s: %v", node.Type.Params.String(), err)
+		return c.errorf(errs.KindInternal, node, "internal error: parameter list %s: %v", node.Type.Params.String(), err)
 	}
 	cf := core.CompiledFunction{FunctionProto: &core.FunctionProto{
 		Instructions:  instructions,
@@ -1040,7 +1040,7 @@ func (c *Compiler) compileFunctionExpr(node *expression.Function, name string) (
 		ParamChecks:   paramChecks,
 	}}
 	if len(freeSymbols) > maxFreeVars {
-		return c.errorf(node, "too many captured variables: %d (max: %d)", len(freeSymbols), maxFreeVars)
+		return c.errorf(errs.KindLimitExceeded, node, "too many captured variables: %d (max: %d)", len(freeSymbols), maxFreeVars)
 	}
 	if len(freeSymbols) > 0 {
 		i := c.addStaticCompiledFunction(cf)
@@ -1137,7 +1137,7 @@ func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
 	}
 	outer := c.symbolTable.DefinedOutside(name)
 	if outer == nil || outer.Scope == ScopeAlias { // an outer type alias is no value to read
-		return c.errorf(node, "%s: '%s' here is the %s", rule, name, what)
+		return c.errorf(errs.KindForwardReference, node, "%s: '%s' here is the %s", rule, name, what)
 	}
 	other := "outer " + name
 	if outer.Scope == ScopeBuiltin {
@@ -1148,7 +1148,7 @@ func (c *Compiler) laterParamError(node ast.Node, sym *Symbol) error {
 		slot = "result"
 	}
 	h := hint.Fit("rename the " + slot + " " + name + " to read the " + other + " here")
-	return c.errorHint(node, h, "'%s' here is the %s, not the %s: %s", name, what, other, rule)
+	return c.errorHint(errs.KindForwardReference, node, h, "'%s' here is the %s, not the %s: %s", name, what, other, rule)
 }
 
 // funcResults is the result declaration of the function being compiled: the results as written, the symbols of
@@ -1204,7 +1204,7 @@ func (c *Compiler) resultChecks(ft *expression.FunctionType) error {
 		}
 		ts, err := c.typeSetOf(r.Type, false)
 		if err != nil {
-			return c.errorf(r.Type, "%s", err.Error())
+			return c.typeSetError(errs.KindInvalidTypeExpression, r.Type, err, "%s", err.Error())
 		}
 		site := unnamedResultSite(c.results.fname, i, len(ft.Results))
 		c.results.checks[i] = &resultCheck{set: *ts, site: site, index: c.sb.AddTypeCheck(core.TypeCheck{Set: *ts, Site: site})}
@@ -1407,7 +1407,7 @@ func (c *Compiler) moduleAllowed(def *core.ModuleDef) bool {
 
 func (c *Compiler) compileImportExpr(node *expression.Import, read, asValue bool) (err error) {
 	if node.ModuleName == "" {
-		return c.errorf(node, "empty module name")
+		return c.errorf(errs.KindModuleNotFound, node, "empty module name")
 	}
 	if _, ok := core.LookupModule(node.ModuleName); ok {
 		if err := c.builtinCollision(node); err != nil {
@@ -1422,7 +1422,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import, read, asValue bool
 
 	if def, ok := core.LookupModule(node.ModuleName); ok { // builtin module
 		if !c.moduleAllowed(def) {
-			return c.errorHint(node, core.ModuleGrantHint(node.ModuleName, false)(), "module '%s' is not allowed to import", node.ModuleName)
+			return c.errorHint(errs.KindModuleNotAllowed, node, core.ModuleGrantHint(node.ModuleName, false)(), "module '%s' is not allowed to import", node.ModuleName)
 		}
 
 		_, err = c.emit(node, NewImportBuiltinModule(int(def.Type)))
@@ -1437,7 +1437,7 @@ func (c *Compiler) compileImportExpr(node *expression.Import, read, asValue bool
 		}
 		// the first import in a run runs the body and caches the module; every later one answers the cached module
 		if m.slot > math.MaxUint16 {
-			return c.errorf(node, "too many source modules: %d", m.slot+1)
+			return c.errorf(errs.KindLimitExceeded, node, "too many source modules: %d", m.slot+1)
 		}
 		i := c.addStaticCompiledFunction(m.body)
 		if _, err = c.emit(node, NewImportModule(m.slot, i)); err != nil {
@@ -1541,7 +1541,7 @@ func (c *Compiler) compileForStmt(stmt *statement.For) (err error) {
 func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 	// A name appears once per binding list ('_' may repeat); the single-variable form pads the other with '_'.
 	if k := stmt.Key.String(); k != "_" && k == stmt.Value.String() {
-		return c.errorf(stmt.Value, "'%s' used more than once in for-in", k)
+		return c.errorf(errs.KindDuplicateName, stmt.Value, "'%s' used more than once in for-in", k)
 	}
 
 	c.symbolTable = c.symbolTable.Fork(true)
@@ -1616,11 +1616,11 @@ func (c *Compiler) compileForInStmt(stmt *statement.ForIn) error {
 	// the declared types of the names (`for i, string s in xs`): each step's store is checked
 	keyType, err := c.forInType(stmt.KeyDecl)
 	if err != nil {
-		return c.errorf(stmt.Key, "internal error: %v", err)
+		return c.typeSetError(errs.KindInternal, stmt.Key, err, "internal error: %v", err)
 	}
 	valueType, err := c.forInType(stmt.ValueDecl)
 	if err != nil {
-		return c.errorf(stmt.Value, "internal error: %v", err)
+		return c.typeSetError(errs.KindInternal, stmt.Value, err, "internal error: %v", err)
 	}
 
 	// assign key variable
@@ -1806,7 +1806,7 @@ func (c *Compiler) compileBranchStmt(node *statement.Branch) (err error) {
 	case tokens.Break:
 		curLoop := c.currentLoop()
 		if curLoop == nil {
-			return c.errorf(node, "break not allowed outside loop")
+			return c.errorf(errs.KindMisplaced, node, "break not allowed outside loop")
 		}
 		pos, err := c.emit(node, NewJump(0))
 		if err != nil {
@@ -1816,7 +1816,7 @@ func (c *Compiler) compileBranchStmt(node *statement.Branch) (err error) {
 	case tokens.Continue:
 		curLoop := c.currentLoop()
 		if curLoop == nil {
-			return c.errorf(node, "continue not allowed outside loop")
+			return c.errorf(errs.KindMisplaced, node, "continue not allowed outside loop")
 		}
 		pos, err := c.emit(node, NewJump(0))
 		if err != nil {
@@ -1865,10 +1865,10 @@ func (c *Compiler) compileBlockStmt(node *statement.Block) (err error) {
 // refuses: a compile error. A named result's own stores are checked, so answering it needs no check.
 func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	if c.moduleName != "" && c.scopeIndex == 0 {
-		return c.errorf(node, "%s", moduleReturnMsg) // a module's body answers its exports
+		return c.errorf(errs.KindMisplaced, node, "%s", moduleReturnMsg) // a module's body answers its exports
 	}
 	if c.symbolTable.Parent(true) == nil {
-		return c.errorf(node, "return not allowed outside function")
+		return c.errorf(errs.KindMisplaced, node, "return not allowed outside function")
 	}
 
 	var k int
@@ -1880,19 +1880,19 @@ func (c *Compiler) compileReturnStmt(node *statement.Return) (err error) {
 	spread := node.Ellipsis.IsValid()
 	switch {
 	case c.results != nil && c.results.noValue && spread:
-		return c.errorf(node, noValueSpreadMsg)
+		return c.errorf(errs.KindResultCount, node, noValueSpreadMsg)
 	case c.results != nil && c.results.noValue && m > 0:
-		return c.errorf(node, noValueReturnMsg, m)
+		return c.errorf(errs.KindResultCount, node, noValueReturnMsg, m)
 	case k == 1 && m == 0 && len(named) == 0 && c.results.checks[0] != nil:
-		return c.errorHint(node, "return a value: return …", bareTypedReturnMsg, c.results.checks[0].set.String())
+		return c.errorHint(errs.KindResultCount, node, "return a value: return …", bareTypedReturnMsg, c.results.checks[0].set.String())
 	case spread && k == 1:
-		return c.errorf(node, oneResultSpreadMsg)
+		return c.errorf(errs.KindResultCount, node, oneResultSpreadMsg)
 	case k == 1 && m > 1:
-		return c.errorf(node, oneResultMsg, m)
+		return c.errorf(errs.KindResultCount, node, oneResultMsg, m)
 	case k > 1 && !spread && m == 0 && len(named) == 0:
-		return c.errorf(node, bareUnnamedReturnMsg, k, k)
+		return c.errorf(errs.KindResultCount, node, bareUnnamedReturnMsg, k, k)
 	case k > 1 && !spread && m > 0 && m != k:
-		return c.errorf(node, resultCountMsg, k, k, m)
+		return c.errorf(errs.KindResultCount, node, resultCountMsg, k, k, m)
 	}
 
 	if m == 0 {
@@ -1993,10 +1993,10 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			}
 		}
 		if call.Ellipsis.IsValid() {
-			return c.errorf(node, "defer with spread argument is not supported")
+			return c.errorf(errs.KindNotImplemented, node, "defer with spread argument is not supported")
 		}
 		if len(call.Args) > maxCallArgs {
-			return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(call.Args), maxCallArgs)
+			return c.errorf(errs.KindLimitExceeded, node, "too many arguments in function call: %d (max: %d)", len(call.Args), maxCallArgs)
 		}
 		// the defer statement is the deferred call's trace line
 		_, err = c.emitAt(node, node.Pos(), NewDefer(len(call.Args)))
@@ -2015,10 +2015,10 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 				}
 			}
 			if call.Ellipsis.IsValid() {
-				return c.errorf(node, "defer with spread argument is not supported")
+				return c.errorf(errs.KindNotImplemented, node, "defer with spread argument is not supported")
 			}
 			if len(call.Args) > maxCallArgs {
-				return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(call.Args), maxCallArgs)
+				return c.errorf(errs.KindLimitExceeded, node, "too many arguments in function call: %d (max: %d)", len(call.Args), maxCallArgs)
 			}
 			_, err = c.emitAt(node, node.Pos(), NewDefer(len(call.Args)))
 			return err
@@ -2039,10 +2039,10 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			}
 		}
 		if call.Ellipsis.IsValid() {
-			return c.errorf(node, "defer with spread argument is not supported")
+			return c.errorf(errs.KindNotImplemented, node, "defer with spread argument is not supported")
 		}
 		if len(call.Args) > maxMemberArgs {
-			return c.errorf(node, "too many arguments in member call: %d (max: %d)", len(call.Args), maxMemberArgs)
+			return c.errorf(errs.KindLimitExceeded, node, "too many arguments in member call: %d (max: %d)", len(call.Args), maxMemberArgs)
 		}
 		i := c.addStaticString(call.MethodName)
 		_, err = c.emitAt(node, node.Pos(), NewDeferMember(len(call.Args), member.Lookup(call.MethodName), i))
@@ -2050,7 +2050,7 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 			return err
 		}
 	default:
-		return c.errorf(node, "defer expression must be a call")
+		return c.errorf(errs.KindMisplaced, node, "defer expression must be a call")
 	}
 
 	return nil
@@ -2059,7 +2059,7 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []ast.Expression, op token.Token) error {
 	for _, l := range lhs {
 		if slot := softTarget(l); slot != nil {
-			return c.errorf(slot, "cannot assign to the soft slot %s: '?' marks a read only", l.String())
+			return c.errorf(errs.KindInvalidAssignmentTarget, slot, "cannot assign to the soft slot %s: '?' marks a read only", l.String())
 		}
 		if err := c.enumElementWrite(l); err != nil {
 			return err // status.a = 1, cal.month.may = 1
@@ -2075,12 +2075,12 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	// a typed declaration of one name (`int x = e`, `int ?x`): the name, declared with its type
 	var declTS *core.TypeSet
 	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 && numRHS != 1 && t.Type != nil && !t.IsRest() {
-		return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
+		return c.errorf(errs.KindAssignmentMismatch, node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
 	}
 	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 && numRHS == 1 && t.Type != nil && !t.IsRest() {
 		ts, err := c.declType(t)
 		if err != nil {
-			return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
+			return c.typeSetError(errs.KindInternal, t, err, "internal error: type %s: %v", t.Type.String(), err)
 		}
 		if ts != nil {
 			declTS = ts
@@ -2089,7 +2089,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	}
 	if t, ok := lhs[0].(*expression.UnpackTarget); ok && numLHS == 1 {
 		if !t.IsRest() {
-			return c.errorf(t, "cannot assign to %s: '?' marks a soft target of a destructuring list (a, ?b := v); a single target is never soft", t.String())
+			return c.errorf(errs.KindInvalidAssignmentTarget, t, "cannot assign to %s: '?' marks a soft target of a destructuring list (a, ?b := v); a single target is never soft", t.String())
 		}
 		if numRHS == 1 {
 			return c.compileUnpackStmt(node, lhs, rhs, op) // `...rest := v`: a list of one target
@@ -2098,7 +2098,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	switch {
 	case numLHS > 1 && numRHS > 1:
 		if numLHS != numRHS {
-			return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
+			return c.errorf(errs.KindAssignmentMismatch, node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
 		}
 		if err := c.parallelModuleError(lhs, rhs, op); err != nil {
 			return err
@@ -2107,7 +2107,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	case numLHS > 1: // numRHS == 1
 		return c.compileUnpackStmt(node, lhs, rhs, op)
 	case numRHS > 1: // numLHS == 1
-		return c.errorf(node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
+		return c.errorf(errs.KindAssignmentMismatch, node, "assignment mismatch: %d name(s) on the left, %d value(s) on the right", numLHS, numRHS)
 	}
 
 	if isMultiWriteTarget(lhs[0]) {
@@ -2122,7 +2122,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 	ident, hasSelector := assignTargetRoot(lhs[0])
 	if ident == "" {
 		// a slice, a call, a literal: nothing a write can reach (a slice is a read only — there is no slice write)
-		return c.errorf(lhs[0], "%s", unrootedTargetMessage(lhs[0]))
+		return c.errorf(errs.KindInvalidAssignmentTarget, lhs[0], "%s", unrootedTargetMessage(lhs[0]))
 	}
 
 	if ident == "_" && !hasSelector && (op == tokens.Assign || op == tokens.Define) {
@@ -2137,7 +2137,7 @@ func (c *Compiler) compileAssignStmt(node ast.Node, opPos core.Pos, lhs, rhs []a
 
 	if op == tokens.Define && hasSelector {
 		// using selector on new variable does not make sense
-		return c.errorf(node, "operator ':=' not allowed with selector")
+		return c.errorf(errs.KindInvalidAssignmentOperator, node, "operator ':=' not allowed with selector")
 	}
 
 	_, isFunc := rhs[0].(*expression.Function)
@@ -2308,7 +2308,7 @@ func (c *Compiler) markCompoundRead(target ast.Expression) {
 func (c *Compiler) compileIndexList(node *expression.IndexList) error {
 	n := len(node.Items)
 	if n > maxKeyItems {
-		return c.errorf(node, "too many items in a key list: %d (max: %d)", n, maxKeyItems)
+		return c.errorf(errs.KindLimitExceeded, node, "too many items in a key list: %d (max: %d)", n, maxKeyItems)
 	}
 	keys, names, soft := make([]ast.Node, n), make([]string, n), make([]bool, n)
 	for i, it := range node.Items {
@@ -2372,7 +2372,7 @@ func (c *Compiler) compileIndexList(node *expression.IndexList) error {
 // read as the selector x.a / x.?b reads it.
 func (c *Compiler) compileNameList(node *expression.NameList) error {
 	if len(node.Names) > maxKeyItems {
-		return c.errorf(node, "too many names in a name form: %d (max: %d)", len(node.Names), maxKeyItems)
+		return c.errorf(errs.KindLimitExceeded, node, "too many names in a name form: %d (max: %d)", len(node.Names), maxKeyItems)
 	}
 	keys, spelled, soft := make([]ast.Node, len(node.Names)), make([]string, len(node.Names)), make([]bool, len(node.Names))
 	for i, n := range node.Names {
@@ -2419,16 +2419,16 @@ func isMultiWriteTarget(e ast.Expression) bool {
 func (c *Compiler) compileMultiWriteStmt(node ast.Node, target, rhs ast.Expression, op token.Token) error {
 	switch {
 	case op == tokens.Define:
-		return c.errorHint(node, "write '=' instead of ':='",
+		return c.errorHint(errs.KindInvalidAssignmentOperator, node, "write '=' instead of ':='",
 			"cannot use ':=' with the key list %s: a multi-write writes the parts of an existing value", target.String())
 	case op == tokens.QuestionAssign:
-		return c.errorf(node, "cannot use '?=' with the key list %s: a conditional assignment writes one part (x[k] ?= v)", target.String())
+		return c.errorf(errs.KindInvalidAssignmentOperator, node, "cannot use '?=' with the key list %s: a conditional assignment writes one part (x[k] ?= v)", target.String())
 	case op != tokens.Assign:
 		spelled := op.String()
 		if inc, ok := node.(*statement.IncDec); ok {
 			spelled = inc.Token.String()
 		}
-		return c.errorf(node, "cannot use '%s' with the key list %s: a multi-write takes '=' only", spelled, target.String())
+		return c.errorf(errs.KindInvalidAssignmentOperator, node, "cannot use '%s' with the key list %s: a multi-write takes '=' only", spelled, target.String())
 	}
 
 	var recv ast.Expression
@@ -2436,17 +2436,17 @@ func (c *Compiler) compileMultiWriteStmt(node ast.Node, target, rhs ast.Expressi
 	case *expression.IndexList:
 		recv = t.Expr
 		if len(t.Items) > maxKeyItems {
-			return c.errorf(target, "too many items in a key list: %d (max: %d)", len(t.Items), maxKeyItems)
+			return c.errorf(errs.KindLimitExceeded, target, "too many items in a key list: %d (max: %d)", len(t.Items), maxKeyItems)
 		}
 	case *expression.NameList:
 		recv = t.Expr
 		if len(t.Names) > maxKeyItems {
-			return c.errorf(target, "too many names in a name form: %d (max: %d)", len(t.Names), maxKeyItems)
+			return c.errorf(errs.KindLimitExceeded, target, "too many names in a name form: %d (max: %d)", len(t.Names), maxKeyItems)
 		}
 	}
 	ident, _ := assignTargetRoot(recv)
 	if ident == "" {
-		return c.errorf(target, "cannot assign to %s: the target must be a variable, or an index or a selector rooted at one", target.String())
+		return c.errorf(errs.KindInvalidAssignmentTarget, target, "cannot assign to %s: the target must be a variable, or an index or a selector rooted at one", target.String())
 	}
 	if _, err := c.resolveAssignSymbol(node, ident, op, true, false, nil); err != nil {
 		return err
@@ -2455,7 +2455,7 @@ func (c *Compiler) compileMultiWriteStmt(node ast.Node, target, rhs ast.Expressi
 	// what literals prove: a key list of plain keys (no list can hide in a literal key) against an array literal
 	if keys, ok := literalKeyCount(target); ok && c.checksLiterals() {
 		if arr, ok := rhs.(*composite.Array); ok && int64(len(arr.Elements)) != keys {
-			return c.errorf(rhs, "%s", errs.NewMultiWriteCountError(keys, fmt.Sprintf("array of length %d", len(arr.Elements))).Message)
+			return c.errorf(errs.KindUnpackCount, rhs, "%s", errs.NewMultiWriteCountError(keys, fmt.Sprintf("array of length %d", len(arr.Elements))).Message)
 		}
 	}
 
@@ -2547,7 +2547,7 @@ func (c *Compiler) checkModuleKeys(recv ast.Expression, keys []ast.Node, names [
 	}
 	for i, name := range names {
 		if !soft[i] && name != "" && !def.HasMember(name) {
-			return c.errorHint(keys[i], removedModuleMemberHint(def.Name, name), "module '%s' has no member '%s'", def.Name, name)
+			return c.errorHint(errs.KindUnknownMember, keys[i], removedModuleMemberHint(def.Name, name), "module '%s' has no member '%s'", def.Name, name)
 		}
 	}
 	return nil
@@ -2638,7 +2638,7 @@ func (c *Compiler) compileSoftMethodCall(node *expression.MethodCall) error {
 		}
 	}
 	if len(node.Args) > maxCallArgs {
-		return c.errorf(node, "too many arguments in function call: %d (max: %d)", len(node.Args), maxCallArgs)
+		return c.errorf(errs.KindLimitExceeded, node, "too many arguments in function call: %d (max: %d)", len(node.Args), maxCallArgs)
 	}
 	_, err := c.emitAt(node, node.LParen, NewCallFunction(len(node.Args), node.Ellipsis.IsValid()))
 	return err
@@ -2651,10 +2651,10 @@ func (c *Compiler) compileSoftMethodCall(node *expression.MethodCall) error {
 func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, rhs ast.Expression) error {
 	ident, hasSelector := assignTargetRoot(target)
 	if ident == "" {
-		return c.errorf(target, "%s", unrootedTargetMessage(target))
+		return c.errorf(errs.KindInvalidAssignmentTarget, target, "%s", unrootedTargetMessage(target))
 	}
 	if ident == "_" && !hasSelector {
-		return c.errorf(node, "cannot use '_' as the target of '?=': '_' is never a value")
+		return c.errorf(errs.KindInvalidAssignmentTarget, node, "cannot use '_' as the target of '?=': '_' is never a value")
 	}
 	if _, ok := target.(*expression.Identifier); ok {
 		if s, _, ok := c.symbolTable.Resolve(ident, false); ok && s.Scope == ScopeBuiltin {
@@ -2677,7 +2677,7 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 			if symbol.Rest {
 				decl += " ..." + ident
 			}
-			return c.errorf(node, "cannot use '?=' with '%s': it is declared %s, so it always holds a value", ident, decl)
+			return c.errorf(errs.KindInvalidAssignmentOperator, node, "cannot use '?=' with '%s': it is declared %s, so it always holds a value", ident, decl)
 		}
 		if err := c.CompileNode(t); err != nil {
 			return err
@@ -2752,7 +2752,7 @@ func (c *Compiler) compileCondAssignStmt(node ast.Node, opPos core.Pos, target, 
 			return err
 		}
 	default:
-		return c.errorf(node, "invalid target of '?=': %s", target.String())
+		return c.errorf(errs.KindInvalidAssignmentTarget, node, "invalid target of '?=': %s", target.String())
 	}
 	return c.changeJumpAddr(jump, len(c.currentInstructions()))
 }
@@ -2771,9 +2771,9 @@ func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Tok
 	if exists && symbol.Scope == ScopeBuiltin {
 		if op != tokens.Define {
 			if op == tokens.Assign && !hasSelector {
-				return nil, c.errorHint(node, declareHint(ident, rhs), "cannot assign to builtin '%s'", ident)
+				return nil, c.errorHint(errs.KindInvalidAssignmentTarget, node, declareHint(ident, rhs), "cannot assign to builtin '%s'", ident)
 			}
-			return nil, c.errorf(node, "cannot assign to builtin '%s'", ident)
+			return nil, c.errorf(errs.KindInvalidAssignmentTarget, node, "cannot assign to builtin '%s'", ident)
 		}
 		symbol = nil
 		exists = false
@@ -2796,7 +2796,7 @@ func (c *Compiler) resolveAssignSymbol(node ast.Node, ident string, op token.Tok
 		// that := is establishing the header itself, one Fork below whatever encloses the if/for statement, and is
 		// always free to shadow an outer name there - same as any other freshly nested scope.
 		if exists && depth <= 1 && !c.compilingInit {
-			return nil, c.errorf(node, "'%s' redeclared in this block", ident)
+			return nil, c.errorf(errs.KindDuplicateName, node, "'%s' redeclared in this block", ident)
 		}
 		if isFunc {
 			symbol = c.symbolTable.Define(ident)
@@ -2840,7 +2840,7 @@ func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.To
 		_, err = c.emit(node, NewStoreFree(symbol.Index, c.addStaticString(symbol.Name)))
 
 	default:
-		return fmt.Errorf("invalid assignment variable scope: %s", symbol.Scope)
+		return c.errorf(errs.KindInternal, node, "invalid assignment variable scope: %s", symbol.Scope)
 	}
 	return err
 }
@@ -2856,13 +2856,13 @@ func (c *Compiler) emitStoreForSymbol(node ast.Node, symbol *Symbol, op token.To
 // raises — then the stores. A raise therefore leaves every target as it was.
 func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, op token.Token) error {
 	if len(rhs) != 1 {
-		return c.errorf(node, "destructuring assignment requires a single right-hand side expression")
+		return c.errorf(errs.KindAssignmentMismatch, node, "destructuring assignment requires a single right-hand side expression")
 	}
 	if op != tokens.Define && op != tokens.Assign {
-		return c.errorf(node, "destructuring assignment does not support operator '%s'", op.String())
+		return c.errorf(errs.KindInvalidAssignmentOperator, node, "destructuring assignment does not support operator '%s'", op.String())
 	}
 	if len(lhs) > maxUnpackNames {
-		return c.errorf(node, "too many names in destructuring assignment: %d (max: %d)", len(lhs), maxUnpackNames)
+		return c.errorf(errs.KindLimitExceeded, node, "too many names in destructuring assignment: %d (max: %d)", len(lhs), maxUnpackNames)
 	}
 
 	targets := make([]core.UnpackTarget, len(lhs))
@@ -2878,30 +2878,30 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 			targets[i].Soft = t.Soft
 			ts, err := c.declType(t)
 			if err != nil {
-				return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
+				return c.typeSetError(errs.KindInternal, t, err, "internal error: type %s: %v", t.Type.String(), err)
 			}
 			types[i] = ts
 			if t.IsRest() {
 				if t.Soft {
-					return c.errorHint(l, "drop the '?': write ..."+name,
+					return c.errorHint(errs.KindInvalidAssignmentTarget, l, "drop the '?': write ..."+name,
 						"a rest target is never soft: '...%s' binds what is left, possibly nothing", name)
 				}
 				if i != len(lhs)-1 {
-					return c.errorf(l, "'%s' must be the last target: a rest takes all that is left", t.String())
+					return c.errorf(errs.KindInvalidAssignmentTarget, l, "'%s' must be the last target: a rest takes all that is left", t.String())
 				}
 				targets[i].Kind = core.UnpackRest
 			}
 		default:
 			if isMultiWriteTarget(l) {
-				return c.errorf(l, "destructuring target must be a plain identifier: the key list %s is a target only on its own (x[k1, k2] = v)", l.String())
+				return c.errorf(errs.KindInvalidAssignmentTarget, l, "destructuring target must be a plain identifier: the key list %s is a target only on its own (x[k1, k2] = v)", l.String())
 			}
-			return c.errorf(l, "destructuring target must be a plain identifier")
+			return c.errorf(errs.KindInvalidAssignmentTarget, l, "destructuring target must be a plain identifier")
 		}
 		if name == "_" {
 			continue
 		}
 		if seen[name] {
-			return c.errorf(l, "'%s' used more than once in destructuring assignment", name)
+			return c.errorf(errs.KindDuplicateName, l, "'%s' used more than once in destructuring assignment", name)
 		}
 		seen[name] = true
 		targets[i].Name = name
@@ -2931,7 +2931,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 			if a, ok := node.(*statement.Assign); ok && a.Declared {
 				h = core.DeclaredUnpackCountHintFor(declaredListType(lhs)) // `int a, int b = [1]`: written declared
 			}
-			return c.errorHint(rhs[0], h, "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
+			return c.errorHint(errs.KindUnpackCount, rhs[0], h, "%s", errs.NewUnpackCountError(core.UnpackExpected(least, most, hasRest), fmt.Sprintf("array of length %d", got)).Message)
 		}
 	}
 
@@ -2999,7 +2999,7 @@ func (c *Compiler) compileUnpackStmt(node ast.Node, lhs, rhs []ast.Expression, o
 // `:=` targets that shadow an outer name of the same name used on the right.
 func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expression, op token.Token) error {
 	if op != tokens.Define && op != tokens.Assign {
-		return c.errorf(node, "parallel assignment does not support operator '%s'", op.String())
+		return c.errorf(errs.KindInvalidAssignmentOperator, node, "parallel assignment does not support operator '%s'", op.String())
 	}
 
 	names := make([]string, len(lhs))
@@ -3010,7 +3010,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 		if t, ok := l.(*expression.UnpackTarget); ok && t.Type != nil && !t.IsRest() {
 			ts, err := c.declType(t)
 			if err != nil {
-				return c.errorf(t, "internal error: type %s: %v", t.Type.String(), err)
+				return c.typeSetError(errs.KindInternal, t, err, "internal error: type %s: %v", t.Type.String(), err)
 			}
 			if ts != nil {
 				types[i], l = ts, t.Name
@@ -3018,14 +3018,14 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 		}
 		id, ok := l.(*expression.Identifier)
 		if !ok {
-			return c.errorf(l, "assignment target must be a plain identifier")
+			return c.errorf(errs.KindInvalidAssignmentTarget, l, "assignment target must be a plain identifier")
 		}
 		nodes[i] = id
 		if id.Name == "_" {
 			continue
 		}
 		if seen[id.Name] {
-			return c.errorf(l, "'%s' used more than once in assignment", id.Name)
+			return c.errorf(errs.KindDuplicateName, l, "'%s' used more than once in assignment", id.Name)
 		}
 		seen[id.Name] = true
 		names[i] = id.Name
@@ -3114,7 +3114,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 	for i := range names {
 		if checks[i] {
 			if len(names)-1-i > maxCount {
-				return c.errorf(node, "too many names in assignment: %d (max: %d)", len(names), maxCount+1)
+				return c.errorf(errs.KindLimitExceeded, node, "too many names in assignment: %d (max: %d)", len(names), maxCount+1)
 			}
 			if err := c.emitTypeCheck(nodes[i], symbols[i], len(names)-1-i, false); err != nil {
 				return err
@@ -3140,7 +3140,7 @@ func (c *Compiler) compileParallelAssignStmt(node ast.Node, lhs, rhs []ast.Expre
 
 func (c *Compiler) checkCyclicImports(node ast.Node, modulePath string) error {
 	if c.modulePath == modulePath {
-		return c.errorHint(node, hint.Fit("move the shared names into a third module"), "cyclic module import: %s", modulePath)
+		return c.errorHint(errs.KindCyclicImport, node, hint.Fit("move the shared names into a third module"), "cyclic module import: %s", modulePath)
 	} else if c.parent != nil {
 		return c.parent.checkCyclicImports(node, modulePath)
 	}
@@ -3270,11 +3270,14 @@ func (c *Compiler) validatePreOptimization(file *ast.SourceFile, modulePath, mod
 	return shadow.CompileNode(node)
 }
 
-func (c *Compiler) errorf(node ast.Node, format string, args ...any) error {
+// errorf is the compile error of kind at node: kind names its situation, an entry of the errs registry reported in
+// the compile phase (TestCompileErrorKinds holds every call site to it).
+func (c *Compiler) errorf(kind string, node ast.Node, format string, args ...any) error {
 	return &CompilerError{
 		FileSet: c.file.Set(),
 		Node:    node,
 		Err:     fmt.Errorf(format, args...),
+		Kind:    kind,
 	}
 }
 
@@ -3286,7 +3289,7 @@ func (c *Compiler) errorf(node ast.Node, format string, args ...any) error {
 // gets none.
 func (c *Compiler) unresolvedError(node ast.Node, name string) error {
 	if name == "any" {
-		return c.errorf(node, "%s", anyValueMsg) // any(x): `any` exists in type position only
+		return c.errorf(errs.KindNotAValue, node, "%s", anyValueMsg) // any(x): `any` exists in type position only
 	}
 	if err := c.removedTypeTestError(node, name, false, nil, false); err != nil {
 		return err // xs.keep_if(is_int): the type test x is int replaced it
@@ -3303,7 +3306,7 @@ func (c *Compiler) unresolvedError(node ast.Node, name string) error {
 			h = hint.Names.Unknown(hint.Identifier, name, "", own, free)
 		}
 	}
-	return c.errorHint(node, h, "unresolved reference '%s'", name)
+	return c.errorHint(errs.KindUndefinedVariable, node, h, "unresolved reference '%s'", name)
 }
 
 // undeclaredError is the compile error of an assignment — '=', '?=', a compound operator, '++' / '--' — to a plain
@@ -3322,7 +3325,7 @@ func (c *Compiler) undeclaredError(node ast.Node, name string, rhs ast.Expressio
 			}
 		}
 	}
-	return c.errorHint(node, h, "'%s' is not declared", name)
+	return c.errorHint(errs.KindUndefinedVariable, node, h, "'%s' is not declared", name)
 }
 
 // declareHint is the hint of an assignment to a name that is not declared: `declare it: x := …`, the import written
@@ -3343,7 +3346,7 @@ func declareHint(name string, rhs ast.Expression) string {
 // builtin module's former name: `fmt` → `io`), else did-you-mean over the registered module names.
 func (c *Compiler) moduleNotFoundError(node ast.Node, name, message string) error {
 	free := func(target string) bool { return core.HintTarget(target, nil) }
-	return c.errorHint(node, hint.Names.Unknown(hint.Import, name, "", core.ModuleNames(), free), "%s", message)
+	return c.errorHint(errs.KindModuleNotFound, node, hint.Names.Unknown(hint.Import, name, "", core.ModuleNames(), free), "%s", message)
 }
 
 // placeholderOperandHint is the hint of a placeholder expression written as an operand of == / != (`_.phase ==
@@ -3367,20 +3370,21 @@ func (c *Compiler) functionLiteralOperand(node *expression.Binary) error {
 		}
 		if f, ok := e.(*expression.Function); ok {
 			if f.Placeholder {
-				return c.errorHint(e, placeholderOperandHint, "a placeholder expression cannot be an operand of %s", node.Token.String())
+				return c.errorHint(errs.KindInvalidBinaryOperator, e, placeholderOperandHint, "a placeholder expression cannot be an operand of %s", node.Token.String())
 			}
-			return c.errorHint(e, core.FunctionEqualityHint, "a function literal cannot be an operand of %s", node.Token.String())
+			return c.errorHint(errs.KindInvalidBinaryOperator, e, core.FunctionEqualityHint, "a function literal cannot be an operand of %s", node.Token.String())
 		}
 	}
 	return nil
 }
 
 // errorHint is errorf with a hint — what to write instead — kept apart from the message.
-func (c *Compiler) errorHint(node ast.Node, hint, format string, args ...any) error {
+func (c *Compiler) errorHint(kind string, node ast.Node, hint, format string, args ...any) error {
 	return &CompilerError{
 		FileSet: c.file.Set(),
 		Node:    node,
 		Err:     fmt.Errorf(format, args...),
+		Kind:    kind,
 		Hint:    hint,
 	}
 }
@@ -3744,7 +3748,7 @@ func (c *Compiler) optimizeFunc(node ast.Node) (err error) {
 				newInsts[pos] = t
 				appendReturn = true
 			} else {
-				return false, fmt.Errorf("invalid jump position: %d", newDst)
+				return false, c.errorf(errs.KindInternal, node, "invalid jump position: %d", newDst)
 			}
 		}
 		li = ci

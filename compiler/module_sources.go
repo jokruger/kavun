@@ -7,6 +7,8 @@ import (
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/jokruger/kavun/errs"
 )
 
 // Module sources. A source module comes from a MOUNT only: a prefix and a read-only fs.FS the embedder gives the
@@ -54,6 +56,7 @@ type moduleFile struct {
 	src      []byte
 	notFound bool   // in no covering mount
 	msg      string // a refusal's message ("" = found, or not found)
+	kind     string // a refusal's kind (errs.KindIO, errs.KindModuleAmbiguous)
 	hint     string
 }
 
@@ -201,7 +204,7 @@ func (s *moduleSources) read(name string) *moduleFile {
 		case errors.Is(err, fs.ErrNotExist):
 			return "", false, nil
 		case err != nil:
-			return "", false, &moduleFile{file: file, msg: fmt.Sprintf("module '%s' cannot be read: %v", name, err)}
+			return "", false, &moduleFile{file: file, kind: errs.KindIO, msg: fmt.Sprintf("module '%s' cannot be read: %v", name, err)}
 		}
 		return rel, !info.IsDir(), nil
 	}
@@ -221,6 +224,7 @@ func (s *moduleSources) read(name string) *moduleFile {
 		if other {
 			return &moduleFile{
 				file: file,
+				kind: errs.KindModuleAmbiguous,
 				msg:  fmt.Sprintf("module '%s' is ambiguous: the mounts %s and %s both hold %s", name, mountName(owner.prefix), mountName(m.prefix), file),
 				hint: "keep the module in one mount only",
 			}
@@ -228,7 +232,7 @@ func (s *moduleSources) read(name string) *moduleFile {
 	}
 	src, err := fs.ReadFile(owner.fsys, rel)
 	if err != nil {
-		return &moduleFile{file: file, msg: fmt.Sprintf("module '%s' cannot be read: %v", name, err)}
+		return &moduleFile{file: file, kind: errs.KindIO, msg: fmt.Sprintf("module '%s' cannot be read: %v", name, err)}
 	}
 	return &moduleFile{file: file, src: src}
 }

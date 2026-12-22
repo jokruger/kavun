@@ -21,6 +21,11 @@ type RuntimeError = vm.RuntimeError
 // defer statement of a deferred call. See vm.TraceFrame.
 type TraceFrame = vm.TraceFrame
 
+// ExitError is what Compiled.Run, Compiled.RunContext and Eval answer when the script called os.exit(code): the run
+// ended there, and the host decides what the code means. It is no RuntimeError (Diagnose answers nil for it). See
+// vm.ExitError.
+type ExitError = vm.ExitError
+
 // Limits bounds what one run may use: call frames, operand stack slots, memory held. See vm.Limits.
 type Limits = vm.Limits
 

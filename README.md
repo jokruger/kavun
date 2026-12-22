@@ -69,7 +69,8 @@ Install the cli with Go's toolchain:
 go install github.com/jokruger/kavun/cmd/kavun@latest
 ```
 
-Or download a prebuilt binary from the [latest release](https://github.com/jokruger/kavun/releases/latest):
+Or download a prebuilt binary from the [latest release](https://github.com/jokruger/kavun/releases/latest); each
+archive carries `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES`, the licences of the libraries linked into the binary.
 
 Then you can run Kavun scripts with the `kavun` command or using hashbang:
 
@@ -113,8 +114,8 @@ Runtime Error: invalid_argument_type: (discount) argument total expects type dec
 	at order.kvn:14:9 in order
 ```
 
-When a script fails, the error line says what happened and a `hint:` line says what to write instead (`-no-hints`
-turns it off; on a terminal the error is in colour, which `-color=never` or `NO_COLOR` turns off) — for
+When a script fails, the error line says what happened and a `hint:` line says what to write instead (`--no-hints`
+turns it off; on a terminal the error is in colour, which `--color never` or `NO_COLOR` turns off) — for
 `high := scores.filter(s => s > 5)` in `app.kvn`:
 
 ```text
@@ -144,6 +145,8 @@ A summary is shown below:
 ## Documentation
 
 - [Installing](docs/installing.md) - Instructions for installing the Kavun CLI.
+- [The `kavun` command](docs/cli.md) - Running, checking, testing, compiling and signing scripts; the reference
+  from the command line; exit codes and JSON diagnostics.
 - [Embedding](docs/embedding.md) - Guide to embedding the Kavun runtime in Go applications.
 - [Language Reference](docs/language.md) - Syntax, expressions, statements, functions, modules, built-ins, and diagnostics.
 - [Cheat Sheet](docs/cheatsheet.md) - One-page quick reference for syntax and key language features.

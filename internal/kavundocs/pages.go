@@ -94,8 +94,8 @@ const (
 	grantWorld = "**World access** — needs a grant (see [embedding.md § The module grant](kavun:doc/embedding#the-module-grant))."
 )
 
-// grantLine answers a module page's grant line.
-func grantLine(pure bool) string {
+// GrantLine answers a module page's grant line (kavun doc shows a module with the same line).
+func GrantLine(pure bool) string {
 	if pure {
 		return grantPure
 	}
@@ -112,12 +112,12 @@ func (p *page) entries(heading string, cs []reference.Callable) {
 	p.block("## " + heading)
 	var index []string
 	for _, c := range cs {
-		index = append(index, "- ["+renderSignature(c)+"](#"+c.Name+")")
+		index = append(index, "- ["+RenderSignature(c)+"](#"+c.Name+")")
 	}
 	p.block(strings.Join(index, "\n"))
 	for _, c := range cs {
 		p.from(c.Pos)
-		p.block(fmt.Sprintf("<a id=%q></a>\n### %s", c.Name, renderSignature(c)))
+		p.block(fmt.Sprintf("<a id=%q></a>\n### %s", c.Name, RenderSignature(c)))
 		p.block(p.text(c.Summary, c.Pos))
 		p.block(p.doc(c.Doc, c.Pos))
 	}
@@ -133,11 +133,11 @@ func (p *page) elements(name string, elems []string) {
 		lines = append(lines, fmt.Sprintf("- <a id=%q></a>`%s.%s`", e, name, e))
 	}
 	p.block(strings.Join(lines, "\n"))
-	p.block(p.kavunText(enumElementsNote))
+	p.block(p.kavunText(EnumElementsNote))
 }
 
-// enumElementsNote follows a registered enum's elements on its page.
-const enumElementsNote = "An element answers what every enum's element answers — its name as its text when rendered,\n" +
+// EnumElementsNote follows a registered enum's elements on its page (and in kavun doc).
+const EnumElementsNote = "An element answers what every enum's element answers — its name as its text when rendered,\n" +
 	"declaration order, the universal members plus `value`, and no use as a key: see [Enums](kavun:doc/language#enums)."
 
 // enums adds a module's enums under EnumsHeading: one line each, in name order, linking to the enum's page, with
@@ -164,28 +164,28 @@ func (p *page) constants(cs []reference.Constant) {
 	p.block("## " + ConstantsHeading)
 	var index []string
 	for _, c := range cs {
-		index = append(index, "- ["+renderConstant(c)+"](#"+c.Name+")")
+		index = append(index, "- ["+RenderConstant(c)+"](#"+c.Name+")")
 	}
 	p.block(strings.Join(index, "\n"))
 	for _, c := range cs {
 		p.from(c.Pos)
-		p.block(fmt.Sprintf("<a id=%q></a>\n### %s", c.Name, renderConstant(c)))
+		p.block(fmt.Sprintf("<a id=%q></a>\n### %s", c.Name, RenderConstant(c)))
 		p.block(p.text(c.Summary, c.Pos))
 		p.block(p.doc(c.Doc, c.Pos))
 	}
 }
 
-// renderConstant renders a constant's heading, its declaration as written: `float pi`.
-func renderConstant(c reference.Constant) string {
+// RenderConstant renders a constant's heading, its declaration as written: `float pi`.
+func RenderConstant(c reference.Constant) string {
 	return "`" + c.Type + " " + c.Name + "`"
 }
 
-// renderSignature renders an entry's signature: each header of its declaration as written, its name in place of
+// RenderSignature renders an entry's signature: each header of its declaration as written, its name in place of
 // `func`, and the result declaration after it, joined by " / ":
 //
 //	`pad_start(int n, string | rune fill = ' ') string`
 //	`range() range` / `range(int stop) range` / `range(int start, int stop, int step = 1) range`
-func renderSignature(c reference.Callable) string {
+func RenderSignature(c reference.Callable) string {
 	var readings []string
 	for _, reading := range c.Signature.ReadingTexts() {
 		readings = append(readings, "`"+c.Name+reading+" "+c.Result+"`")
@@ -288,7 +288,7 @@ func (s *Site) Pages(outRoot string) (map[string][]byte, error) {
 				continue
 			}
 			p := links.newPage(rel)
-			p.head(m.Name, m.Summary, m.Doc, m.Pos, p.kavunText(grantLine(m.Pure)))
+			p.head(m.Name, m.Summary, m.Doc, m.Pos, p.kavunText(GrantLine(m.Pure)))
 			p.entries(FunctionsHeading, m.Functions)
 			if len(m.Constants) > 0 {
 				p.constants(m.Constants)

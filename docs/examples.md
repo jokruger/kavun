@@ -5,7 +5,7 @@ member chaining, lambdas, f-strings, decimals, records, closures, modules, and e
 kept to a minimum (`io` for output) so the language features stand on their own. For full reference material see the
 [Language Reference](language.md) and the [Type Reference](types.md).
 
-All snippets are self-contained and runnable with `kavun script.kvn`. Each example below also exists as a standalone
+All snippets are self-contained and runnable with `kavun script.kvn` ([the `kavun` command](cli.md)). Each example below also exists as a standalone
 file in [`docs/examples/`](examples/).
 
 ## Expression-oriented data pipelines

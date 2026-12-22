@@ -44,7 +44,7 @@ const (
 	ImportBuiltinModule        = 35 // Push a builtin module; Op3 = builtin module ID
 	DefineLocal                = 36 // Pop into a newly defined local variable; Op3 = local index
 	StoreLocal                 = 37 // Pop into a local variable; Op3 = local index
-	StoreFree                  = 38 // Pop into a free variable; Op3 = free index
+	StoreFree                  = 38 // Pop into a free variable; Op3 = free index; Op2 = the static string index of the variable's name plus one (0: none), named by the refusal of a store into a frozen module variable
 	StoreGlobal                = 39 // Pop into a global variable; Op3 = global variable index
 	MakeClosure                = 40 // Make a closure from a static function and the free-variable pointers on the stack; Op3 = static function index, Op2 = num free vars
 	MakeArray                  = 41 // Make an array from the elements on the stack; Op3 = num elements
@@ -80,7 +80,7 @@ const (
 	SpreadResults              = 71 // Pop the array of a spread return (return xs...) and push its elements, the last on top; Op1 = the function's count of results, which the array must hold exactly; Op2 = bytecode.SpreadCopy (no result declared): push a new array of the elements instead
 	NoResults                  = 72 // Raise: the end of the body of a function that declares Op1 unnamed results was reached
 	CheckType                  = 73 // Check a value stored into a typed variable, in place, converting it or raising (no stack effect); Op1 = its depth below the top (0: the top), Op3 = static TypeChecks index; Op2 = bytecode.CheckElements: a typed rest, each element of the array checked
-	CheckResult                = 74 // Check the named result Op1 (its local slot, after the parameters) against static TypeChecks Op3 when the function answers it, raising if refused (no stack effect)
+	CheckResult                = 74 // Check named result number Op1 — the index among the function's named results (0: the first), whose local slot is NamedResultSlot() + Op1, right after the parameters — against static TypeChecks Op3 when the function answers it, raising if refused (no stack effect)
 	LoadStaticRegex            = 75 // Push a static regex; Op3 = static regex index
 	LoadStaticEnum             = 76 // Push an element of a static enum; Op3 = static Enums index, Op2 = the element's position; Op1 = bytecode.EnumType: the enum's namespace value instead (the iterable of for-in, the argument of array)
 	EnumConvert                = 77 // Convert the top to an element of a static enum, status(x), in place, raising conversion; Op3 = static Enums index

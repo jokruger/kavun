@@ -330,6 +330,15 @@ function passed in this way is callable whatever the VM's grant, and nothing che
 `VM.SetStdout(w)` and `VM.SetStdin(r)` set the streams the VM hands to modules that print or read (default
 `os.Stdout` / `os.Stdin`); `VM.Stdout()` / `VM.Stdin()` answer them, also through the `core.VM` interface.
 
+### Script arguments
+
+`VM.SetArgs(args []string)` sets what `os.args()` answers, in the shape of Python's `sys.argv`: the script's name,
+then its arguments (`machine.SetArgs([]string{"rules/vat", "2026"})`). They are never read from the process: a VM
+whose host sets none answers `[]`, and so does `kavun.Eval`. The slice is copied, then applied at the next `Reset`
+as `SetLimits` is, and kept for the runs after it; `VM.Args()` answers the arguments in effect, also through the
+`core.VM` interface. `os.args()` belongs to the world module `os`, so a script reads them only when `os` is granted
+at both gates (`Script.SetAllowedModules("os")` and `VM.SetAllowedModules("os")`).
+
 ### Your own builtin module
 
 An embedder registers its own builtin modules beside the standard ones. A builtin module is a type; an
@@ -511,8 +520,9 @@ their types, so the test must import them; a name the program has not registered
 a module function's module), nil for the doc of a type, a module or a constant. `examples.ResultHolds(callable,
 value)` is the rule itself, for a test that checks your natives' results beyond their examples.
 
-A `Runner`'s zero value runs each example as the `kavun` CLI would: every module granted, an empty standard input,
-the output discarded, a 10-second timeout. Its hooks run the examples the way your program runs scripts:
+A `Runner`'s zero value runs each example as `kavun test` runs a file ([cli.md § kavun test](cli.md#kavun-test)):
+every module granted, an empty standard input, the output discarded — and within a 10-second timeout, which
+`kavun test` does not set (`Timeout: -1`). Its hooks run the examples the way your program runs scripts:
 `Script func(*kavun.Script)` configures the script (a grant, an optimization level; it replaces the default
 `AllowAllModules()`; the runner owns the source and the bindings, so the hook must not call `SetSource`,
 `SetBindings` or `AddBindings`, and host values cannot be bound), `VM func() *vm.VM` answers a fresh VM per example (its grant and streams are then yours to
@@ -642,7 +652,7 @@ code ends, every value its scope reaches is frozen, and so is every variable its
 
 A compiled script can be stored and run later: `compiled.Encode(w, signer)` writes its code and its bindings — names
 and declared types — (not the values bound to them), and `kavun.DecodeCompiled(r, signer)` answers a `*Compiled` whose
-bindings start undefined — `Set`, `Run`, `Get` as usual, a typed binding checked as before the round trip. It also reads a file the `kavun` CLI compiled (which has no bindings).
+bindings start undefined — `Set`, `Run`, `Get` as usual, a typed binding checked as before the round trip. It also reads a file `kavun build` compiled (which has no bindings).
 Underneath are `(*vm.Bytecode).Encode` / `Decode`, with the same arguments (the envelope and the order of the
 checks: `docs/vm.md` § Bytecode format).
 
@@ -689,7 +699,7 @@ run under its grant. Pick the shape by where code is compiled and where it runs:
 | compile and run in one process, nothing stored | none | the blob never leaves memory: it is your compiler's output by construction |
 | a service compiles, stores, and runs later | HMAC, key only in the service | storage is outside the trust boundary; the key is not |
 | built in one place, run in many (shipped apps) | asymmetric, private key at build only | a key inside a shipped binary can be extracted |
-| development and tests (`kavun -key`) | HMAC, dev key | exercises the signed path; never a production key |
+| development and tests (`kavun build --key`, [cli.md § Keys and signing](cli.md#keys-and-signing)) | HMAC, dev key | exercises the signed path; never a production key |
 
 **The service is the only compiler — the production shape.** Clients and authors send source; the service compiles
 it under its own grant, signs it, and stores it. Between compile and run the bytecode sits in a database, a cache or
@@ -836,6 +846,13 @@ is defined (`anonymous@q.kvn:3:9`) — [language.md § Functions and lambdas](la
 script's main body by its file stem (`q` for `q.kvn`, `(main)` for a `Script` or `Eval` source). The `at
 file:line:col` prefix of each line is stable; a parser that reads only the position stops at the space after it.
 
+A column is a 1-based character column: every character (a valid UTF-8 sequence, or an undecodable octet) before
+the position on its line counts one, so `s := "ééé"; x := y` places `y` at `1:18`. It is counted from the source
+text when the position is reported, so it is known only while the source is: a program compiled from source in this
+process reports `file:line:col`, while a program decoded from bytecode (`kavun.DecodeCompiled`) keeps no source
+and reports `file:line` — `TraceFrame.Pos.Column` is then `0`. Parse and compile errors (`parser.Error.Pos`,
+`compiler.CompilerError`) always have the source, so their columns are character columns too.
+
 A callback's frames (a member such as `map` calling a script function) and a deferred call's frames are listed
 even though they are gone by the time the error leaves the script. The line of a deferred call is its `defer`
 statement in the owning function, marked ` (deferred)` — for every error and every kind of callable, a wrong
@@ -856,6 +873,50 @@ errors.Is(err, errs.ErrStackOverflow)   // true for a stack overflow
 errs.AsError(err)                        // the underlying *errs.Error
 errs.IsCritical(err)                     // same answer as re.Fatal
 ```
+
+### Parse and compile errors
+
+An error found before the program runs has a kind too, a stable name like a runtime kind's. Every parse error
+(`*parser.Error`) is `syntax` (`pe.Kind()`). A compile error (`*compiler.CompilerError`) has `Kind`, naming its
+situation: where that situation is a runtime kind's, the kind is the runtime one — `undefined_variable` (a name no
+scope declares, read or assigned), `unpack_count`, `invalid_type` / `invalid_value` (a constant a typed slot refuses,
+`string s = 1`, `byte b = 300`; a `module` declaration whose value is no import), `module_not_found`, `module_not_allowed`, `invalid_unpack_type`, `wrong_num_arguments`,
+`not_callable`, `not_assignable` (a write into a part of a module's value or of an enum element), `not_implemented`, `invalid_binary_operator`, `io` (a module file that cannot be
+read), `internal` (a compiler invariant broken: a defect) — and otherwise one of these:
+
+| kind | the compile error says |
+| --- | --- |
+| `duplicate_name` | a name declared twice where one declaration is allowed: one block, one parameter list, one destructuring list, one enum, one module's exports |
+| `invalid_name` | a name a declaration may not take: a type name, `_`, `var`, a module's name, an empty element name |
+| `unknown_type` | a type name no scope declares, or a type a module does not export |
+| `unknown_member` | a name a module does not export, or an element an enum does not have |
+| `invalid_type_expression` | a type expression that says what none may: a type written twice, `any` with another type, `undefined` listed, `?` inside it, an alias naming itself |
+| `not_a_value` | a type name, a type alias, an enum type or a module name used where a value is needed |
+| `invalid_assignment_target` | the left side is nothing an assignment can write: not rooted at a variable, no plain name in a destructuring list, a soft slot, a misplaced rest, a builtin's or a module's name, a module's variable from inside a function |
+| `invalid_assignment_operator` | the operator does not apply to its target: `:=` with a selector or a key list, a compound operator in a destructuring, `?=` on a slot that always holds a value |
+| `assignment_mismatch` | the number of names on the left does not match the number of values on the right |
+| `missing_value` | a declaration that needs a value is written without one: a typed variable declared bare (`int x`), an element of a typed enum without a value |
+| `result_count` | a `return`, or the end of a body, answers a number of values the result declaration does not take: too many, too few, or none (a bare `return`, an empty body) where it declares one |
+| `forward_reference` | a parameter's default or a result's value reads a slot not set when it runs |
+| `misplaced` | a statement or an expression where the language does not allow it: `break` / `continue` outside a loop, `return` outside a function or at a module's top level, `export` below the top level, `defer` of no call, a placeholder inside a range |
+| `invalid_export` | an export of something a module cannot export: a value, a builtin, a module name |
+| `invalid_enum` | an enum declaration the language refuses: no element, a value that is no constant |
+| `impossible_comparison` | `==`, `!=` or `is` between static types whose values can never match |
+| `module_world_effect` | a module's top level calls a function with world effects |
+| `module_ambiguous` | an import name two sources hold: two mounts, or a builtin module and a source module |
+| `cyclic_import` | a module imports itself, directly or through others |
+| `limit_exceeded` | a fixed limit of the bytecode format passed: arguments of a call, parameters, results, captured variables, names in one assignment, items of a key list, enum elements, source modules, exported names |
+
+`errs.Kinds()` lists every kind the engine reports, each with the phases it is reported in (`errs.PhaseParse`,
+`PhaseCompile`, `PhaseRun`, `PhaseLoad`) and, for a run kind, its severity and category; `errs.LookupKind(name)`
+answers one. The load kinds name the refusals of `vm.Bytecode.Decode` / `kavun.DecodeCompiled`, one per sentinel:
+`untrusted` (`vm.ErrUntrusted`), `incompatible` (`vm.ErrIncompatible`), `not_bytecode` (`vm.ErrNotBytecode`),
+`host_version_unset` (`vm.ErrHostVersionUnset`).
+
+Both errors span what they are about. `pe.Pos` / `pe.End` are the start of the offending token and the position
+right after it (`End == Pos` at the end of the file or between tokens); `ce.Pos()` / `ce.End()` the start of the
+node and the position right after it. Each is an `ast.SourceFilePos`: the byte `Offset`, the `Line` and the character
+`Column`.
 
 ### Hints
 
@@ -1017,16 +1078,63 @@ if err := compiled.Run(machine); err != nil { /* a defect, not a rejection */ }
 decision, _ := compiled.Get("decision")
 ```
 
+### Exiting a run
+
+`os.exit(code)` ends the run at once: no further statement runs, no deferred call, and no `recover()` sees it. It
+is no failure, so `Run`, `RunContext` and `Eval` answer `*kavun.ExitError` (`vm.ExitError`) — not a
+`RuntimeError`, and `Diagnose` answers `nil` for it. A host's `VM.Call` answers it too. Your process goes on: what
+the code means is yours to decide (the `kavun` command exits its process with it). `os` is a world module, so a
+script reaches `os.exit` only where you granted `os`.
+
+```go
+err := compiled.Run(machine)
+var exit *kavun.ExitError
+if errors.As(err, &exit) {
+    fmt.Println("the script ended with code", exit.Code) // Error() reads "exit status 3"
+}
+```
+
 ### What survives a failed run
 
 The globals hold whatever the script assigned up to the point of failure, and `Compiled.Get`/`GetAll` read them
 after an error just as after a success.
 
+### Diagnostics
+
+For a tool that reports a program's errors — an editor, a CI step, an agent — package `diag` is one record for every
+failure: `diag.Diagnostic`, with its phase (`load`, `parse`, `compile`, `run`, `test`), kind, message, hint, position
+in characters, and, for a run error, its category, severity, trace and the script's own payload as JSON. The package
+documentation is the schema; `diag.Write` writes records as JSON Lines, the format of `kavun check --json`,
+`kavun run --json` and `kavun test --json` ([cli.md § Diagnostics](cli.md#diagnostics)).
+
+```go
+// convert any error Compile, Run or DecodeCompiled answered; nil for an error that is no program's
+for _, d := range kavun.Diagnose(err) {
+    fmt.Printf("%s:%d:%d: %s: %s\n", d.File, d.Line, d.Col, d.Kind, d.Message)
+}
+
+// or check a script without running it: parse and compile as written, nil when clean
+script := kavun.NewScript(src, "int limit")
+script.SetFileName("rules.kvn") // the file name positions report; "(main)" by default
+if ds := script.Check(); ds != nil {
+    _ = diag.Write(os.Stdout, ds...)
+}
+```
+
+`Diagnose` converts a parse error (a `parser.ErrorList` reports its first), a compile error, a `*vm.RuntimeError`, a
+load refusal (an incompatible program with the hint `recompile it from its source`) and a bare `*errs.Error` the
+engine answers outside a run's trace (`Compiled.RunContext`'s `internal` error for a contained panic: a run record
+with its kind, category, severity, message and hint, and no position); it answers one record today, in a slice so
+that more fit later. A record without a position has no `line` (nor `col`) in JSON, and a trace frame without one
+is its `function` only. `Check` uses the script's mounts, module grant and bindings, keeps no bytecode, and answers
+the first error `Compile` would — the same at every optimization level; a binding declaration it refuses is a
+`compile` record of kind `host`, with no position.
+
 ## Reusing a VM after a failure
 
 `Compiled.Run` and `Compiled.RunContext` call `VM.Reset` before every run, so **the same VM is usable again after
-every outcome**: success, a recoverable error, a fatal error, a stack overflow, a contained panic, and a cancelled
-context. No `Clear()` is needed for correctness — see [Memory Management](#memory-management) for what it is for.
+every outcome**: success, a recoverable error, a fatal error, a stack overflow, a contained panic, an `os.exit`, and
+a cancelled context. No `Clear()` is needed for correctness — see [Memory Management](#memory-management) for what it is for.
 
 One run at a time, though: a `VM` must never be shared between goroutines (see [Concurrency](#concurrency)).
 

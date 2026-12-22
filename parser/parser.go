@@ -18,6 +18,7 @@ import (
 	"github.com/jokruger/kavun/ast/statement"
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/ast/pos"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/timetext"
@@ -34,9 +35,14 @@ var stmtStart = map[token.Token]bool{
 	tokens.Export:   true,
 }
 
-// Error represents a parser error.
+// Error represents a parser error. Its kind is errs.KindSyntax (Kind).
 type Error struct {
 	Pos ast.SourceFilePos
+
+	// End is the position right after the offending token (exclusive): Pos plus the token's length. An error at the
+	// end of the file, or at no token (between tokens, at a newline), has End == Pos.
+	End ast.SourceFilePos
+
 	Msg string
 
 	// Hint is advice for the author — what to write instead — or "" for none, computed when the error is made.
@@ -51,17 +57,20 @@ func (e Error) Error() string {
 	return fmt.Sprintf("Parse Error: %s", e.Msg)
 }
 
+// Kind answers the error's kind: every parse error is errs.KindSyntax.
+func (e Error) Kind() string { return errs.KindSyntax }
+
 // ErrorList is a collection of parser errors.
 type ErrorList []*Error
 
-// Add adds a new parser error to the collection.
+// Add adds a new parser error to the collection, its end its position.
 func (p *ErrorList) Add(at ast.SourceFilePos, msg string) {
-	*p = append(*p, &Error{Pos: at, Msg: msg})
+	*p = append(*p, &Error{Pos: at, End: at, Msg: msg})
 }
 
-// addHint adds a parser error with a hint.
-func (p *ErrorList) addHint(at ast.SourceFilePos, msg, hint string) {
-	*p = append(*p, &Error{Pos: at, Msg: msg, Hint: hint})
+// addHint adds a parser error with its end and a hint.
+func (p *ErrorList) addHint(at, end ast.SourceFilePos, msg, hint string) {
+	*p = append(*p, &Error{Pos: at, End: end, Msg: msg, Hint: hint})
 }
 
 // Len returns the number of elements in the collection.
@@ -101,6 +110,9 @@ func (p ErrorList) Error() string {
 	case 1:
 		return p[0].Error()
 	}
+	if len(p) == 2 {
+		return fmt.Sprintf("%s (and 1 more error)", p[0])
+	}
 	return fmt.Sprintf("%s (and %d more errors)", p[0], len(p)-1)
 }
 
@@ -124,6 +136,7 @@ func (p ErrorList) Err() error {
 // Parser parses the Kavun source files.
 type Parser struct {
 	file      *ast.SourceFile
+	src       []byte // the source text the scanner reads (tokenEnd scans it again); set before the scanner is built
 	errors    ErrorList
 	scanner   *Scanner
 	pos       pos.Pos
@@ -161,15 +174,16 @@ type Parser struct {
 func NewParser(file *ast.SourceFile, src []byte, trace io.Writer) *Parser {
 	p := &Parser{
 		file:     file,
+		src:      src, // the scanner reports an error at the first character from its constructor (tokenEnd)
 		trace:    trace != nil,
 		traceOut: trace,
 	}
 	p.scanner = NewScanner(p.file, src,
 		func(at ast.SourceFilePos, msg string) {
-			p.errors.Add(at, msg)
+			p.errors.addHint(at, p.tokenEnd(at), msg, "")
 		}, 0)
 	p.scanner.hintHandler = func(at ast.SourceFilePos, msg, hint string) {
-		p.errors.addHint(at, msg, hint)
+		p.errors.addHint(at, p.tokenEnd(at), msg, hint)
 	}
 	p.next()
 	return p
@@ -1626,11 +1640,11 @@ func (p *Parser) parseBranchStmt(tok token.Token) ast.Statement {
 		label = p.parseIdent()
 	}
 	p.expectSemi()
-	return &statement.Branch{
-		Token:    tok,
-		TokenPos: at,
-		Label:    label,
+	b := &statement.Branch{Token: tok, TokenPos: at}
+	if label != nil {
+		b.Label = label // never a nil *Identifier in the interface: Branch.End reads the label when it is not nil
 	}
+	return b
 }
 
 // parseIfStmt parses an `if` statement, or — at a statement's start, not after `else` (elseIf) — the conditional
@@ -2370,7 +2384,25 @@ func (p *Parser) errorHint(at pos.Pos, msg, hint string) {
 	if hint == "" {
 		hint = p.wordHint(at, msg)
 	}
-	p.errors.addHint(filePos, msg, hint)
+	p.errors.addHint(filePos, p.tokenEnd(filePos), msg, hint)
+}
+
+// tokenEnd answers the end of the token that starts at the error position at (exclusive): the source is scanned
+// again from there, one token, by a scanner of its own. An error at no token's start — whitespace, a newline — and
+// one at the end of the file end where they start. Run only when an error is reported.
+func (p *Parser) tokenEnd(at ast.SourceFilePos) ast.SourceFilePos {
+	src := p.src
+	if at.Offset < 0 || at.Offset >= len(src) {
+		return at
+	}
+	rest := src[at.Offset:]
+	file := ast.NewFileSet().AddFile("", -1, len(rest))
+	sc := NewScanner(file, rest, nil, ScanComments|DoNotInsertSemis)
+	tok, _, start := sc.Scan()
+	if tok == tokens.EOF || file.Offset(start) != 0 || sc.offset == 0 {
+		return at
+	}
+	return p.file.Position(p.file.FileSetPos(at.Offset + sc.offset))
 }
 
 // wordHint is the hint of a parse error at `at` that has none of its own, from the table of words from other

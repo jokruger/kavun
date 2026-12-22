@@ -46,7 +46,17 @@ os.platform              // "linux", "darwin", …
 <a id="args"></a>
 ### `args() array`
 
-Answer the command-line arguments, an array of `string`s.
+Answer the script's arguments, a new array of `string`s: the script, then the arguments given to it.
+
+The runner sets them; they are never read from the process. The `kavun` command answers the script's path as
+given on its command line (`-e` for code given with `kavun run -e`, `-` for a script read from stdin), then every
+argument after it: `kavun app.kvn x -y` gives `["app.kvn", "x", "-y"]`. A host embedding Kavun sets them on the
+VM (`VM.SetArgs`, [embedding](../../embedding.md#script-arguments)); a run whose host set none answers `[]`.
+
+```go
+os := import("os")
+rest := os.args()[?1:]   // the arguments after the script, [] when there are none
+```
 
 <a id="chdir"></a>
 ### `chdir(string dir) undefined`
@@ -68,9 +78,12 @@ Answer the environment, an array of `KEY=VALUE` `string`s.
 <a id="exit"></a>
 ### `exit(int code) undefined`
 
-Exit the process with `code`.
+End the run at once, with exit code `code`.
 
-`code` is an `int`.
+Nothing runs after the call: no further statement, no deferred function, and no `recover()` sees it — an exit is
+no error. What the code means is the host's to decide: the `kavun` command exits its process with it, `kavun test`
+reports the file as a problem, and an embedding host reads it from the run's answer
+([embedding](../../embedding.md#exiting-a-run)); the host's own process goes on.
 
 <a id="expand_env"></a>
 ### `expand_env(string s) string`

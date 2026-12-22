@@ -56,32 +56,48 @@ var constPathListSeparator = core.RuneValue(os.PathListSeparator)
 //kavun:const string dev_null
 var constDevNull = core.NewStringValue(os.DevNull)
 
-// Answer the command-line arguments, an array of `string`s.
+// Answer the script's arguments, a new array of `string`s: the script, then the arguments given to it.
+//
+// The runner sets them; they are never read from the process. The `kavun` command answers the script's path as
+// given on its command line (`-e` for code given with `kavun run -e`, `-` for a script read from stdin), then every
+// argument after it: `kavun app.kvn x -y` gives `["app.kvn", "x", "-y"]`. A host embedding Kavun sets them on the
+// VM (`VM.SetArgs`, [embedding](kavun:doc/embedding#script-arguments)); a run whose host set none answers `[]`.
+//
+// ```go norun — the arguments depend on the run
+// os := import("os")
+// rest := os.args()[?1:]   // the arguments after the script, [] when there are none
+// ```
 //
 //kavun:fn args slot=0 impure func() array
 func osArgs(vm core.VM, args []core.Value) (core.Value, error) {
-	if err := chargeStrings(vm, "os.args", os.Args); err != nil {
+	var ss []string
+	if vm != nil {
+		ss = vm.Args()
+	}
+	if err := chargeStrings(vm, "os.args", ss); err != nil {
 		return core.Undefined, err
 	}
-	arr := make([]core.Value, 0, len(os.Args))
-	for _, osArg := range os.Args {
-		arr = append(arr, core.NewStringValue(osArg))
+	arr := make([]core.Value, 0, len(ss))
+	for _, s := range ss {
+		arr = append(arr, core.NewStringValue(s))
 	}
 	return core.NewArrayValue(arr, false), nil
 }
 
-// Exit the process with `code`.
+// End the run at once, with exit code `code`.
 //
-// `code` is an `int`.
+// Nothing runs after the call: no further statement, no deferred function, and no `recover()` sees it — an exit is
+// no error. What the code means is the host's to decide: the `kavun` command exits its process with it, `kavun test`
+// reports the file as a problem, and an embedding host reads it from the run's answer
+// ([embedding](kavun:doc/embedding#exiting-a-run)); the host's own process goes on.
 //
 //kavun:fn exit slot=1 impure func(int code) undefined
 func osExit(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, err := core.IntArg("os.exit", "code", args[0])
+	code, err := core.IntArg("os.exit", "code", args[0])
 	if err != nil {
 		return core.Undefined, err
 	}
-	os.Exit(int(i1))
-	return core.Undefined, nil
+	return core.Undefined, &core.ExitError{Code: int(code)}
 }
 
 // Answer the environment, an array of `KEY=VALUE` `string`s.

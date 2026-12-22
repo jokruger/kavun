@@ -6,60 +6,81 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
+	"io"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/mattn/go-isatty"
+	"github.com/muesli/termenv"
+
+	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/compiler"
+	"github.com/jokruger/kavun/diag"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/vm"
 )
 
-// The SGR codes of the palette: the 16 basic ANSI colours, so the output follows the terminal's theme.
+// paint names the colour of a part of an error's text.
+type paint uint8
+
 const (
-	sgrReset    = "\x1b[0m"
-	sgrBoldRed  = "\x1b[1;31m"
-	sgrBoldBlue = "\x1b[1;34m"
-	sgrBlue     = "\x1b[34m"
-	sgrRed      = "\x1b[31m"
-	sgrDim      = "\x1b[2m"
-	sgrCyan     = "\x1b[36m"
+	paintNone     paint = iota
+	paintLabel          // "Runtime Error:", "Compile Error:", "Parse Error:", "Error:", a runtime kind
+	paintMessage        // the message
+	paintHintWord       // "hint:"
+	paintHint           // the hint's text
+	paintDim            // the trace's words: "at", " in f", " (deferred)", " (and n more errors)"
+	paintPosition       // a position, file:line:col
 )
 
-// useColor answers whether errors are printed in colour under the -color mode: always, never, or auto — colour when
-// stderr is a terminal (isTTY), NO_COLOR is unset or empty, TERM is not dumb and the system is not Windows. Any other
-// mode is an error.
-func useColor(mode string, isTTY bool, getenv func(string) string, goos string) (bool, error) {
+// palette holds the style of each paint: the 16 basic ANSI colours (the ANSI profile), so the output follows the
+// terminal's theme.
+var palette = [...]termenv.Style{
+	paintLabel:    termenv.ANSI.String().Bold().Foreground(termenv.ANSIRed),
+	paintMessage:  termenv.ANSI.String().Foreground(termenv.ANSIRed),
+	paintHintWord: termenv.ANSI.String().Bold().Foreground(termenv.ANSIBlue),
+	paintHint:     termenv.ANSI.String().Foreground(termenv.ANSIBlue),
+	paintDim:      termenv.ANSI.String().Faint(),
+	paintPosition: termenv.ANSI.String().Foreground(termenv.ANSICyan),
+}
+
+// useColor answers whether errors are printed in colour under the --color mode: always, never, or auto — colour
+// exactly when the stream is a terminal (isTTY), NO_COLOR is unset or empty and TERM is not dumb; nothing else is
+// read (no CLICOLOR, CLICOLOR_FORCE or CI, no reading of TERM's name beyond dumb). Colour is always the 16 basic ANSI
+// colours (palette). Any other mode is an error.
+func useColor(mode string, isTTY bool, getenv func(string) string) (bool, error) {
 	switch mode {
 	case "always":
 		return true, nil
 	case "never":
 		return false, nil
 	case "auto":
-		return isTTY && getenv("NO_COLOR") == "" && getenv("TERM") != "dumb" && goos != "windows", nil
+		return isTTY && getenv("NO_COLOR") == "" && getenv("TERM") != "dumb", nil
 	}
-	return false, fmt.Errorf("invalid value %q for -color: use auto, always, never", mode)
+	return false, &hintedError{msg: fmt.Sprintf("invalid value %q for --color", mode), hint: "use auto, always or never"}
 }
 
-// isTerminal answers whether f is a character device (a terminal); false when it cannot be stat'ed.
-func isTerminal(f *os.File) bool {
-	fi, err := f.Stat()
-	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+// isTerminal answers whether w is a terminal: a file whose descriptor is a terminal (a Cygwin or MSYS terminal
+// included). Any other writer is none.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(interface{ Fd() uintptr })
+	return ok && (isatty.IsTerminal(f.Fd()) || isatty.IsCygwinTerminal(f.Fd()))
 }
 
-// segment is one part of an error's text: the text, the SGR code it is wrapped in ("" for none), and whether it is
-// text the error carries (a message, a hint, a function name, a position with its file name), whose control
-// characters are removed when it is printed.
+// segment is one part of an error's text: the text, its paint (paintNone for none), and whether it is text the error
+// carries (a message, a hint, a function name, a position with its file name), whose control characters are removed
+// when it is printed in colour.
 type segment struct {
 	text  string
-	code  string
+	code  paint
 	strip bool
 }
 
 // ColorErrorText renders err as ErrorText does, with ANSI colour around its parts: removing the escape codes gives
 // ErrorText's text back, except that control characters are removed from the message, the hint, the function names
-// and the positions. It colours a runtime, compile or parse error (a parse list included); any other error, or one
+// and the positions. It colours a runtime, compile or parse error (a parse list included) and the CLI's own refusals
+// (a compiled file refused at load, the key gate's refusal of source); any other error, or one
 // wrapped in a text of its own (whose Error() is not the structured error's), is answered as ErrorText answers it,
 // uncoloured.
 func ColorErrorText(err error, hints bool) string {
@@ -80,32 +101,64 @@ func ColorErrorText(err error, hints bool) string {
 			segs = insertHint(segs, h)
 		}
 	}
+	return renderSegments(segs, true)
+}
 
+// DiagnosticText renders a parse or compile diagnostic — what kavun check reports — as the CLI prints the error it
+// stands for: the label, the message, the hint line (when hints is set and there is one) and the position line, the
+// text ErrorText gives the error itself; a parse error's without the count of the errors after it (a diagnostic is the
+// first error only). In colour when color is set, with ColorErrorText's palette.
+func DiagnosticText(d diag.Diagnostic, hints, color bool) string {
+	label := "Error:"
+	switch d.Phase {
+	case diag.PhaseParse:
+		label = "Parse Error:"
+	case diag.PhaseCompile:
+		label = "Compile Error:"
+	}
+	segs := []segment{{text: label, code: paintLabel}, {text: " "}, {text: d.Message, code: paintMessage, strip: true}}
+	if d.File != "" || d.Line > 0 {
+		segs = append(segs, traceLine(ast.SourceFilePos{Filename: d.File, Line: d.Line, Column: d.Col}.String())...)
+	}
+	if hints && d.Hint != "" {
+		segs = insertHint(segs, d.Hint)
+	}
+	return renderSegments(segs, color)
+}
+
+// renderSegments joins segs: each part as it is, or — with color — wrapped in its paint's escape codes, the control
+// characters of the error's own text removed.
+func renderSegments(segs []segment, color bool) string {
 	var b strings.Builder
 	for _, s := range segs {
 		t := s.text
-		if s.strip {
-			t = stripControl(t)
-		}
-		if s.code == "" || t == "" {
+		if !color {
 			b.WriteString(t)
 			continue
 		}
-		b.WriteString(s.code)
-		b.WriteString(t)
-		b.WriteString(sgrReset)
+		if s.strip {
+			t = stripControl(t)
+		}
+		if s.code == paintNone || t == "" {
+			b.WriteString(t)
+			continue
+		}
+		b.WriteString(palette[s.code].Styled(t))
 	}
 	return b.String()
 }
 
-// errorSegments answers the parts of err's text when err is (or wraps) a runtime, compile or parse error, in the
-// order errorHint looks for them, or nil for any other error.
+// errorSegments answers the parts of err's text when err is (or wraps) one of the CLI's own refusals, a runtime, compile
+// or parse error, in the order errorHint looks for them, or nil for any other error.
 func errorSegments(err error) []segment {
+	var le *cliError
 	var re *vm.RuntimeError
 	var ce *compiler.CompilerError
 	var list parser.ErrorList
 	var pe *parser.Error
 	switch {
+	case errors.As(err, &le):
+		return []segment{{text: "Error:", code: paintLabel}, {text: " "}, {text: le.msg, code: paintMessage, strip: true}}
 	case errors.As(err, &re):
 		return runtimeSegments(re)
 	case errors.As(err, &ce):
@@ -122,20 +175,20 @@ func errorSegments(err error) []segment {
 // starts with it (a raise() error's has none) — and one trace line per frame.
 func runtimeSegments(e *vm.RuntimeError) []segment {
 	cause := e.Unwrap().Error()
-	segs := []segment{{text: "Runtime Error:", code: sgrBoldRed}, {text: " "}}
+	segs := []segment{{text: "Runtime Error:", code: paintLabel}, {text: " "}}
 	if prefix := e.Kind + ": "; e.Kind != "" && strings.HasPrefix(cause, prefix) {
 		segs = append(segs,
-			segment{text: e.Kind + ":", code: sgrBoldRed, strip: true},
+			segment{text: e.Kind + ":", code: paintLabel, strip: true},
 			segment{text: " "},
-			segment{text: cause[len(prefix):], code: sgrRed, strip: true})
+			segment{text: cause[len(prefix):], code: paintMessage, strip: true})
 	} else {
-		segs = append(segs, segment{text: cause, code: sgrRed, strip: true})
+		segs = append(segs, segment{text: cause, code: paintMessage, strip: true})
 	}
 	for _, f := range e.Trace {
 		segs = append(segs, traceLine(f.Pos.String())...)
-		segs = append(segs, segment{text: " in " + f.Function, code: sgrDim, strip: true})
+		segs = append(segs, segment{text: " in " + f.Function, code: paintDim, strip: true})
 		if f.Deferred {
-			segs = append(segs, segment{text: " (deferred)", code: sgrDim})
+			segs = append(segs, segment{text: " (deferred)", code: paintDim})
 		}
 	}
 	return segs
@@ -144,7 +197,7 @@ func runtimeSegments(e *vm.RuntimeError) []segment {
 // compileSegments mirrors CompilerError.Error: the label, the message and the position line.
 func compileSegments(e *compiler.CompilerError) []segment {
 	segs := []segment{
-		{text: "Compile Error:", code: sgrBoldRed}, {text: " "}, {text: e.Err.Error(), code: sgrRed, strip: true},
+		{text: "Compile Error:", code: paintLabel}, {text: " "}, {text: e.Err.Error(), code: paintMessage, strip: true},
 	}
 	return append(segs, traceLine(e.FileSet.Position(e.Node.Pos()).String())...)
 }
@@ -156,14 +209,18 @@ func parseListSegments(list parser.ErrorList) []segment {
 	}
 	segs := parseSegments(*list[0])
 	if len(list) > 1 {
-		segs = append(segs, segment{text: " (and " + strconv.Itoa(len(list)-1) + " more errors)", code: sgrDim})
+		more := " (and 1 more error)"
+		if len(list) > 2 {
+			more = " (and " + strconv.Itoa(len(list)-1) + " more errors)"
+		}
+		segs = append(segs, segment{text: more, code: paintDim})
 	}
 	return segs
 }
 
 // parseSegments mirrors parser.Error.Error: the label, the message and, when the error has a position, its line.
 func parseSegments(e parser.Error) []segment {
-	segs := []segment{{text: "Parse Error:", code: sgrBoldRed}, {text: " "}, {text: e.Msg, code: sgrRed, strip: true}}
+	segs := []segment{{text: "Parse Error:", code: paintLabel}, {text: " "}, {text: e.Msg, code: paintMessage, strip: true}}
 	if e.Pos.Filename != "" || e.Pos.IsValid() {
 		segs = append(segs, traceLine(e.Pos.String())...)
 	}
@@ -172,14 +229,14 @@ func parseSegments(e parser.Error) []segment {
 
 // traceLine answers the start of a position line, "\n\tat <pos>".
 func traceLine(pos string) []segment {
-	return []segment{{text: "\n\t"}, {text: "at", code: sgrDim}, {text: " "}, {text: pos, code: sgrCyan, strip: true}}
+	return []segment{{text: "\n\t"}, {text: "at", code: paintDim}, {text: " "}, {text: pos, code: paintPosition, strip: true}}
 }
 
 // insertHint answers segs with the hint line "\n\thint: <h>" placed where ErrorText places it: before the text's
 // first newline, or at its end when it has none.
 func insertHint(segs []segment, h string) []segment {
 	hint := []segment{
-		{text: "\n\t"}, {text: "hint:", code: sgrBoldBlue}, {text: " "}, {text: h, code: sgrBlue, strip: true},
+		{text: "\n\t"}, {text: "hint:", code: paintHintWord}, {text: " "}, {text: h, code: paintHint, strip: true},
 	}
 	for i, s := range segs {
 		j := strings.IndexByte(s.text, '\n')

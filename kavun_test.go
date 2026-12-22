@@ -214,9 +214,10 @@ func traceCompileRun(
 	var node ast.Node
 	node, err = c.Optimize(file)
 	if err != nil {
+		err = kindChecked(err)
 		return
 	}
-	err = c.CompileNode(node)
+	err = kindChecked(c.CompileNode(node))
 	if withTrace {
 		trace = append(trace, fmt.Sprintf("\n[Compiler Trace]\n\n%s", strings.Join(tr.Out, "")))
 	}
@@ -502,6 +503,27 @@ func expectErrorHint(t *testing.T, input string, opts *testOpts, expected, wantH
 	if got != "" {
 		require.NoError(t, hint.CheckStyle(got))
 	}
+}
+
+// kindChecked answers err, or — a compile error whose kind is no compile-phase kind of the errs registry — an error
+// saying so that keeps none of the message, so no expectation on err passes over it: every compile error a test
+// provokes is held to the registry.
+func kindChecked(err error) error {
+	if refused := kindCheckedOnly(err); refused != nil {
+		return refused
+	}
+	return err
+}
+
+// kindCheckedOnly is kindChecked's refusal alone: nil when err is no compile error of an unregistered kind.
+func kindCheckedOnly(err error) error {
+	var ce *compiler.CompilerError
+	if errors.As(err, &ce) {
+		if k, ok := errs.LookupKind(ce.Kind); !ok || !k.Has(errs.PhaseCompile) {
+			return fmt.Errorf("compile error of unregistered kind %q at %s", ce.Kind, ce.Pos())
+		}
+	}
+	return nil
 }
 
 // testErrorHint answers the hint err carries — a runtime error's, a compile or parse error's — or "".
@@ -15742,6 +15764,7 @@ func expectCompileRefused(t *testing.T, src, msg, wantHint, pos string) {
 		s := kavun.NewScript([]byte(src))
 		s.SetOptimizationConfig(oc)
 		_, err := s.Compile()
+		require.NoError(t, kindCheckedOnly(err), src)
 		var ce *compiler.CompilerError
 		var pe *parser.Error
 		switch {
@@ -15771,6 +15794,7 @@ func expectStoreRefused(t *testing.T, src, msg, pos string) {
 		s := kavun.NewScript([]byte(src))
 		s.SetOptimizationConfig(oc)
 		_, err := s.Compile()
+		require.NoError(t, kindCheckedOnly(err), src)
 		var ce *compiler.CompilerError
 		require.True(t, errors.As(err, &ce), "%s: %v", src, err)
 		require.Equal(t, msg, ce.Err.Error(), src)
@@ -19074,6 +19098,47 @@ func TestRuntimeError(t *testing.T) {
 		require.False(t, re.Trace[1].Deferred)
 		require.Equal(t, "at (main):3:2 in h (deferred)", re.Trace[0].String())
 	})
+
+	// A column is a character column, counted from the source line when the position is reported: "ééé" is 3
+	// characters, 6 bytes. A program decoded from bytecode has no source, so its positions have no column.
+	t.Run("CharacterColumns", func(t *testing.T) {
+		t.Parallel()
+		compileErr := func(src, want string) {
+			t.Helper()
+			_, err := kavun.NewScript([]byte(src)).Compile()
+			require.Error(t, err, src)
+			require.True(t, strings.HasSuffix(err.Error(), want), "%s: %v", src, err)
+		}
+		compileErr(`s := "ééé"; x := y`, "\n\tat (main):1:18")          // compile error: y is the 18th character (21st byte)
+		compileErr(`s := "ééé"; x := 1 +`, "\n\tat (main):1:21")        // parse error: EOF after the 20th character
+		compileErr("x := 1\ns := \"日本\"; z := y", "\n\tat (main):2:17") // the line's own prefix only
+		compileErr(`s := "ab"; x := y`, "\n\tat (main):1:17")           // ASCII: the byte column
+
+		src := "f := func() {\n\ts := \"ééé\"; return [1][s.len()]\n}\n/* ü */ f()\n"
+		c := compile(t, src, nil)
+		err := c.Run(defaultVM())
+		var re *kavun.RuntimeError
+		require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
+		require.Equal(t, 2, len(re.Trace))
+		require.Equal(t, 2, re.Trace[0].Pos.Line)
+		require.Equal(t, 24, re.Trace[0].Pos.Column) // the index's '[' (byte column 27)
+		require.Equal(t, 4, re.Trace[1].Pos.Line)
+		require.Equal(t, 10, re.Trace[1].Pos.Column) // the call's '(' (byte column 11)
+		require.True(t, strings.HasSuffix(err.Error(), "\n\tat (main):2:24 in f\n\tat (main):4:10 in (main)"), "%v", err)
+
+		// decoded from bytecode: file:line, Column 0
+		var buf bytes.Buffer
+		require.NoError(t, c.Encode(&buf, nil))
+		d, err := kavun.DecodeCompiled(&buf, nil)
+		require.NoError(t, err)
+		err = d.Run(defaultVM())
+		require.True(t, errors.As(err, &re), "expected a *kavun.RuntimeError, got %T: %v", err, err)
+		require.Equal(t, 2, len(re.Trace))
+		require.Equal(t, 2, re.Trace[0].Pos.Line)
+		require.Equal(t, 0, re.Trace[0].Pos.Column)
+		require.Equal(t, 0, re.Trace[1].Pos.Column)
+		require.True(t, strings.HasSuffix(err.Error(), "\n\tat (main):2 in f\n\tat (main):4 in (main)"), "%v", err)
+	})
 }
 
 // Every hook family has exactly one translation point, so a raw Go error can never reach the unwinder (where a
@@ -19280,6 +19345,154 @@ func TestErrorKindSeverityAndCategory(t *testing.T) {
 		require.True(t, errs.IsCritical(e), "kind %q must be critical", e.Kind)
 		require.Equal(t, errs.CategorySystem.String(), e.Category.String(), "kind %q must be system", e.Kind)
 	}
+
+	// The registry (errs.Kinds) is the one list of kind names. Every kind a constructor raises at run time is in it,
+	// marked run, with the constructor's severity and category; every run kind of the registry is raised by one of
+	// the constructors above (user excepted: the script's own error(...) / raise(...), category user). An
+	// embedder's kind (custom) is not in it.
+	raised := map[string]bool{errs.KindUser: true}
+	for _, e := range slices.Concat(recoverable, fatal) {
+		if e.Kind == "custom" {
+			continue
+		}
+		raised[e.Kind] = true
+		k, ok := errs.LookupKind(e.Kind)
+		require.True(t, ok && k.Has(errs.PhaseRun), "kind %q must be a registered run kind", e.Kind)
+		require.Equal(t, !e.Recoverable, k.Fatal, "severity of %q", e.Kind)
+		require.Equal(t, e.Category.String(), k.Category.String(), "category of %q", e.Kind)
+	}
+	_, ok := errs.LookupKind("custom")
+	require.False(t, ok)
+	k, _ := errs.LookupKind(errs.KindUser)
+	require.Equal(t, errs.CategoryUser.String(), k.Category.String())
+	seen := map[string]bool{}
+	snake := regexp.MustCompile(`^[a-z]+(_[a-z]+)*$`)
+	for _, k := range errs.Kinds() {
+		require.False(t, seen[k.Name], "kind %q registered twice", k.Name)
+		seen[k.Name] = true
+		require.True(t, snake.MatchString(k.Name), "kind %q is no snake_case name", k.Name)
+		require.True(t, k.Phases != 0, "kind %q has no phase", k.Name)
+		if k.Has(errs.PhaseRun) {
+			require.True(t, raised[k.Name], "run kind %q is raised by no constructor above", k.Name)
+		} else {
+			require.False(t, k.Fatal, "kind %q is never raised: it has no severity", k.Name)
+		}
+	}
+	// a parse error has one kind; it is no compile or run kind
+	k, _ = errs.LookupKind(errs.KindSyntax)
+	require.True(t, k.Phases == errs.PhaseParse, "syntax is the parse phase's only")
+}
+
+// TestCompileErrorKinds pins the kind of a compile error for each situation (source → kind), the kinds a compile
+// shares with the run (the same situation, the same kind) included, and that the table covers every kind of the
+// registry that only a compile reports; the harness holds every other compile error a test provokes to the registry
+// (kindChecked). An error also spans its node: End is right after it.
+func TestCompileErrorKinds(t *testing.T) {
+	t.Parallel()
+	mounts := fstest.MapFS{
+		"m.kvn":    {Data: []byte("export x := 1\nexport f := func() { return 1 }\nexport type t = int\n")},
+		"cyc.kvn":  {Data: []byte(`import("cyc")` + "\n")},
+		"w.kvn":    {Data: []byte(`os := import("os")` + "\n" + `os.get_env("x")` + "\n")},
+		"math.kvn": {Data: []byte("export x := 1\n")},
+		"st.kvn":   {Data: []byte("x := 1\nexport f := func() { x = 2 }\n")},
+	}
+	manyArgs := "f := func(...a) {}; f(" + strings.Repeat("1, ", 256) + "1)"
+	cases := []struct{ kind, src, msg string }{
+		{"undefined_variable", `x = 1`, "'x' is not declared"},
+		{"undefined_variable", `y := zz`, "unresolved reference 'zz'"},
+		{"duplicate_name", `a := 1; a := 2`, "'a' redeclared in this block"},
+		{"duplicate_name", `func(a, a) {}`, "'a' used more than once in parameters"},
+		{"duplicate_name", `type e = enum { a, a }`, "element 'a' is declared twice in enum 'e'"},
+		{"invalid_name", `type int = string`, "'int' is a type name: a type alias takes a name of its own"},
+		{"invalid_name", `type _ = int`, "'_' names nothing: a type alias takes a name of its own"},
+		{"unknown_type", `foo x = 1`, "unknown type 'foo'"},
+		{"unknown_type", `m := import("m"); m.zz x = 1`, "module 'm' exports no type 'zz'"},
+		{"unknown_member", `m := import("m"); m.zz`, "module 'm' has no member 'zz'"},
+		{"unknown_member", `type e = enum { a }; e.zz`, "enum 'e' has no element 'zz'"},
+		{"invalid_type_expression", `type t = int | int`, "type 'int' is written twice: a type expression lists each type once"},
+		{"invalid_type_expression", `any | int x = 1`, "'any' takes no other type: it accepts every value"},
+		{"not_a_value", `type t = int; t`, "'t' is a type alias: it names a type where a declaration writes one (t x = …) and is no value"},
+		{"not_a_value", `m := import("m"); x := m`, "module 'm' used outside a read"},
+		{"not_a_value", `any(1)`, "'any' is a type name: it declares a slot (any x = …) and converts nothing"},
+		{"invalid_assignment_target", `1 = 2`, "cannot assign to 1: the target must be a variable, or an index or a selector rooted at one"},
+		{"invalid_assignment_target", `x := [1]; x[?0] = 1`, "cannot assign to the soft slot x[?0]: '?' marks a read only"},
+		{"invalid_assignment_operator", `a := [1]; a[0] := 1`, "operator ':=' not allowed with selector"},
+		{"invalid_assignment_operator", `int y = 1; y ?= 2`, "cannot use '?=' with 'y': it is declared int, so it always holds a value"},
+		{"assignment_mismatch", `a, b := 1, 2, 3`, "assignment mismatch: 2 name(s) on the left, 3 value(s) on the right"},
+		{"missing_value", `int x`, "'int x' declares no value: a typed variable always holds a value of its type"},
+		{"missing_value", `type e = enum int { a }`, "enum 'e' declares the value type int: element 'a' needs a value"},
+		{"result_count", `func() int { return 1, 2 }`, "the function declares one result: return takes one value, got 2"},
+		{"result_count", `func() int { return }`, "the function declares a result of type int: return takes one value, a bare return answers none"},
+		{"result_count", `func() int {}`, "the function declares a result of type int: an empty body answers none"},
+		{"invalid_assignment_target", `len = 1`, "cannot assign to builtin 'len'"},
+		{"invalid_assignment_target", `m := import("m"); m = 1`, "cannot assign to module 'm': a module name is bound once, by its import"},
+		{"invalid_assignment_target", `import("st")`, "cannot assign to module-scope 'x' inside a function: a module holds nothing that changes"},
+		{"assignment_mismatch", `module m, module n = import("m"), import("cyc")`, `module m = import("…") declares one module name, from the import alone`},
+		{"forward_reference", `func(a = b, b = 1) {}`, "a default may read only the parameters before it: 'b' here is the parameter b, declared after this default"},
+		{"misplaced", `func() { break }`, "break not allowed outside loop"},
+		{"misplaced", `return 1`, "return not allowed outside function"},
+		{"misplaced", `xs := [1]; y := xs.map(_ + (1.._))`, "a placeholder cannot stand inside a range (lo..hi, lo..hi:step)"},
+		{"invalid_export", `export 1`, "export takes a name: a module answers the names it exports, never a value"},
+		{"invalid_enum", `type e = enum {}`, "enum 'e' declares no element: an enum has at least one"},
+		{"invalid_enum", `x := 1; type e = enum { a = x }`, "the value of element 'a' is no constant: a value is a literal, an array or record of constants, or a negated number literal"},
+		{"impossible_comparison", `int x = 1; x == "a"`, "'==' compares int with string: a value of one is never equal to a value of the other"},
+		{"impossible_comparison", `int x = 1; x is string`, "'is' tests int for string: a value of int is never a value of string"},
+		{"module_world_effect", `import("w")`, "module 'w' calls os.get_env at its top level: initialising a module has no world effects"},
+		{"module_ambiguous", `import("math")`, "module name 'math' is ambiguous: a builtin module and the source module math.kvn"},
+		{"cyclic_import", `import("cyc")`, "cyclic module import: cyc"},
+		{"limit_exceeded", manyArgs, "too many arguments in function call: 257 (max: 255)"},
+
+		// the run's kinds, for the same situation
+		{"module_not_found", `import("nosuch")`, "module 'nosuch' not found"},
+		{"module_not_found", `import("./m")`, "module name './m' is a relative path: a source module is named by its path from the mount root"},
+		{"invalid_value", `byte b = 300`, "(b) byte value out of range [0, 255]: 300"},
+		{"invalid_type", `string s = 1`, "(s) expects type string, got int"},
+		{"invalid_type", `func(int x = "a") {}`, "(x) expects type int, got string"},
+		{"unpack_count", `a, b := [1, 2, 3]`, "(unpack) expected 2 positions, got array of length 3"},
+		{"invalid_unpack_type", `m := import("m"); ...r := m`, "cannot destructure module 'm' with a rest target: a module cannot be narrowed"},
+		{"wrong_num_arguments", `type e = enum { a }; e(1, 2)`, "e(x) takes one argument, the name of an element: an enum has no zero value"},
+		{"not_callable", `m := import("m"); m.x()`, "'x' is a constant of module 'm', not a function"},
+		{"invalid_type", `module m = import("m") + 1`, `module m = import("…") declares one module name, from the import alone`},
+		{"not_assignable", `m := import("m"); m.x = 2`, "module 'm' is read-only: nothing is assigned into a module"},
+		{"not_assignable", `type e = enum { a }; e.a = 1`, "cannot assign to e.a: an element of enum 'e' is a constant"},
+		{"not_implemented", `f := func(...a) {}; xs := [1]; defer f(xs...)`, "defer with spread argument is not supported"},
+		{"invalid_binary_operator", `f := func() {}; f == func() {}`, "a function literal cannot be an operand of =="},
+	}
+	covered := map[string]bool{}
+	for _, tc := range cases {
+		covered[tc.kind] = true
+		s := kavun.NewScript([]byte(tc.src))
+		s.AllowAllModules()
+		require.NoError(t, s.MountModules("", mounts))
+		_, err := s.Compile()
+		var ce *compiler.CompilerError
+		require.True(t, errors.As(err, &ce), "%s: %v", tc.src, err)
+		require.Equal(t, tc.kind, ce.Kind, tc.src)
+		require.Equal(t, tc.msg, ce.Err.Error(), tc.src)
+	}
+	for _, k := range errs.Kinds() {
+		if k.Phases == errs.PhaseCompile {
+			require.True(t, covered[k.Name], "compile kind %q has no case", k.Name)
+		}
+	}
+
+	// the span: the node's start and its end (exclusive), as character columns; a multi-character node
+	s := kavun.NewScript([]byte(`s := "ééé"; x := s + zzz_name`))
+	_, err := s.Compile()
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%v", err)
+	require.Equal(t, "undefined_variable", ce.Kind)
+	require.Equal(t, "(main):1:22", ce.Pos().String())
+	require.Equal(t, "(main):1:30", ce.End().String())
+	require.Equal(t, 24, ce.Pos().Offset) // octets: each é is two
+	require.Equal(t, 32, ce.End().Offset)
+	// a statement: the whole of it
+	s = kavun.NewScript([]byte("x := 1\nreturn x + 1"))
+	_, err = s.Compile()
+	require.True(t, errors.As(err, &ce), "%v", err)
+	require.Equal(t, "misplaced", ce.Kind)
+	require.Equal(t, "(main):2:1", ce.Pos().String())
+	require.Equal(t, "(main):2:13", ce.End().String())
 }
 
 // The regexp expansion ceiling is argument-driven, so it is recoverable like every other declared limit.
@@ -24652,7 +24865,12 @@ func TestArgCountSingleSource(t *testing.T) {
 	allowed := map[string]bool{
 		"core/arg_count.go:ArgCountError": true, // the checker; the VM's script paths reach it via CompiledFunction.ArgCountError
 	}
-	kindAllowed := map[string]bool{"core/arg_count.go": true}
+	kindAllowed := map[string]bool{
+		"core/arg_count.go": true,
+		// the kind of a compile error (compiler.CompilerError.Kind), no errs.Error: an enum conversion T(x) given a
+		// count other than one, which the compiler proves; nothing raises it at run time (an enum type is no value)
+		"compiler/enum.go": true,
+	}
 	found := map[string]bool{}
 	fset := gotoken.NewFileSet()
 	err := filepath.WalkDir(".", func(path string, d iofs.DirEntry, err error) error {
@@ -25755,7 +25973,7 @@ func probeCells(outcome string, params []string, types ...string) map[string]str
 }
 
 // probeWorldEffects are the natives the probes do not call, by label: a call they would accept reaches the world —
-// it ends the process, changes its environment or working directory, waits, reads or writes a stream or the file
+// it ends the run, changes its environment or working directory, waits, reads or writes a stream or the file
 // system, starts or signals a process. Everything else of the world modules (an environment read, the clock, a path
 // lookup) and the members of their owned types that only read the handle are probed.
 var probeWorldEffects = map[string]string{

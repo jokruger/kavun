@@ -13,6 +13,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/parser"
 )
@@ -75,10 +76,10 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 	}
 	elems := s.Enum.Elements
 	if len(elems) == 0 {
-		return c.errorf(s, enumEmptyMsg, s.Name)
+		return c.errorf(errs.KindInvalidEnum, s, enumEmptyMsg, s.Name)
 	}
 	if len(elems) > core.MaxEnumElements {
-		return c.errorf(s, enumTooManyMsg, s.Name, len(elems), core.MaxEnumElements)
+		return c.errorf(errs.KindLimitExceeded, s, enumTooManyMsg, s.Name, len(elems), core.MaxEnumElements)
 	}
 	var vt *core.TypeSet
 	if te := s.Enum.ValueType; te != nil {
@@ -91,7 +92,7 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 		}
 		ts, err := c.typeSetOf(te, false)
 		if err != nil {
-			return c.errorf(te, "%s", err.Error())
+			return c.typeSetError(errs.KindInvalidTypeExpression, te, err, "%s", err.Error())
 		}
 		vt = ts
 	}
@@ -102,20 +103,20 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 		id := el.Ident.Name
 		switch {
 		case id == "_":
-			return c.errorf(typeNameNode{el.Ident}, "%s", enumElemBlankMsg)
+			return c.errorf(errs.KindInvalidName, typeNameNode{el.Ident}, "%s", enumElemBlankMsg)
 		case seen[id]:
-			return c.errorf(typeNameNode{el.Ident}, enumElemTwiceMsg, id, s.Name)
+			return c.errorf(errs.KindDuplicateName, typeNameNode{el.Ident}, enumElemTwiceMsg, id, s.Name)
 		}
 		seen[id] = true
 		name, at := id, ast.Node(typeNameNode{el.Ident})
 		if el.Name != nil {
 			if el.Name.Value == "" {
-				return c.errorf(el.Name, enumNameEmptyMsg, id)
+				return c.errorf(errs.KindInvalidName, el.Name, enumNameEmptyMsg, id)
 			}
 			name, at = el.Name.Value, el.Name
 		}
 		if other, ok := named[name]; ok {
-			return c.errorf(at, enumNameTwiceMsg, strconv.Quote(name), s.Name, other, id)
+			return c.errorf(errs.KindDuplicateName, at, enumNameTwiceMsg, strconv.Quote(name), s.Name, other, id)
 		}
 		named[name] = id
 		d := core.EnumElementDecl{Identifier: id, Name: name, Value: core.Undefined}
@@ -127,7 +128,7 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 			}
 			if vt != nil {
 				if v.Type == value.Undefined {
-					return c.errorf(el.Value, enumTypedUndef, s.Name, vt.String(), id)
+					return c.errorf(errs.KindMissingValue, el.Value, enumTypedUndef, s.Name, vt.String(), id)
 				}
 				stored, err := vt.Store(v, core.StoreSite{Form: core.StoreVariable, Name: s.Name + "." + id})
 				if err != nil {
@@ -137,7 +138,7 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 			}
 			d.Value = v
 		case vt != nil:
-			return c.errorf(typeNameNode{el.Ident}, enumNoValueMsg, s.Name, vt.String(), id)
+			return c.errorf(errs.KindMissingValue, typeNameNode{el.Ident}, enumNoValueMsg, s.Name, vt.String(), id)
 		}
 		decls[j] = d
 	}
@@ -180,7 +181,7 @@ func (c *Compiler) enumConstantOf(x ast.Expression, id string, vt *core.TypeSet,
 		var b strings.Builder
 		for _, part := range n.Parts {
 			if part.Expr != nil {
-				return core.Undefined, c.errorf(x, enumConstMsg, id)
+				return core.Undefined, c.errorf(errs.KindInvalidEnum, x, enumConstMsg, id)
 			}
 			b.WriteString(part.Literal)
 		}
@@ -216,7 +217,7 @@ func (c *Compiler) enumConstantOf(x ast.Expression, id string, vt *core.TypeSet,
 	if hinted {
 		h = c.constantHint(x, vt, enum)
 	}
-	return core.Undefined, c.errorHint(x, h, enumConstMsg, id)
+	return core.Undefined, c.errorHint(errs.KindInvalidEnum, x, h, enumConstMsg, id)
 }
 
 // constantHint is the hint of a refused enum value that the compiler folds to a constant (`1 + 2`): the constant
@@ -420,7 +421,7 @@ func (c *Compiler) enumElementWrite(target ast.Expression) error {
 		switch n := e.(type) {
 		case *expression.Selector:
 			if sym := c.enumNamed(n.Expr); sym != nil {
-				return c.errorf(n, enumElementWriteMsg, sym.Name+"."+n.Sel.(*scalar.String).Value, sym.Name)
+				return c.errorf(errs.KindNotAssignable, n, enumElementWriteMsg, sym.Name+"."+n.Sel.(*scalar.String).Value, sym.Name)
 			}
 			e = n.Expr
 		case *expression.Index:
@@ -516,7 +517,7 @@ func (c *Compiler) enumValueError(node ast.Node, sym *Symbol, elems bool) error 
 	if elems {
 		h = hint.Fit("for its elements, write array(" + spelled + ")")
 	}
-	return c.errorHint(node, h, enumValueMsg, sym.Name, spelled, sym.Enum.Identifier(0))
+	return c.errorHint(errs.KindNotAValue, node, h, enumValueMsg, sym.Name, spelled, sym.Enum.Identifier(0))
 }
 
 // enumSpelled answers how the source spells the enum sym at node: its name, or — a module's enum, written through
@@ -539,7 +540,7 @@ func (c *Compiler) compileEnumElement(node *expression.Selector, sym *Symbol) er
 		if hint.Quotable(sel.Value) {
 			h = hint.DidYouMean(sel.Value, e.Identifiers()) // the identifiers are declared, never data
 		}
-		return c.errorHint(sel, h, enumNoElemMsg, sym.Name, sel.Value)
+		return c.errorHint(errs.KindUnknownMember, sel, h, enumNoElemMsg, sym.Name, sel.Value)
 	}
 	_, err := c.emitAt(node, sel.Pos(), NewLoadStaticEnum(c.sb.AddEnum(e), int(v.Data))) // Data: its position
 	return err
@@ -548,10 +549,10 @@ func (c *Compiler) compileEnumElement(node *expression.Selector, sym *Symbol) er
 // compileEnumConvert compiles status(x): x, then the conversion. It takes exactly one argument, no spread.
 func (c *Compiler) compileEnumConvert(node *expression.Call, sym *Symbol) error {
 	if node.Ellipsis.IsValid() {
-		return c.errorf(node, enumConvSpread, sym.Name)
+		return c.errorf(errs.KindWrongNumArguments, node, enumConvSpread, sym.Name)
 	}
 	if len(node.Args) != 1 {
-		return c.errorf(node, enumConvArgsMsg, sym.Name)
+		return c.errorf(errs.KindWrongNumArguments, node, enumConvArgsMsg, sym.Name)
 	}
 	if err := c.CompileNode(node.Args[0]); err != nil {
 		return err
@@ -607,7 +608,7 @@ func (c *Compiler) enumBuiltinError(node *expression.Call, fn string, sym *Symbo
 	default:
 		h = elems
 	}
-	return c.errorHint(node.Args[0], hint.Fit("write "+h), enumArgMsg, sym.Name, fn)
+	return c.errorHint(errs.KindNotAValue, node.Args[0], hint.Fit("write "+h), enumArgMsg, sym.Name, fn)
 }
 
 // enumInError refuses `x in status`: an enum is no container. The hint tests the same through the enum's elements —
@@ -631,7 +632,7 @@ func (c *Compiler) enumInError(node *expression.Binary, sym *Symbol) error {
 	if !element {
 		if fn := c.enumParseFunc(node.RHS, sym); fn != "" && c.isText(node.LHS) {
 			h := hint.Fit("write " + fn + "(" + node.LHS.String() + ", undefined) != undefined")
-			return c.errorHint(node.RHS, h, enumInMsg, sym.Name)
+			return c.errorHint(errs.KindNotAValue, node.RHS, h, enumInMsg, sym.Name)
 		}
 	}
 	elems := "array(" + c.enumSpelled(node.RHS, sym) + ")"
@@ -639,7 +640,7 @@ func (c *Compiler) enumInError(node *expression.Binary, sym *Symbol) error {
 		elems += ".map(e => e.string())"
 	}
 	h := hint.Fit("write " + elems + ".contains(" + node.LHS.String() + ")")
-	return c.errorHint(node.RHS, h, enumInMsg, sym.Name)
+	return c.errorHint(errs.KindNotAValue, node.RHS, h, enumInMsg, sym.Name)
 }
 
 // enumParseFunc answers how the source reaches the parse function of the builtin enum sym written at node — a
@@ -689,7 +690,7 @@ func (c *Compiler) enumForInError(stmt *statement.ForIn, sym *Symbol) error {
 		e = "e"
 	}
 	h := hint.Fit("write for " + e + " in " + c.enumSpelled(stmt.Iterable, sym) + "; its name is " + e + ".string()")
-	return c.errorHint(stmt.Key, h, enumForInMsg, sym.Name)
+	return c.errorHint(errs.KindNotAValue, stmt.Key, h, enumForInMsg, sym.Name)
 }
 
 // enumIndexError refuses `status[k]`: an enum has no index. The hint writes, for a string literal k, the conversion
@@ -706,5 +707,5 @@ func (c *Compiler) enumIndexError(node *expression.Index, sym *Symbol) error {
 			h = hint.Fit("write array(" + spelled + ")[" + k.String() + "]")
 		}
 	}
-	return c.errorHint(node.Expr, h, enumIndexMsg, sym.Name)
+	return c.errorHint(errs.KindNotAValue, node.Expr, h, enumIndexMsg, sym.Name)
 }

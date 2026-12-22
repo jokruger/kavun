@@ -39,7 +39,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 18
+	coreVersionMajor = 19
 	coreVersionMinor = 0
 )
 
@@ -70,7 +70,7 @@ type Bytecode struct {
 }
 
 // BindingDecl answers binding i as its declaration writes it: `int limit`, `string ?region` (a binding that may be
-// unset), the bare name of an untyped one (and of one whose check the bytecode does not hold: kavun -info shows
+// unset), the bare name of an untyped one (and of one whose check the bytecode does not hold: kavun inspect shows
 // files it does not trust).
 func (b *Bytecode) BindingDecl(i int) string {
 	name := b.Bindings[i]
@@ -154,10 +154,10 @@ func (b *Bytecode) Decode(r io.Reader, signer Signer) error {
 		return err
 	}
 	if !CoreVersion().Reads(env.core) {
-		return fmt.Errorf("%w: core version %s (this engine: %s); recompile from source", ErrIncompatible, env.core, CoreVersion())
+		return fmt.Errorf("%w: core version %s (this engine: %s)", ErrIncompatible, env.core, CoreVersion())
 	}
 	if host := core.HostVersion(); env.host != (core.Version{}) && !host.Reads(env.host) {
-		return fmt.Errorf("%w: host version %s (this application: %s); recompile from source", ErrIncompatible, env.host, host)
+		return fmt.Errorf("%w: host version %s (this application: %s)", ErrIncompatible, env.host, host)
 	}
 	if err := gob.NewDecoder(bytes.NewReader(env.payload)).Decode(b); err != nil {
 		return fmt.Errorf("%w: %w", ErrNotBytecode, err)
@@ -167,7 +167,7 @@ func (b *Bytecode) Decode(r io.Reader, signer Signer) error {
 	// the type checks' enums are the pool's own, so elements and checks agree on identity
 	if err := b.Static.LinkEnums(); err != nil {
 		if errors.Is(err, core.ErrUnknownEnum) {
-			return fmt.Errorf("%w: %w; recompile from source", ErrIncompatible, err)
+			return fmt.Errorf("%w: %w", ErrIncompatible, err)
 		}
 		return fmt.Errorf("%w: %w", ErrNotBytecode, err)
 	}
@@ -183,7 +183,7 @@ type BytecodeInfo struct {
 	PayloadErr error     // why the payload did not decode
 }
 
-// Inspect reads an encoded bytecode's metadata for tooling (`kavun -info`): the versions, whether it is signed,
+// Inspect reads an encoded bytecode's metadata for tooling (`kavun inspect`): the versions, whether it is signed,
 // and — with a signer — whether the tag verifies, then the payload. It never refuses on trust or compatibility;
 // that is how one finds out why Decode refuses. The only error is ErrNotBytecode/ErrIncompatible for a stream that
 // has no envelope at all. Nothing is run or registered; it decodes, so it seals the registries as Decode does.
@@ -232,7 +232,7 @@ func readEnvelope(data []byte) (envelope, error) {
 	}
 	if len(data) >= m+3 && isDigit(data[m]) && isDigit(data[m+1]) && isDigit(data[m+2]) {
 		// "KVN002" and older: a tag length cannot spell three digits, since 0x3030 > MaxTagLen
-		return envelope{}, fmt.Errorf("%w: format %s predates versioned bytecode; recompile from source", ErrIncompatible, data[:m+3])
+		return envelope{}, fmt.Errorf("%w: format %s predates versioned bytecode", ErrIncompatible, data[:m+3])
 	}
 	if len(data) < m+2 {
 		return envelope{}, fmt.Errorf("%w: truncated header", ErrNotBytecode)

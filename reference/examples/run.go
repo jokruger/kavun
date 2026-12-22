@@ -11,14 +11,18 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/ast/statement"
+	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
 	"github.com/jokruger/kavun/vm"
@@ -40,7 +44,7 @@ type Runner struct {
 	// VM answers a fresh VM for each example (a nil VM is reported as a Problem). nil: vm.NewVM(vm.Limits{}) (the
 	// default limits) with every module granted, an empty standard input and the standard output discarded.
 	VM func() *vm.VM
-	// Timeout bounds one example's run. 0: DefaultTimeout.
+	// Timeout bounds one example's run. 0: DefaultTimeout; negative: no bound.
 	Timeout time.Duration
 }
 
@@ -48,10 +52,15 @@ type Runner struct {
 // one — a layout problem (a check comment inside a multi-line statement, a check line with no statement to check,
 // unbalanced brackets, a `// =>` statement that is neither an expression nor an assignment), a compile error, an
 // unexpected raise, a check that never ran. A layout problem stops the example before it runs; after an unexpected
-// raise the checks the run reached are still reported.
+// raise the checks the run reached are still reported. A run that os.exit ends is a problem too (Problem.Err the
+// *vm.ExitError): the checks it reached are reported, the others are not.
+//
+// NotRun counts the check comments of an example that did not run at all — stopped by a layout problem, or by a
+// compile error of the instrumented script; 0 when it ran.
 type Result struct {
 	Checks   []Check
 	Problems []Problem
+	NotRun   int
 }
 
 // Failed reports whether the example has a problem or a failing check.
@@ -67,7 +76,8 @@ func (r Result) Failed() bool {
 	return false
 }
 
-// Check is the verdict of one `// =>` or `// Error:` line. Pos is the check comment's line, Code the statement's
+// Check is the verdict of one `// =>` or `// Error:` line. Pos is the check comment's line — its Column the 1-based
+// character column of the comment's `//` within the example's code line —, Code the statement's
 // last line without its comment. For LineResult, Want is the expected render and Got the value's render. For
 // LineError, Want is the expected error kind, Got the kind raised ("" when the statement did not raise;
 // "(a raise of a non-error value)" for a raise of anything but an error) and Error the raised value's render. For
@@ -105,10 +115,20 @@ func (c Check) String() string {
 }
 
 // Problem is a failure of an example that is not a check's verdict, at the example line it maps to (the example's
-// first code line when the failure names none).
+// first code line when the failure names none); Pos.Column is the 1-based character column within the example's code
+// line when the failure names one, else 0.
+//
+// Err is the error of an unexpected raise: a *vm.RuntimeError whose trace positions in the example are mapped to
+// the example's lines and columns (File, the line, the column within the code line; 0 when the position is in the
+// harness's own code; no Offset), an anonymous function's display name with them, and the main body named as the example names
+// it (FromFile: the file's stem; "(main)" otherwise). A run that os.exit ended has its *vm.ExitError (at the
+// example's first line: an exit has no trace), and a run that ends with another error (the timeout's) has that
+// error. Err is nil for every other problem: a layout problem, a compile error of the instrumented script (at the
+// example line and column it maps to), a check that never ran.
 type Problem struct {
 	Pos     gotoken.Position
 	Message string
+	Err     error
 }
 
 // String renders the problem as file:line: message.
@@ -140,6 +160,35 @@ func (e Example) pos(n int) gotoken.Position {
 	return gotoken.Position{Filename: e.File, Line: n}
 }
 
+// commentPos answers the line's position with the character column of its trailing comment's `//`, when it has one.
+func (l line) commentPos() gotoken.Position {
+	p := l.pos
+	if at := commentStart(l.text); at >= 0 {
+		p.Column = utf8.RuneCountInString(l.text[:at]) + 1
+	}
+	return p
+}
+
+// codePos answers the line's position with the character column of its first character that is not blank (1 for
+// a blank line).
+func (l line) codePos() gotoken.Position {
+	p := l.pos
+	p.Column = utf8.RuneCountInString(l.text) - utf8.RuneCountInString(strings.TrimLeft(l.text, " \t")) + 1
+	return p
+}
+
+// checkComments answers how many check comments (`// =>`, `// Error:`) the example's lines hold, an empty one
+// (no expected value, no error kind) not counted.
+func (e Example) checkComments() int {
+	n := 0
+	for _, l := range e.lines() {
+		if c := ClassifyLine(l.text); c.Render != "" || c.ErrKind != "" {
+			n++
+		}
+	}
+	return n
+}
+
 // stmt is one statement of an example: its lines (brackets balanced), their code parts, and its check — the
 // reading of its last line's comment, or of a comment-only check line right after it — with that comment's position.
 type stmt struct {
@@ -159,24 +208,32 @@ func splitStmts(ex Example) ([]stmt, []Problem) {
 	depth := 0
 	for _, l := range ex.lines() {
 		c := ClassifyLine(l.text)
+		switch {
+		case c.Kind == LineResult && c.Render == "":
+			problems = append(problems, Problem{Pos: l.commentPos(), Message: "a `// =>` check needs an expected value"})
+			c.Kind = LineCode
+		case c.Kind == LineError && c.ErrKind == "":
+			problems = append(problems, Problem{Pos: l.commentPos(), Message: "a `// Error:` check needs an error kind"})
+			c.Kind = LineCode
+		}
 		cur.lines = append(cur.lines, l)
 		cur.codes = append(cur.codes, c.Code)
 		depth += bracketDepth(c.Code)
 		if depth > 0 {
 			if c.Kind != LineCode {
-				problems = append(problems, Problem{l.pos, "a check comment inside a multi-line statement: put it on the line that ends the statement"})
+				problems = append(problems, Problem{Pos: l.commentPos(), Message: "a check comment inside a multi-line statement: put it on the line that ends the statement"})
 			}
 			continue
 		}
-		cur.check, cur.checkPos = c, l.pos
+		cur.check, cur.checkPos = c, l.commentPos()
 		if c.Kind != LineCode && strings.TrimSpace(c.Code) == "" && len(cur.lines) == 1 {
 			// a comment-only check line: it checks the statement above it, which must have none of its own
 			if n := len(out); n > 0 && out[n-1].check.Kind == LineCode && strings.TrimSpace(strings.Join(out[n-1].codes, "")) != "" {
 				prev := &out[n-1]
-				prev.check, prev.checkPos = c, l.pos
+				prev.check, prev.checkPos = c, l.commentPos()
 				prev.check.Code = strings.TrimSpace(prev.codes[len(prev.codes)-1])
 			} else {
-				problems = append(problems, Problem{l.pos, "a check comment with no statement to check: put it on the statement's last line, or alone right after it"})
+				problems = append(problems, Problem{Pos: l.commentPos(), Message: "a check comment with no statement to check: put it on the statement's last line, or alone right after it"})
 			}
 			cur.check.Kind = LineCode
 		}
@@ -184,7 +241,7 @@ func splitStmts(ex Example) ([]stmt, []Problem) {
 		cur, depth = stmt{}, 0
 	}
 	if len(cur.lines) > 0 {
-		problems = append(problems, Problem{cur.lines[0].pos, "the example ends inside a statement (unbalanced brackets)"})
+		problems = append(problems, Problem{Pos: cur.lines[0].codePos(), Message: "the example ends inside a statement (unbalanced brackets)"})
 	}
 	return out, problems
 }
@@ -248,11 +305,13 @@ func (r Runner) Run(ex Example) Result {
 	stmts, problems := splitStmts(ex)
 	if len(problems) > 0 {
 		res.Problems = problems
+		res.NotRun = ex.checkComments()
 		return res
 	}
 
 	src := []string{docTry}
 	srcPos := []gotoken.Position{ex.pos(ex.Block.Line)}
+	srcShift := []int{-1}          // per script line, the octets the harness put before the example's code; -1: unknown
 	typed := map[int]bool{}        // the `// =>` statements that call the documented declaration
 	modules := map[string]string{} // the module names the block declares so far: name -> module
 	for k, s := range stmts {
@@ -260,11 +319,18 @@ func (r Runner) Run(ex Example) Result {
 		noteModuleName(strings.Join(codes, "\n"), modules)
 		last := len(codes) - 1
 		key := strconv.Quote(strconv.Itoa(k))
+		shift := make([]int, len(codes))
+		prefix := func(p string) { // p goes before the statement's first line
+			codes[0] = p + codes[0]
+			if shift[0] >= 0 {
+				shift[0] = len(p)
+			}
+		}
 		switch s.check.Kind {
 		case LineResult:
 			lhs, isExpr, err := resultTarget(strings.Join(codes, "\n"))
 			if err != nil {
-				res.Problems = append(res.Problems, Problem{s.lines[last].pos, fmt.Sprintf("`%s // => …`: %v", s.check.Code, err)})
+				res.Problems = append(res.Problems, Problem{Pos: s.checkPos, Message: fmt.Sprintf("`%s // => …`: %v", s.check.Code, err)})
 				continue
 			}
 			switch recv, ok := ex.resultCall(strings.Join(codes, "\n")); {
@@ -272,7 +338,7 @@ func (r Runner) Run(ex Example) Result {
 				// a module is no value to record: the receiver is a module name or the import in place, known here
 				joined := strings.Join(codes, "\n")
 				typed[k] = receiverModule(joined[recv[0]:recv[1]], modules) == ex.Module
-				codes[0] = docGot + "[" + key + "] = __doc_keep(" + key + ", (" + codes[0]
+				prefix(docGot + "[" + key + "] = __doc_keep(" + key + ", (")
 				codes[last] += "))"
 			case isExpr && ok:
 				typed[k] = true
@@ -280,25 +346,30 @@ func (r Runner) Run(ex Example) Result {
 					joined := strings.Join(codes, "\n")
 					joined = joined[:recv[0]] + "__doc_rcv(" + key + ", " + joined[recv[0]:recv[1]] + ")" + joined[recv[1]:]
 					codes = strings.Split(joined, "\n")
+					for i := range shift {
+						shift[i] = -1 // code inserted inside the statement
+					}
 				}
-				codes[0] = docGot + "[" + key + "] = __doc_keep(" + key + ", (" + codes[0]
+				prefix(docGot + "[" + key + "] = __doc_keep(" + key + ", (")
 				codes[last] += "))"
 			case isExpr:
-				codes[0] = docGot + "[" + key + "] = format([(" + codes[0]
+				prefix(docGot + "[" + key + "] = format([(")
 				codes[last] += ")])"
 			default:
 				codes[last] += "; " + docGot + "[" + key + "] = format([" + lhs + "])"
 			}
 		case LineError:
-			codes[0] = docErr + "[" + key + "] = __doc_try(func() { " + codes[0]
+			prefix(docErr + "[" + key + "] = __doc_try(func() { ")
 			codes[last] += " })"
 		}
 		src = append(src, codes...)
+		srcShift = append(srcShift, shift...)
 		for _, l := range s.lines {
 			srcPos = append(srcPos, l.pos)
 		}
 	}
 	if len(res.Problems) > 0 {
+		res.NotRun = ex.checkComments()
 		return res
 	}
 	if len(typed) > 0 {
@@ -321,7 +392,8 @@ func (r Runner) Run(ex Example) Result {
 	}
 	compiled, err := script.Compile()
 	if err != nil {
-		res.Problems = append(res.Problems, Problem{at(mainLine(err.Error())), fmt.Sprintf("does not compile: %v", err)})
+		res.Problems = append(res.Problems, compileProblem(err, stmts, srcPos, srcShift, ex.pos(ex.Block.Line)))
+		res.NotRun = ex.checkComments()
 		return res
 	}
 	got, errsGot := core.NewDictValue(map[string]core.Value{}, false), core.NewDictValue(map[string]core.Value{}, false)
@@ -331,34 +403,43 @@ func (r Runner) Run(ex Example) Result {
 		v    core.Value
 	}{{docGot, got}, {docErr, errsGot}, {docVal, vals}, {docRecv, recvs}} {
 		if err := compiled.Set(b.name, b.v); err != nil {
-			res.Problems = append(res.Problems, Problem{at(0), fmt.Sprintf("the harness cannot bind %s (a Script hook must not change the bindings): %v", b.name, err)})
+			res.Problems = append(res.Problems, Problem{Pos: at(0), Message: fmt.Sprintf("the harness cannot bind %s (a Script hook must not change the bindings): %v", b.name, err)})
 			return res
 		}
 	}
 	machine := r.newVM()
 	if machine == nil {
-		res.Problems = append(res.Problems, Problem{at(0), "the VM hook answered no VM"})
+		res.Problems = append(res.Problems, Problem{Pos: at(0), Message: "the VM hook answered no VM"})
 		return res
 	}
 	timeout := r.Timeout
 	if timeout == 0 {
 		timeout = DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
+	ctx := context.Background()
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
 	runErr := compiled.RunContext(ctx, machine)
 	if runErr != nil {
 		var re *vm.RuntimeError
-		if errors.As(runErr, &re) {
+		var exit *vm.ExitError
+		if errors.As(runErr, &exit) {
+			res.Problems = append(res.Problems, Problem{Pos: at(0), Message: fmt.Sprintf("the example called os.exit(%d)", exit.Code), Err: runErr})
+		} else if errors.As(runErr, &re) {
+			mapped := ex.mapRuntimeError(re, srcPos, srcShift)
 			pos := at(0)
-			for _, fr := range re.Trace { // innermost first: the outermost frame of the script is the statement
-				if fr.Pos.Filename == "(main)" {
+			for i, fr := range re.Trace { // innermost first: the outermost frame of the script is the statement
+				if fr.Pos.Filename == scriptFile {
 					pos = at(fr.Pos.Line)
+					pos.Column = mapped.Trace[i].Pos.Column
 				}
 			}
-			res.Problems = append(res.Problems, Problem{pos, fmt.Sprintf("raises %s: %s", re.Kind, re.Message)})
+			res.Problems = append(res.Problems, Problem{Pos: pos, Message: fmt.Sprintf("raises %s: %s", re.Kind, re.Message), Err: mapped})
 		} else {
-			res.Problems = append(res.Problems, Problem{at(0), runErr.Error()})
+			res.Problems = append(res.Problems, Problem{Pos: at(0), Message: runErr.Error(), Err: runErr})
 		}
 	}
 
@@ -371,7 +452,7 @@ func (r Runner) Run(ex Example) Result {
 			v, ok := gotMap[key]
 			if !ok {
 				if runErr == nil {
-					res.Problems = append(res.Problems, Problem{s.checkPos, fmt.Sprintf("`%s` was never evaluated", s.check.Code)})
+					res.Problems = append(res.Problems, Problem{Pos: s.checkPos, Message: fmt.Sprintf("`%s` was never evaluated", s.check.Code)})
 				}
 				continue
 			}
@@ -388,7 +469,7 @@ func (r Runner) Run(ex Example) Result {
 			val := (*core.Dict)(vals.Ptr).Elements[key]
 			holds, err := ResultHolds(ex.Callable, val)
 			if err != nil {
-				res.Problems = append(res.Problems, Problem{s.checkPos, fmt.Sprintf("the declared result %s: %v", ex.Callable.Result, err)})
+				res.Problems = append(res.Problems, Problem{Pos: s.checkPos, Message: fmt.Sprintf("the declared result %s: %v", ex.Callable.Result, err)})
 				continue
 			}
 			res.Checks = append(res.Checks, Check{Pos: s.checkPos, Kind: LineResultType, Code: s.check.Code,
@@ -397,7 +478,7 @@ func (r Runner) Run(ex Example) Result {
 			v, ok := errMap[key]
 			if !ok {
 				if runErr == nil {
-					res.Problems = append(res.Problems, Problem{s.checkPos, fmt.Sprintf("`%s` was never run", s.check.Code)})
+					res.Problems = append(res.Problems, Problem{Pos: s.checkPos, Message: fmt.Sprintf("`%s` was never run", s.check.Code)})
 				}
 				continue
 			}
@@ -466,16 +547,126 @@ func resultTarget(code string) (lhs string, isExpr bool, err error) {
 	return "", false, fmt.Errorf("an expression or an assignment expected")
 }
 
-// mainLine answers the line of the first "(main):L" position in an error message, or 0.
-func mainLine(msg string) int {
-	if m := mainPos.FindStringSubmatch(msg); m != nil {
-		n, _ := strconv.Atoi(m[1])
-		return n
+// scriptFile is the file name the instrumented script's positions report: Script's default.
+const scriptFile = "(main)"
+
+// mapRuntimeError answers a copy of re, the instrumented script's run error, with its trace in the example's terms:
+// each position in the script mapped to the example line it came from (srcPos, per script line) and its column moved
+// back by the harness's code before it on that line (srcShift; 0 when the position is in the harness's code or the
+// shift is unknown), an anonymous function's display name mapped the same way, and the main body named as the
+// example names it. Positions in other files (source modules) are kept.
+func (ex Example) mapRuntimeError(re *vm.RuntimeError, srcPos []gotoken.Position, srcShift []int) *vm.RuntimeError {
+	mapPos := func(line, col int) (gotoken.Position, bool) {
+		if line < 1 || line > len(srcPos) {
+			return gotoken.Position{}, false
+		}
+		p := srcPos[line-1]
+		if shift := srcShift[line-1]; shift >= 0 && col > shift {
+			p.Column = col - shift
+		}
+		return p, true
 	}
-	return 0
+	mapped := *re
+	mapped.Trace = make([]vm.TraceFrame, len(re.Trace))
+	for i, fr := range re.Trace {
+		if fr.Pos.Filename == scriptFile {
+			if p, ok := mapPos(fr.Pos.Line, fr.Pos.Column); ok {
+				fr.Pos = ast.SourceFilePos{Filename: p.Filename, Line: p.Line, Column: p.Column}
+			}
+		}
+		switch {
+		case fr.Function == scriptFile && ex.mainName != "":
+			fr.Function = ex.mainName
+		case strings.HasPrefix(fr.Function, anonymousPrefix):
+			fr.Function = anonymousPos.ReplaceAllStringFunc(fr.Function, func(m string) string {
+				sub := anonymousPos.FindStringSubmatch(m)
+				line, _ := strconv.Atoi(sub[1])
+				col, _ := strconv.Atoi(sub[2])
+				p, ok := mapPos(line, col)
+				if !ok {
+					return m
+				}
+				return anonymousPrefix + ast.SourceFilePos{Filename: p.Filename, Line: p.Line, Column: p.Column}.String()
+			})
+		}
+		mapped.Trace[i] = fr
+	}
+	return &mapped
 }
 
-var mainPos = regexp.MustCompile(`\(main\):(\d+)`)
+// anonymousPrefix starts an anonymous function's display name; anonymousPos matches one defined in the script.
+const anonymousPrefix = "anonymous@"
+
+var anonymousPos = regexp.MustCompile(`^anonymous@\(main\):(\d+)(?::(\d+))?$`)
+
+// compileProblem answers the problem of err, the instrumented script's compile error: its message, at the example
+// line and column its position maps to (srcPos and srcShift per script line, as mapRuntimeError reads them; first —
+// the example's first line — when it names none in the script). The example itself may compile where the script does
+// not: a statement checked by `// Error:` runs inside a function, so a name it declares is not visible after it —
+// said so when the unresolved name is one such a statement declares.
+func compileProblem(err error, stmts []stmt, srcPos []gotoken.Position, srcShift []int, first gotoken.Position) Problem {
+	p := Problem{Pos: first, Message: fmt.Sprintf("does not compile: %v", err)}
+	ds := kavun.Diagnose(err)
+	if len(ds) == 0 {
+		return p
+	}
+	d := ds[0]
+	p.Message = "does not compile: " + d.Message
+	if d.File == scriptFile && d.Line >= 1 && d.Line <= len(srcPos) {
+		p.Pos = srcPos[d.Line-1]
+		if shift := srcShift[d.Line-1]; shift >= 0 && d.Col > shift {
+			p.Pos.Column = d.Col - shift
+		}
+	}
+	if d.Kind != errs.KindUndefinedVariable {
+		return p
+	}
+	name := ""
+	var ce *compiler.CompilerError
+	if errors.As(err, &ce) {
+		if id, ok := ce.Node.(*expression.Identifier); ok {
+			name = id.Name
+		}
+	}
+	if name == "" {
+		return p
+	}
+	for _, s := range stmts {
+		if s.check.Kind == LineError && slices.Contains(declaredNames(strings.Join(s.codes, "\n")), name) {
+			p.Message = fmt.Sprintf("`%s` is declared on the `// Error:` line %s, and a name declared on an `// Error:` line is not visible after it",
+				name, where(s.checkPos))
+			return p
+		}
+	}
+	return p
+}
+
+// declaredNames answers the names a statement declares: the targets of a `:=` or of a typed declaration.
+func declaredNames(code string) []string {
+	fset := ast.NewFileSet()
+	parsed, err := parser.NewParser(fset.AddFile("(stmt)", -1, len(code)), []byte(code), nil).ParseFile()
+	if err != nil || len(parsed.Stmts) != 1 {
+		return nil
+	}
+	a, ok := parsed.Stmts[0].(*statement.Assign)
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, e := range a.LHS {
+		switch t := e.(type) {
+		case *expression.Identifier:
+			if a.Token == token.Token(tokens.Define) {
+				names = append(names, t.Name)
+			}
+		case *expression.UnpackTarget:
+			if a.Token == token.Token(tokens.Define) || t.DeclaredType() {
+				names = append(names, t.Name.Name)
+			}
+		}
+	}
+	return names
+}
 
 // where renders an example line's position as file:line.
 func where(pos gotoken.Position) string {

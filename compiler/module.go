@@ -17,6 +17,7 @@ import (
 	"github.com/jokruger/kavun/core/token"
 	"github.com/jokruger/kavun/core/token/tokens"
 	"github.com/jokruger/kavun/core/value"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/parser"
 )
@@ -102,7 +103,7 @@ func (c *Compiler) loadSourceModule(node *expression.Import) (*sourceModule, err
 		if meant != "" && c.moduleResolves(meant) {
 			h = hint.Fit("write import(" + strconv.Quote(meant) + ")")
 		}
-		return nil, c.errorHint(node, h, "%s", msg)
+		return nil, c.errorHint(errs.KindModuleNotFound, node, h, "%s", msg)
 	}
 	if err := c.checkCyclicImports(node, name); err != nil {
 		return nil, err
@@ -113,7 +114,7 @@ func (c *Compiler) loadSourceModule(node *expression.Import) (*sourceModule, err
 	f := c.sources.lookup(name)
 	switch {
 	case f.msg != "":
-		return nil, c.errorHint(node, hint.Fit(f.hint), "%s", f.msg)
+		return nil, c.errorHint(f.kind, node, hint.Fit(f.hint), "%s", f.msg)
 	case f.notFound:
 		return nil, c.moduleNotFoundError(node, name, fmt.Sprintf("module '%s' not found", name))
 	}
@@ -141,7 +142,7 @@ func (c *Compiler) builtinCollision(node *expression.Import) error {
 	if f.notFound {
 		return nil
 	}
-	return c.errorHint(node, hint.Fit("rename "+f.file+" and the imports that name it"),
+	return c.errorHint(errs.KindModuleAmbiguous, node, hint.Fit("rename "+f.file+" and the imports that name it"),
 		"module name '%s' is ambiguous: a builtin module and the source module %s", node.ModuleName, f.file)
 }
 
@@ -266,26 +267,26 @@ const (
 func (c *Compiler) compileExportStmt(node *statement.Export) error {
 	switch {
 	case c.scopeIndex != 0:
-		return c.errorf(node, "%s", exportFuncMsg)
+		return c.errorf(errs.KindMisplaced, node, "%s", exportFuncMsg)
 	case c.symbolTable != c.fileTable:
-		return c.errorf(node, "%s", exportBlockMsg)
+		return c.errorf(errs.KindMisplaced, node, "%s", exportBlockMsg)
 	case node.Value != nil:
-		return c.errorHint(node.Value, c.exportValueHint(node.Value), "%s", exportValueMsg)
+		return c.errorHint(errs.KindInvalidExport, node.Value, c.exportValueHint(node.Value), "%s", exportValueMsg)
 	}
 	for _, id := range node.Names {
 		name := id.String()
 		if slices.ContainsFunc(c.exports, func(e *moduleExport) bool { return e.name == name }) {
-			return c.errorf(id, exportTwiceMsg, name)
+			return c.errorf(errs.KindDuplicateName, id, exportTwiceMsg, name)
 		}
 		sym, _, ok := c.symbolTable.Lookup(name)
 		if !ok {
 			return c.unresolvedError(id, name)
 		}
 		if sym.Scope == ScopeBuiltin {
-			return c.errorf(id, exportBuiltinMsg, name)
+			return c.errorf(errs.KindInvalidExport, id, exportBuiltinMsg, name)
 		}
 		if sym.Module != nil {
-			return c.errorf(id, moduleExportMsg, name)
+			return c.errorf(errs.KindInvalidExport, id, moduleExportMsg, name)
 		}
 		e := &moduleExport{name: name}
 		if sym.Scope == ScopeAlias {
@@ -497,7 +498,7 @@ func (c *Compiler) emitModuleValue(file ast.Node) error {
 		start = at
 	}
 	if back := at + 1 - start; back > math.MaxUint16 {
-		return c.errorf(file, "module exports too many names: %d", n)
+		return c.errorf(errs.KindLimitExceeded, file, "module exports too many names: %d", n)
 	} else if _, err := c.emit(file, NewMakeModule(c.addStaticString(c.moduleName), back)); err != nil {
 		return err
 	}
@@ -619,7 +620,7 @@ func (c *Compiler) moduleUseError(node ast.Node, display, key string, asValue bo
 			h = hint.Fit("pass what it exports as a record: " + unparen(node.(ast.Expression)).String() + "@(" + strings.Join(quoted, ", ") + ")")
 		}
 	}
-	return c.errorHint(node, h, moduleUseMsg, display)
+	return c.errorHint(errs.KindNotAValue, node, h, moduleUseMsg, display)
 }
 
 // parallelModuleError refuses an import in a parallel assignment (`m, j := import("math"), import("json")`): a
@@ -638,7 +639,7 @@ func (c *Compiler) parallelModuleError(lhs, rhs []ast.Expression, op token.Token
 		if id, ok := lhs[i].(*expression.Identifier); ok && op == tokens.Define && id.Name != "_" {
 			h = hint.Fit("declare each module name on its own line: " + id.Name + " := " + unparen(r).String())
 		}
-		return c.errorHint(r, h, moduleUseMsg, imp.ModuleName)
+		return c.errorHint(errs.KindNotAValue, r, h, moduleUseMsg, imp.ModuleName)
 	}
 	return nil
 }
@@ -652,7 +653,7 @@ func (c *Compiler) moduleAliasError(rhs ast.Expression, target string, op token.
 	if op == tokens.Define && sym.Module.spec != "" && isPlainName(target) {
 		h = hint.Fit("import it under the new name: " + target + " := import(" + strconv.Quote(sym.Module.spec) + ")")
 	}
-	return c.errorHint(rhs, h, moduleUseMsg, id.Name)
+	return c.errorHint(errs.KindNotAValue, rhs, h, moduleUseMsg, id.Name)
 }
 
 // moduleTargetError refuses a store into a module name or into a module, target the assignment's target (op its
@@ -671,7 +672,7 @@ func (c *Compiler) moduleTargetError(target ast.Expression, op token.Token) erro
 	case *expression.Identifier:
 		sym, _, ok := c.symbolTable.Lookup(t.Name)
 		if ok && sym.Module != nil && op != tokens.Define {
-			return c.errorf(target, moduleAssignMsg, t.Name)
+			return c.errorf(errs.KindInvalidAssignmentTarget, target, moduleAssignMsg, t.Name)
 		}
 		return nil
 	case *expression.Selector:
@@ -686,7 +687,7 @@ func (c *Compiler) moduleTargetError(target ast.Expression, op token.Token) erro
 		return nil
 	}
 	if _, display, ok := c.moduleOf(recv); ok {
-		return c.errorf(target, moduleWriteMsg, display)
+		return c.errorf(errs.KindNotAssignable, target, moduleWriteMsg, display)
 	}
 	return nil
 }
@@ -725,7 +726,7 @@ func (c *Compiler) moduleStateError(target ast.Expression, op token.Token) error
 			continue // a function's record of a captured variable: the variable is declared further out
 		}
 		if sym.Scope == ScopeLocal && functionTable(s) == c.fileTable {
-			return c.errorf(target, moduleStateMsg, id.Name)
+			return c.errorf(errs.KindInvalidAssignmentTarget, target, moduleStateMsg, id.Name)
 		}
 		return nil
 	}
@@ -758,7 +759,7 @@ func (c *Compiler) worldNameCallError(fn ast.Expression) error {
 	if !ok {
 		return nil
 	}
-	return c.errorHint(id, hint.Fit(worldCallHint), moduleWorldCallMsg, c.moduleName, module, name)
+	return c.errorHint(errs.KindModuleWorldEffect, id, hint.Fit(worldCallHint), moduleWorldCallMsg, c.moduleName, module, name)
 }
 
 // worldBinding answers the world module and function a top-level name of the file is bound to when it is declared
@@ -845,43 +846,43 @@ func (c *Compiler) checkModuleRead(at ast.Node, recv ast.Expression, name string
 		if c.moduleExportsValue(key, name) && !index {
 			h = hint.Fit("drop the '?': " + unparen(recv).String() + "." + name)
 		}
-		return c.errorHint(at, h, moduleSoftMsg, display)
+		return c.errorHint(errs.KindNotAValue, at, h, moduleSoftMsg, display)
 	}
 	if index { // `g.(status, area)`, `cal@("month")`: an enum or an alias is no value, and the list reads values
 		if _, ok := c.lookupModuleEnum(key, name); ok {
-			return c.errorf(at, moduleEnumPartMsg, name, c.moduleDisplay(key), list)
+			return c.errorf(errs.KindNotAValue, at, moduleEnumPartMsg, name, c.moduleDisplay(key), list)
 		}
 	}
 	if m := c.moduleByKey(key); m != nil {
 		e := m.export(name)
 		switch {
 		case index && e != nil && e.isType && e.enum == nil:
-			return c.errorf(at, moduleAliasPartMsg, name, m.name, list)
+			return c.errorf(errs.KindNotAValue, at, moduleAliasPartMsg, name, m.name, list)
 		case e == nil:
 			h := ""
 			if hint.Quotable(name) {
 				h = hint.DidYouMean(name, m.names(false))
 			}
-			return c.errorHint(at, h, moduleNoMemberMsg, m.name, name)
+			return c.errorHint(errs.KindUnknownMember, at, h, moduleNoMemberMsg, m.name, name)
 		case e.isType && e.enum == nil:
-			return c.errorf(at, moduleAliasValueMsg, name, m.name, c.moduleTypeSpelling(recv, name))
+			return c.errorf(errs.KindNotAValue, at, moduleAliasValueMsg, name, m.name, c.moduleTypeSpelling(recv, name))
 		case call && e.constant:
-			return c.errorf(at, moduleNotFuncMsg, name, m.name)
+			return c.errorf(errs.KindNotCallable, at, moduleNotFuncMsg, name, m.name)
 		}
 		return nil
 	}
 	def, ok := core.LookupModule(key)
 	if ok && call && def.HasMember(name) && !def.IsFunction(name) {
-		return c.errorf(at, moduleNotFuncMsg, name, def.Name)
+		return c.errorf(errs.KindNotCallable, at, moduleNotFuncMsg, name, def.Name)
 	}
 	if ok && call && !def.Pure && def.IsFunction(name) && c.moduleName != "" && functionTable(c.symbolTable) == c.fileTable {
 		// io.print("x") in a module's top-level code: initialising a module has no world effects
-		return c.errorHint(at, hint.Fit(worldCallHint), moduleWorldCallMsg, c.moduleName, def.Name, name)
+		return c.errorHint(errs.KindModuleWorldEffect, at, hint.Fit(worldCallHint), moduleWorldCallMsg, c.moduleName, def.Name, name)
 	}
 	if !ok || def.HasMember(name) {
 		return nil
 	}
-	return c.errorHint(at, def.MissHint(name, call, index), moduleNoMemberMsg, def.Name, name)
+	return c.errorHint(errs.KindUnknownMember, at, def.MissHint(name, call, index), moduleNoMemberMsg, def.Name, name)
 }
 
 // moduleTypeSpelling answers how a message writes a declaration of the type own of the source module recv reads:
@@ -920,7 +921,7 @@ func (c *Compiler) checkModuleCall(fn ast.Expression) error {
 			h = hint.Fit("call the function it exports: " + unparen(fn).String() + "." + fns[0] + "(…)")
 		}
 	}
-	return c.errorHint(fn, h, moduleNotCallableMsg, display)
+	return c.errorHint(errs.KindNotCallable, fn, h, moduleNotCallableMsg, display)
 }
 
 // checkModuleIndex refuses `m[k]` and the key list `m[k1, k2]` of a module: a module has no names computed at run
@@ -949,7 +950,7 @@ func (c *Compiler) checkModuleIndex(at ast.Node, recv ast.Expression, keys []ast
 	case len(names) > 1:
 		h = hint.Fit("read them by name: " + unparen(recv).String() + ".(" + strings.Join(names, ", ") + ")")
 	}
-	return c.errorHint(at, h, moduleIndexMsg, display)
+	return c.errorHint(errs.KindNotAValue, at, h, moduleIndexMsg, display)
 }
 
 // checkModuleSubset checks the subset `m@("a", "b")` of a module: every key a string literal naming a value the
@@ -965,7 +966,7 @@ func (c *Compiler) checkModuleSubset(node *expression.IndexList) error {
 	for _, it := range node.Items {
 		s, ok := it.Key.(*scalar.String)
 		if !ok {
-			return c.errorf(it.Key, moduleSubsetMsg, display)
+			return c.errorf(errs.KindNotAValue, it.Key, moduleSubsetMsg, display)
 		}
 		if err := c.checkModuleRead(it.Key, node.Expr, s.Value, it.Soft, false, "a subset"); err != nil {
 			return err
@@ -995,16 +996,16 @@ func (c *Compiler) checkModuleTargets(lhs []ast.Expression, targets []core.Unpac
 		case t.Name == "":
 			continue
 		case t.Kind == core.UnpackRest:
-			return c.errorf(lhs[i], moduleRestMsg, written)
+			return c.errorf(errs.KindInvalidUnpackType, lhs[i], moduleRestMsg, written)
 		case t.Soft:
 			h := ""
 			if c.moduleExportsValue(module, t.Name) {
 				h = hint.Fit("drop the '?': " + t.Name)
 			}
-			return c.errorHint(lhs[i], h, moduleSoftMsg, written)
+			return c.errorHint(errs.KindNotAValue, lhs[i], h, moduleSoftMsg, written)
 		}
 		if _, ok := c.lookupModuleEnum(module, t.Name); ok { // `month, weekday := import("calendar")`: an enum is no value
-			return c.errorHint(lhs[i], c.moduleEnumHint(module, t.Name, ""), moduleEnumTargetMsg, t.Name, display)
+			return c.errorHint(errs.KindNotAValue, lhs[i], c.moduleEnumHint(module, t.Name, ""), moduleEnumTargetMsg, t.Name, display)
 		}
 		if m := c.moduleByKey(module); m != nil {
 			e := m.export(t.Name)
@@ -1021,13 +1022,13 @@ func (c *Compiler) checkModuleTargets(lhs []ast.Expression, targets []core.Unpac
 				if ref, _ := c.moduleEnumRef(module); ref != "" && values >= 2 {
 					h = hint.Fit("drop " + t.Name + " and write the type through the module: " + ref + "." + t.Name + " x = …")
 				}
-				return c.errorHint(lhs[i], h, moduleAliasTargetMsg, t.Name, m.name)
+				return c.errorHint(errs.KindNotAValue, lhs[i], h, moduleAliasTargetMsg, t.Name, m.name)
 			case e == nil:
 				h := ""
 				if hint.Quotable(t.Name) {
 					h = hint.DidYouMean(t.Name, m.names(false))
 				}
-				return c.errorHint(lhs[i], h, moduleNoMemberMsg, m.name, t.Name)
+				return c.errorHint(errs.KindUnknownMember, lhs[i], h, moduleNoMemberMsg, m.name, t.Name)
 			}
 			continue
 		}
@@ -1036,7 +1037,7 @@ func (c *Compiler) checkModuleTargets(lhs []ast.Expression, targets []core.Unpac
 			if h == "" {
 				h = def.MissHint(t.Name, false, false)
 			}
-			return c.errorHint(lhs[i], h, moduleNoMemberMsg, def.Name, t.Name)
+			return c.errorHint(errs.KindUnknownMember, lhs[i], h, moduleNoMemberMsg, def.Name, t.Name)
 		}
 	}
 	return nil
@@ -1183,7 +1184,7 @@ func (c *Compiler) moduleType(sc *aliasScope, n ast.TypeName) (names []ast.TypeN
 		if hint.Quotable(own) {
 			h = hint.DidYouMean(own, m.names(true))
 		}
-		return nil, true, c.errorHint(node, h, moduleNoTypeMsg, m.name, own)
+		return nil, true, c.errorHint(errs.KindUnknownType, node, h, moduleNoTypeMsg, m.name, own)
 	}
 	if e.enum != nil {
 		return []ast.TypeName{{Name: n.Name, NamePos: n.NamePos, NameEnd: n.NameEnd, Enum: e.enumPos}}, true, nil

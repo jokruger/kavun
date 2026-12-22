@@ -126,11 +126,11 @@ func splitFString(body string, bodyOffset pos.Pos, p *Parser) ([]expression.FStr
 			// The expression is written exactly as outside the f-string, except that its `"` is written `\"`
 			// (the f-string body is a "..." token): undo only that before the sub-parser sees it.
 			specOffset := i + 1 + len(exprText) + 1
-			exprText = unescapeFStringExpr(exprText)
-			expr, perr := p.parseFStringExpr(exprText, bodyOffset+pos.Pos(i+1))
+			exprText, shifts := unescapeFStringExprShifts(exprText)
+			expr, perr := p.parseFStringExpr(exprText, bodyOffset+pos.Pos(i+1), shifts)
 			if perr != nil {
 				if h := p.fstringTernaryHint(perr, hasSpec, unescapeFStringExpr(inner)); h != "" {
-					return nil, &fstringHintError{msg: perr.Error(), hint: h}
+					return nil, &fstringPosError{pos: perr.pos, msg: perr.msg, hint: h}
 				}
 				return nil, perr
 			}
@@ -181,14 +181,23 @@ func splitFString(body string, bodyOffset pos.Pos, p *Parser) ([]expression.FStr
 // untouched and means there what it means anywhere else. Read pairwise, so the `\"` of `\\\"` is found and
 // the `\\` before it is kept.
 func unescapeFStringExpr(s string) string {
+	u, _ := unescapeFStringExprShifts(s)
+	return u
+}
+
+// unescapeFStringExprShifts is unescapeFStringExpr that also answers the offsets in the result at which a `\"` was
+// undone (ascending): there the result is one byte shorter than s (ast.SourceFile.Embed).
+func unescapeFStringExprShifts(s string) (string, []int) {
 	if !strings.Contains(s, `\"`) {
-		return s
+		return s, nil
 	}
 	var b strings.Builder
+	var shifts []int
 	b.Grow(len(s))
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' && i+1 < len(s) {
 			if s[i+1] == '"' {
+				shifts = append(shifts, b.Len())
 				b.WriteByte('"')
 			} else {
 				b.WriteByte('\\')
@@ -199,7 +208,7 @@ func unescapeFStringExpr(s string) string {
 		}
 		b.WriteByte(s[i])
 	}
-	return b.String()
+	return b.String(), shifts
 }
 
 // fstringPosError is an f-string error reported at its own position rather than at the f-string's start.
@@ -461,8 +470,8 @@ func splitDynamicSpec(specText string, bodyOffset pos.Pos, specOffset int, p *Pa
 				return nil, nil, fmt.Errorf("f-string: empty expression in format spec '{}'")
 			}
 			// the same rule as the expression: only `\"` is undone before sub-parsing.
-			inner = unescapeFStringExpr(inner)
-			expr, perr := p.parseFStringExpr(inner, bodyOffset+pos.Pos(specOffset+i+1))
+			inner, shifts := unescapeFStringExprShifts(inner)
+			expr, perr := p.parseFStringExpr(inner, bodyOffset+pos.Pos(specOffset+i+1), shifts)
 			if perr != nil {
 				return nil, nil, perr
 			}
@@ -484,16 +493,11 @@ func splitDynamicSpec(specText string, bodyOffset pos.Pos, specOffset int, p *Pa
 	return literals, exprs, nil
 }
 
-// parseFStringExpr parses a Kavun expression embedded inside an f-string.
-//
-// origin is the absolute parser position where exprText begins in the containing source file; this is used so any
-// sub-parser error refers to a position inside the original file rather than a synthetic file.
 // fstringTernaryHint is the hint of a ternary written in an f-string's `{…}` (`{c ? a : b}`): its ':' split the
 // placeholder, so the expression part alone (err, without a hint) has no hint. Read whole, the placeholder's text
 // gives the ternary its hint, written from the source: `write if c then a else b`. "" when err is something else.
-func (p *Parser) fstringTernaryHint(err error, hasSpec bool, inner string) string {
-	var he *fstringHintError
-	if !hasSpec || errors.As(err, &he) || !strings.Contains(err.Error(), ternaryMsg) {
+func (p *Parser) fstringTernaryHint(err *fstringPosError, hasSpec bool, inner string) string {
+	if !hasSpec || err.hint != "" || !strings.Contains(err.msg, ternaryMsg) {
 		return ""
 	}
 	sub := NewParser(p.file.Set().AddFile("<fstring>", -1, len(inner)), []byte(inner), nil)
@@ -507,29 +511,31 @@ func (p *Parser) fstringTernaryHint(err error, hasSpec bool, inner string) strin
 	return sub.errors[0].Hint
 }
 
-func (p *Parser) parseFStringExpr(exprText string, origin pos.Pos) (ast.Expression, error) {
-	// Build a temporary SourceFile that shares the same FileSet so that positions reported by the sub-parser remain
-	// meaningful in error messages produced by the host parser. We use a brand-new file because we want the
-	// sub-parser's scanner to start at offset 0; that's fine because we report any errors with the host parser's
-	// `error` helper using the f-string's overall position.
+// parseFStringExpr parses a Kavun expression embedded inside an f-string: exprText, read from the enclosing file
+// at origin (a position of p's file) with a byte dropped at each of shifts (unescapeFStringExprShifts). The
+// expression is read by a parser of its own from an embedded file (ast.SourceFile.Embed), so every position in it
+// — of its nodes, so of compile errors and run-time traces — is reported as its place in the enclosing file. A
+// parse error is answered at that place too (a position of p's file), with the sub-parser's message and hint.
+func (p *Parser) parseFStringExpr(exprText string, origin pos.Pos, shifts []int) (ast.Expression, *fstringPosError) {
 	subFile := p.file.Set().AddFile("<fstring>", -1, len(exprText))
-	src := []byte(exprText)
-	// Add a trailing newline so the sub-parser's expression scan terminates cleanly at EOF.
-	sub := NewParser(subFile, src, nil)
+	subFile.Embed(origin, shifts)
+	sub := NewParser(subFile, []byte(exprText), nil)
+	at := func(local pos.Pos) pos.Pos { return subFile.EnclosingPos(local) }
 	if sub.token == tokens.EOF {
-		return nil, fmt.Errorf("f-string: empty expression in '{}'")
+		return nil, &fstringPosError{pos: origin, msg: "f-string: empty expression in '{}'"}
 	}
 	expr := sub.parseExpr()
 	if sub.token != tokens.EOF && !(sub.token == tokens.Semicolon && sub.tokenLit == "\n") {
-		return nil, fmt.Errorf("f-string: unexpected token %q after expression %q", sub.tokenLit, exprText)
+		return nil, &fstringPosError{pos: at(sub.pos),
+			msg: fmt.Sprintf("f-string: unexpected token %q after expression %q", sub.tokenLit, exprText)}
 	}
 	if sub.errors.Len() > 0 {
-		msg := fmt.Sprintf("f-string expression %q: %v", exprText, sub.errors.Err())
-		if h := sub.errors[0].Hint; h != "" {
-			return nil, &fstringHintError{msg: msg, hint: h} // the sub-parser's hint stays the error's
+		first := sub.errors[0]
+		return nil, &fstringPosError{
+			pos:  at(subFile.FileSetPos(first.Pos.Offset)),
+			msg:  fmt.Sprintf("f-string expression %q: %s", exprText, first.Msg),
+			hint: first.Hint, // the sub-parser's hint stays the error's
 		}
-		return nil, errors.New(msg)
 	}
-	_ = origin
 	return expr, nil
 }

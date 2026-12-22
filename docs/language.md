@@ -2695,6 +2695,11 @@ Runtime Error: invalid_binary_operator: int + string
 	at myfile.kvn:2:12 in myfile
 ```
 
+An error found before the program runs has a kind too: every parse error `syntax`, a compile error a kind per
+situation (`undefined_variable`, `duplicate_name`, `unknown_type`, `impossible_comparison`, …; the runtime kind
+where the situation is a runtime one). A script never sees these; `kavun check --json` and `kavun.Diagnose` report
+them ([cli.md § Diagnostics](cli.md#diagnostics)). `kavun check` finds them without running the program.
+
 A runtime error points at the step that failed: the operator of a unary or binary expression (`+`, `-`, `in`, …,
 and the `+=` or `++` of an assignment), the `[` of an index or slice, the `(` of a call, and the name of a property
 or member (`a.b.c` reports `c` when `.c` fails). For runtime errors that bubble through multiple call frames, each
@@ -2745,8 +2750,8 @@ Runtime Error: invalid_argument_type: (max) argument default expects type a defa
 A hint is advice for the author, given only where following it works. It is not part of the message, and a script
 cannot read it: `recover()` answers the error with its kind and message, and an error raised again keeps its hint
 for the host. The host reads it with `RuntimeError.Hint()` (compile and parse errors carry a `Hint` field), and the
-CLI prints it, in colour on a terminal (`-color=never` or `NO_COLOR` prints plain text), unless run with
-`-no-hints` — [embedding.md § Hints](embedding.md#hints). How hints are written:
+CLI prints it, in colour on a terminal (`--color never` or `NO_COLOR` prints plain text), unless run with
+`--no-hints` — [embedding.md § Hints](embedding.md#hints), [cli.md](cli.md). How hints are written:
 [conventions.md § Writing hints](conventions.md#writing-hints).
 
 The `error(payload)` built-in creates an error value that can be returned from functions and inspected. The payload

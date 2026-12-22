@@ -8,6 +8,7 @@ import (
 	"github.com/jokruger/kavun/ast"
 	"github.com/jokruger/kavun/ast/expression"
 	"github.com/jokruger/kavun/core"
+	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/internal/hint"
 )
 
@@ -35,7 +36,7 @@ const (
 func (c *Compiler) compileTypeTest(node *expression.Binary) error {
 	op, ok := node.RHS.(*expression.TypeOperand)
 	if !ok {
-		return c.errorf(node, "internal error: a type test without a type")
+		return c.errorf(errs.KindInternal, node, "internal error: a type test without a type")
 	}
 	ts, err := c.typeTestSet(node, op)
 	if err != nil {
@@ -58,11 +59,11 @@ func (c *Compiler) compileTypeTest(node *expression.Binary) error {
 func (c *Compiler) typeTestSet(node *expression.Binary, op *expression.TypeOperand) (*core.TypeSet, error) {
 	if op.SoftPos.IsValid() {
 		at := typeNameNode{ast.TypeName{Name: "?", NamePos: op.SoftPos, NameEnd: op.SoftPos + 1}}
-		return nil, c.errorHint(at, c.typeTestSoftHint(node, op), "%s", typeTestSoftMsg)
+		return nil, c.errorHint(errs.KindInvalidTypeExpression, at, c.typeTestSoftHint(node, op), "%s", typeTestSoftMsg)
 	}
 	if h := c.typeTestOrHint(node, op); h != "" {
 		last := op.Type.Names[len(op.Type.Names)-1]
-		return nil, c.errorHint(typeNameNode{last}, h, unknownTypeMsg, last.Name)
+		return nil, c.errorHint(errs.KindUnknownType, typeNameNode{last}, h, unknownTypeMsg, last.Name)
 	}
 	if err := c.checkTypeExpr(op.Type, slotTest, ""); err != nil {
 		return nil, err
@@ -163,7 +164,7 @@ func (c *Compiler) checkTypeTest(node *expression.Binary, ts core.TypeSet) error
 	}
 	l, _ := c.staticType(node.LHS)
 	ln, tn := core.EqualTypeNames(l, ts)
-	return c.errorf(operatorNode{node}, typeTestNeverMsg, ln, tn, ln, tn)
+	return c.errorf(errs.KindImpossibleComparison, operatorNode{node}, typeTestNeverMsg, ln, tn, ln, tn)
 }
 
 // typeTestNever reports whether the test of node's operand for the types ts is always false: the operand's static
@@ -187,7 +188,7 @@ func (c *Compiler) removedTypeTestError(node ast.Node, name string, call bool, a
 	var h string
 	if call {
 		if arg == nil {
-			return c.errorHint(node, "", "unresolved reference '%s'", name)
+			return c.errorHint(errs.KindUndefinedVariable, node, "", "unresolved reference '%s'", name)
 		}
 		// the test written from the argument, when it compiles: `is_string(5)` would be refused as always false
 		if ts, err := core.NewTypeSet(false, t); err == nil && !c.typeTestNever(&expression.Binary{LHS: arg}, ts) {
@@ -200,7 +201,7 @@ func (c *Compiler) removedTypeTestError(node ast.Node, name string, call bool, a
 	} else {
 		h = hint.Fit(fmt.Sprintf("use the type test: x => x is %s", t))
 	}
-	return c.errorHint(node, h, "unresolved reference '%s'", name)
+	return c.errorHint(errs.KindUndefinedVariable, node, h, "unresolved reference '%s'", name)
 }
 
 // markOperandCalls records the calls among es (nil entries skipped) that are an operator's operand, written without

@@ -131,9 +131,10 @@ question — "what exactly does `bytes.keep("ab")` do?" — should be answerable
   cancelled by `VM.Abort` and a `RunContext` deadline — releases what it waits on (stops the timer, kills the
   child), and answers `core.Undefined, core.ErrAborted` (`clock.sleep`, the `exec` package's `waitOrKill`). A Go
   library error becomes an `errs.Error` exactly once, at the module boundary (`stdlib/internal/modkit`); `ErrAborted`
-  is the one sentinel that boundary passes through **untranslated**: it is not an `*errs.Error`, so it is fatal —
+  is a sentinel that boundary passes through **untranslated**: it is not an `*errs.Error`, so it is fatal —
   no `recover()` or `defer` sees it — and `Run` answers it as the abort it is, no error (answered while the run is
-  not aborted, it is a fatal `internal` error). A blocking body that
+  not aborted, it is a fatal `internal` error). `os.exit`'s `*core.ExitError` passes through the same way: fatal,
+  untranslated, and `Run` answers it as it is (`vm.ExitError`), no runtime error. A blocking body that
   cannot watch the context (a read inside a host-supplied `io.Reader`) is cancelled only as far as that reader is.
 - **Every allocation is charged before it is made.** A member, builtin, module function or hook that builds
   something the run can hold calls `core.Charge(vm, name, n)` with its estimated size (`core/footprint.go`) BEFORE
@@ -455,7 +456,7 @@ only particular values (a rounding mode, a layout) needs given arguments. Both p
 directory.
 
 A native with an effect on the world is not called, by name (`probeWorldEffects`, `kavun_test.go`): one that ends
-the process, changes its environment or working directory, waits, reads or writes a stream or the file system, runs,
+the run, changes its environment or working directory, waits, reads or writes a stream or the file system, runs,
 starts or signals a process — every `fs` and `io` function, `os.exit`, `os.chdir`, `os.set_env` / `unset_env` /
 `clear_env`, `clock.sleep`, `exec.exec` / `start_process` / `get_process`, and those members of `fs.file`,
 `exec.command` and `exec.process`. The rest of the world modules (an environment read, the clock, a path lookup)

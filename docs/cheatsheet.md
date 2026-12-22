@@ -13,6 +13,16 @@ io := import("io")
 io.print("hello, world")
 ```
 
+```sh
+kavun hello.kvn                    # run (arguments after the file: os.args())
+kavun run -e '[3, 1, 2].sort()'    # run code, print its value: [1, 2, 3]
+kavun check hello.kvn              # parse + compile, never run; --json for diagnostic records
+kavun test rules_test.kvn          # check the file's // => and // Error: lines
+kavun doc array.keep_if            # the reference; kavun doc -k filter searches
+```
+
+The whole command: [cli.md](cli.md).
+
 ## What makes Kavun different
 
 - **Single-threaded, sandboxed, embeddable in pure Go** — no cgo, no goroutines/channels exposed to scripts;
@@ -526,8 +536,8 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | `requirement` | a `require(cond, payload)` whose condition was falsy |
 | `division_by_zero` | `/` or `%` with a zero divisor |
 
-Errors come with a hint — what to write instead — on the line after the error (CLI; `-no-hints` turns it off; in
-colour on a terminal, `-color=never` or `NO_COLOR` for plain text; the host reads `RuntimeError.Hint()`, a script
+Errors come with a hint — what to write instead — on the line after the error (CLI; `--no-hints` turns it off; in
+colour on a terminal, `--color never` or `NO_COLOR` for plain text; the host reads `RuntimeError.Hint()`, a script
 never sees it):
 
 ```text
@@ -563,7 +573,7 @@ effect in the main script, so a module file also runs on its own.
 A source module is named by its path from the module root, without the extension: `import("rules/vat")` is
 `rules/vat.kvn` from anywhere. `./x`, `../x`, `/x`, `a//b` and `import("vat.kvn")` are compile errors; so is a name
 that is a builtin module's and a file's (`math.kvn`). The host mounts the module sources (`Script.MountModules(prefix,
-fsys)`, `fstest.MapFS` or `os.OpenRoot(dir).FS()`); the CLI mounts the script's directory, plus `-mount prefix=dir`.
+fsys)`, `fstest.MapFS` or `os.OpenRoot(dir).FS()`); the CLI mounts the script's directory, plus `--mount prefix=dir`.
 
 A module initialises once per run, at its first import (every later import is the same module; a top-level raise
 leaves it uninitialised, and the next import runs it again), and holds nothing that changes: when its top-level code

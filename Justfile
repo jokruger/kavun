@@ -23,6 +23,11 @@ build: generate
     @mkdir -p ./build
     @go build -o ./build/kavun ./cmd/kavun
 
+# THIRD_PARTY_NOTICES: the licence and NOTICE files of every module linked into the kavun binary, on each release
+# platform, as the release archives carry it (go-licenses; fails on a licence that is not permissive)
+notices:
+    @sh ./scripts/third_party_notices.sh
+
 install: build
     @cp ./build/kavun $HOME/bin/
 

@@ -6,6 +6,7 @@ before:
   hooks:
     - go mod tidy
     - go generate ./...
+    - sh ./scripts/third_party_notices.sh
 
 builds:
   - id: kavun
@@ -41,6 +42,8 @@ archives:
     files:
       - README.md
       - LICENSE
+      - NOTICE
+      - THIRD_PARTY_NOTICES
 
 checksum:
   name_template: "checksums.txt"

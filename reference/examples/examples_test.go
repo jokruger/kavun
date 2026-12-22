@@ -2,7 +2,9 @@ package examples_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -123,8 +125,10 @@ func TestRun(t *testing.T) {
 			"x.go:10: `1 / 0` raises division_by_zero"},
 		{"error does not raise", "1 / 1   // Error: division_by_zero", 1, true,
 			"x.go:10: `1 / 1`\n\texpected: raises division_by_zero\n\tactual:   does not raise"},
-		{"error with no kind does not raise", "1 / 1   // Error:", 1, true,
-			"x.go:10: `1 / 1`\n\texpected: raises \n\tactual:   does not raise"},
+		{"an error check with no kind", "1 / 1   // Error:", 0, true,
+			"x.go:10: a `// Error:` check needs an error kind"},
+		{"a result check with no value", "1   // =>\n2   // => 2", 0, true,
+			"x.go:10: a `// =>` check needs an expected value"},
 		{"wrong error kind", "1 / 0   // Error: conversion", 1, true,
 			"x.go:10: `1 / 0`\n\texpected: raises conversion\n\tactual:   raises division_by_zero: error(\"division by zero\")"},
 		{"the script goes on after an expected raise", "1 / 0   // Error: division_by_zero\n2   // => 2", 2, false,
@@ -136,7 +140,15 @@ func TestRun(t *testing.T) {
 		{"comment-only check line after a multi-line statement", "f := func() {\n\treturn 1 / 0\n}\nf()\n// Error: division_by_zero", 1, false,
 			"x.go:14: `f()` raises division_by_zero"},
 		{"compile error", "x := 1\ny := nope + x\nx   // => 1", 0, true,
-			"x.go:11: does not compile: Compile Error: unresolved reference 'nope'\n\tat (main):3:6"},
+			"x.go:11: does not compile: unresolved reference 'nope'"},
+		{"a name declared on an error line", "x := int(\"a\")   // Error: conversion\ny := x", 0, true,
+			"x.go:11: `x` is declared on the `// Error:` line x.go:10, and a name declared on an `// Error:` line is not visible after it"},
+		{"a typed name declared on an error line", "int x = int(\"a\")   // Error: conversion\ny := x", 0, true,
+			"x.go:11: `x` is declared on the `// Error:` line x.go:10, and a name declared on an `// Error:` line is not visible after it"},
+		{"an unresolved name not declared on an error line", "x := int(\"a\")   // Error: conversion\ny := z", 0, true,
+			"x.go:11: does not compile: unresolved reference 'z'"},
+		{"os.exit", "1   // => 1\nimport(\"os\").exit(2)\n2   // => 2", 1, true,
+			"x.go:10: the example called os.exit(2)\nx.go:10: `1` => 1"},
 		{"run error", "x := 1\ny := x / 0\nx   // => 1", 0, true,
 			"x.go:11: raises division_by_zero: division by zero"},
 		{"run error inside a function maps to the outermost statement", "f := func(d) {\n\treturn 1 / d\n}\nx := 2   // => 2\nf(0)\nx   // => 2", 1, true,
@@ -328,4 +340,98 @@ func defaultVM() *vm.VM {
 		panic(err)
 	}
 	return m
+}
+
+// TestFromFile: a whole file is one example — its first line is line 1, its positions name the file, a check's
+// column is its comment's — and an unexpected raise's error carries the trace of the file as written: the same
+// positions, columns and function names as running the file itself, the harness's code taken out.
+func TestFromFile(t *testing.T) {
+	const name = "dir/rules_test.kvn"
+	src := "f := func(x) {\n\treturn x[3]\n}\ny := 1 + 1   // => 2\n[1] + [2]  // => [1, 3]\nz := [1]\n" +
+		"(func(v) { return f(v) })(z)   // => 1\n"
+	ex := examples.FromFile(name, []byte(src))
+	if ex.File != name || ex.Owner != "file "+name || ex.Block.Line != 1 || ex.Callable != nil {
+		t.Fatalf("FromFile: %+v", ex)
+	}
+	r := examples.Runner{Timeout: -1}.Run(ex) // no bound: the file runs as long as it takes
+	if len(r.Checks) != 2 || len(r.Problems) != 1 {
+		t.Fatalf("unexpected result:\n%s", strs(r))
+	}
+	for i, want := range []struct {
+		line, col int
+		ok        bool
+	}{{4, 14, true}, {5, 12, false}} {
+		c := r.Checks[i]
+		if c.Pos.Filename != name || c.Pos.Line != want.line || c.Pos.Column != want.col || c.OK != want.ok {
+			t.Errorf("check %d: %+v, want %s:%d:%d ok=%v", i, c, name, want.line, want.col, want.ok)
+		}
+	}
+	if s := r.Checks[1].String(); s != name+":5: `[1] + [2]`\n\texpected: [1, 3]\n\tactual:   [1, 2]" {
+		t.Errorf("failing check: %q", s)
+	}
+
+	p := r.Problems[0]
+	var got *vm.RuntimeError
+	if !errors.As(p.Err, &got) {
+		t.Fatalf("problem: %+v", p)
+	}
+	// the file run as written, to its raise
+	s := kavun.NewScript([]byte(src))
+	s.SetFileName(name)
+	c, err := s.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want *vm.RuntimeError
+	if !errors.As(c.Run(defaultVM()), &want) {
+		t.Fatal("the file does not raise")
+	}
+	for i := range want.Trace {
+		want.Trace[i].Pos.Offset = 0 // a mapped position keeps no offset
+	}
+	if !reflect.DeepEqual(got.Trace, want.Trace) || got.Kind != want.Kind || got.Message != want.Message {
+		t.Errorf("trace\n%s\nwant\n%s", got, want)
+	}
+	if len(got.Trace) != 3 || !strings.HasPrefix(got.Trace[1].Function, "anonymous@"+name+":7:") || got.Trace[2].Function != "rules_test" {
+		t.Errorf("trace names: %+v", got.Trace)
+	}
+	if p.Pos.Filename != name || p.Pos.Line != 7 || p.Pos.Column != want.Trace[2].Pos.Column || p.Pos.Column == 0 {
+		t.Errorf("problem position: %+v", p.Pos)
+	}
+	// every other problem has none
+	r = examples.Runner{}.Run(examples.FromFile(name, []byte("x := (\n")))
+	if len(r.Problems) != 1 || r.Problems[0].Err != nil {
+		t.Errorf("layout problem: %+v", r.Problems)
+	}
+
+	// a byte order mark is left out, as the parser skips it at the start of a file
+	r = examples.Runner{}.Run(examples.FromFile(name, []byte("\uFEFFx := 1   // => 1\n")))
+	if len(r.Problems) != 0 || len(r.Checks) != 1 || !r.Checks[0].OK {
+		t.Errorf("byte order mark:\n%s", strs(r))
+	}
+}
+
+// TestRunProblemPositions: a problem's column — a check's at its comment, a statement's at its first character, a
+// compile error's at its own position in the example — and the checks a stopped example did not run (NotRun).
+func TestRunProblemPositions(t *testing.T) {
+	cases := []struct {
+		name, code string
+		line, col  int
+		notRun     int
+	}{
+		{"empty check", "1   // => 1\n2   // =>\n3   // => 3", 11, 5, 2},
+		{"no expression", "x := 1   // => 1\n  for i := 0; i < 1; i++ {}   // => 1", 11, 31, 2},
+		{"unbalanced brackets", "x := 1   // => 1\n  y := [1,\n\t2", 11, 3, 1},
+		{"compile error", "x := 1   // => 1\n  y := nope", 11, 8, 1},
+		{"after a check of a statement", "1 / 0   // Error: division_by_zero\ny := nope", 11, 6, 1},
+	}
+	for _, c := range cases {
+		r := examples.Runner{}.Run(example(c.code))
+		if len(r.Problems) != 1 || r.Problems[0].Pos.Line != c.line || r.Problems[0].Pos.Column != c.col || r.NotRun != c.notRun {
+			t.Errorf("%s: %+v, not run %d; want %d:%d, not run %d", c.name, r.Problems, r.NotRun, c.line, c.col, c.notRun)
+		}
+	}
+	if r := (examples.Runner{}).Run(example("1   // => 1")); r.NotRun != 0 {
+		t.Errorf("a run example: not run %d", r.NotRun)
+	}
 }

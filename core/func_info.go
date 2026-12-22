@@ -28,9 +28,10 @@ func (fi FuncInfo) DisplayName() string {
 	return "anonymous@" + fi.Loc.String()
 }
 
-// Loc is a resolved source location: the file as trace lines spell it, and the 1-based line and column (bytes).
-// The compiler resolves it from the file set when it builds a function, so a function's location reads without
-// one. The zero Loc is no location (a native function).
+// Loc is a resolved source location: the file as trace lines spell it, and the 1-based line and character column
+// (a valid UTF-8 sequence or an undecodable octet counts one). The compiler resolves it from the file set, with the
+// source at hand, when it builds a function, so a function's location reads without one, also once decoded from
+// bytecode. The zero Loc is no location (a native function).
 type Loc struct {
 	File   string
 	Line   int

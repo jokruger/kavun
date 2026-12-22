@@ -133,7 +133,7 @@ func (p *Parser) parseBranch(hint string, parse func() ast.Expression) ast.Expre
 
 // posBefore reports whether a comes before b in the file.
 func posBefore(a, b ast.SourceFilePos) bool {
-	return a.Line < b.Line || a.Line == b.Line && a.Column < b.Column
+	return a.Offset < b.Offset
 }
 
 // braceEnd answers the position of the '}' that closes the '{' at the current token, or the end of the file. The

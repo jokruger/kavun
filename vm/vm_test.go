@@ -529,7 +529,7 @@ func Test_builtinFormat(t *testing.T) {
 }
 
 // The envelope: "KVN", a length-prefixed tag, four versions, the gob stream. Decode refuses a foreign or truncated
-// stream (ErrNotBytecode) and the pre-envelope format (ErrIncompatible, "recompile").
+// stream (ErrNotBytecode) and the pre-envelope format (ErrIncompatible).
 // TestRetiredBuiltinSlots pins the frozen builtin slot table: a retired slot stays empty (no builtin takes it again,
 // none answers its old name), so bytecode of an earlier major can never call another function through it.
 func TestRetiredBuiltinSlots(t *testing.T) {
@@ -572,7 +572,7 @@ func TestBytecodeEnvelope(t *testing.T) {
 		{"magic only", encoded[:3], vm.ErrNotBytecode, "truncated header"},
 		{"no versions", encoded[:9], vm.ErrNotBytecode, "truncated header"},
 		{"tag too long", append([]byte("KVN\xff\x7f"), encoded[5:]...), vm.ErrNotBytecode, "tag length 32767"},
-		{"legacy format", append([]byte("KVN002"), encoded[5:]...), vm.ErrIncompatible, "format KVN002 predates versioned bytecode; recompile from source"},
+		{"legacy format", append([]byte("KVN002"), encoded[5:]...), vm.ErrIncompatible, "format KVN002 predates versioned bytecode"},
 		{"corrupt payload", encoded[:len(encoded)-4], vm.ErrNotBytecode, ""},
 	} {
 		err := decodeBytecode(tc.data, nil)
@@ -599,10 +599,10 @@ func TestBytecodeVersions(t *testing.T) {
 	require.NoError(t, decodeBytecode(withVersions(core0, core.Version{}), nil))
 	err := decodeBytecode(withVersions(core.Version{Major: core0.Major + 1}, core.Version{}), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-	require.Equal(t, fmt.Sprintf("incompatible bytecode: core version %d.0 (this engine: %s); recompile from source", core0.Major+1, core0), err.Error())
+	require.Equal(t, fmt.Sprintf("incompatible bytecode: core version %d.0 (this engine: %s)", core0.Major+1, core0), err.Error())
 	err = decodeBytecode(withVersions(core.Version{Major: core0.Major, Minor: core0.Minor + 1}, core.Version{}), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-	// a file of an earlier major — 17.x, whose enum pool entries carried no element names, value type or values,
+	// a file of an earlier major — 18.x, whose file set carried no f-string origins, 17.x, whose enum pool entries carried no element names, value type or values,
 	// 16.x, whose source modules ran their body at every import, kept their state and
 	// reached the world while initialising, 15.x, 14.x, whose fin module took its timing, banding rule and day-count convention as
 	// text (and answered fin.conventions), 13.x, whose date and time members answered months and weekdays as ints (and
@@ -612,10 +612,10 @@ func TestBytecodeVersions(t *testing.T) {
 	// before the regex type and static kind, 7.x, before the binding-check field, 6.x, before the parameter-check
 	// field, 5.x, whose compiled function names one result by its slot, and 4.x, before the optional-parameter field
 	// — is refused
-	for _, old := range []core.Version{{Major: 17}, {Major: 16, Minor: 1}, {Major: 16}, {Major: 15}, {Major: 14}, {Major: 13}, {Major: 12}, {Major: 11}, {Major: 10}, {Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
+	for _, old := range []core.Version{{Major: 18}, {Major: 17}, {Major: 16, Minor: 1}, {Major: 16}, {Major: 15}, {Major: 14}, {Major: 13}, {Major: 12}, {Major: 11}, {Major: 10}, {Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 18.0); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 19.0)", err.Error())
 	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)
@@ -632,7 +632,7 @@ func TestBytecodeVersions(t *testing.T) {
 	for _, host := range []core.Version{{Major: 3, Minor: 3}, {Major: 2, Minor: 2}, {Major: 4}} {
 		err := decodeBytecode(withVersions(core0, host), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: host version "+host.String()+" (this application: 3.2); recompile from source", err.Error())
+		require.Equal(t, "incompatible bytecode: host version "+host.String()+" (this application: 3.2)", err.Error())
 	}
 	// back to no host version
 	registry.Reset()

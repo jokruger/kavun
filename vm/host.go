@@ -5,13 +5,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
 )
 
-// The host configuration a VM carries across runs (Reset keeps it): which builtin modules an import may load, and
-// the standard streams.
+// The host configuration a VM carries across runs (Reset keeps it): which builtin modules an import may load, the
+// standard streams and the script arguments.
 
 const (
 	grantPure  = uint8(iota) // default: only the pure modules (core.ModuleDef.Pure)
@@ -101,4 +102,19 @@ func (v *VM) Stdin() io.Reader {
 // Stdout answers the writer the io module prints to.
 func (v *VM) Stdout() io.Writer {
 	return v.stdout
+}
+
+// SetArgs sets the script arguments os.args() answers in the runs that follow, in the shape of Python's sys.argv:
+// the script's name, then its arguments — what the host chooses, never read from the process. Without a call they
+// are empty. The slice is copied now and applied at the next Reset, as SetLimits is: a run already started keeps
+// its arguments.
+func (v *VM) SetArgs(args []string) {
+	v.nextArgs = slices.Clone(args)
+	v.argsPending = true
+}
+
+// Args answers the script arguments of the current or last run (those SetArgs set, once a Reset applied them); nil
+// when none were set. The slice is the VM's: read it, never change it.
+func (v *VM) Args() []string {
+	return v.args
 }
