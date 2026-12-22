@@ -203,6 +203,18 @@ of an operation over a value (`core.MaxNestingDepth`), and `MaxSequenceLen` as a
 - **T226** · The 32-octet floor of a string in the walk — every string counts at least `core.SmallStringShare`
   octets, because a piece of a small source may share it; short strings and dict keys therefore read 26–38 % over
   what Go holds. Safe side, accepted for now; a tighter rule needs to know which pieces really share.
+- **T230** · Revisit sharing vs copying under the memory walk (substrings and views) — today a string piece
+  shares its source only when it is the whole string or the source is ≤ 32 octets (`core.SmallStringShare`);
+  every other piece (`s[a:b]`, `trim*`, `split*`, `cut*`, regex captures, `path` pieces, format precision) is a
+  charged copy, because a Go substring keeps its whole source alive and any ratio rule compounds along a chain.
+  Explicit views (`slice_view` / `chunk_view`) still share, but each view header carries its source's whole
+  backing (`backing *[]T`, counted once per walk by address) and the bodies grew 32 → 48 B (mark, backing,
+  `viewed`). Cost: a near-whole piece of a big string is a full copy (trim of a 1 MB string ≈ 47 µs), the
+  zero-copy benefit of slicing is lost, and part of T221's residue. Look for a sharing form the walk can see:
+  e.g. a string Value whose `Data` / `Ptr` slots carry a reference to its source (base + length) so a piece is
+  a counted view rather than a copy; or meta-information on the types that can be views (one header layout,
+  `IsView` folded into `backing`), letting the walk count the backing once while pieces share it. Constraint:
+  the count must never be below what Go keeps alive, with no per-access cost when no limit is set.
 - **T039** · Expression-only compile mode — no loops, no declarations: the CEL-style "auditable, terminates"
   argument on demand; with T035, cost is bounded by the data size.
 - **T040** · Audit: are the VM limits enforced (globals count, etc.), and can a script still crash the VM by
