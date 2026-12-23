@@ -602,7 +602,8 @@ func TestBytecodeVersions(t *testing.T) {
 	require.Equal(t, fmt.Sprintf("incompatible bytecode: core version %d.0 (this engine: %s)", core0.Major+1, core0), err.Error())
 	err = decodeBytecode(withVersions(core.Version{Major: core0.Major, Minor: core0.Minor + 1}, core.Version{}), nil)
 	require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-	// a file of an earlier major — 18.x, whose file set carried no f-string origins, 17.x, whose enum pool entries carried no element names, value type or values,
+	// a file of an earlier major — 19.x, whose json module answered indent and html_escape (member ids 601, 602,
+	// module slots 2, 3), 18.x, whose file set carried no f-string origins, 17.x, whose enum pool entries carried no element names, value type or values,
 	// 16.x, whose source modules ran their body at every import, kept their state and
 	// reached the world while initialising, 15.x, 14.x, whose fin module took its timing, banding rule and day-count convention as
 	// text (and answered fin.conventions), 13.x, whose date and time members answered months and weekdays as ints (and
@@ -612,10 +613,10 @@ func TestBytecodeVersions(t *testing.T) {
 	// before the regex type and static kind, 7.x, before the binding-check field, 6.x, before the parameter-check
 	// field, 5.x, whose compiled function names one result by its slot, and 4.x, before the optional-parameter field
 	// — is refused
-	for _, old := range []core.Version{{Major: 18}, {Major: 17}, {Major: 16, Minor: 1}, {Major: 16}, {Major: 15}, {Major: 14}, {Major: 13}, {Major: 12}, {Major: 11}, {Major: 10}, {Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
+	for _, old := range []core.Version{{Major: 19}, {Major: 18}, {Major: 17}, {Major: 16, Minor: 1}, {Major: 16}, {Major: 15}, {Major: 14}, {Major: 13}, {Major: 12}, {Major: 11}, {Major: 10}, {Major: 9}, {Major: 8}, {Major: 7}, {Major: 6, Minor: 1}, {Major: 6}, {Major: 5}, {Major: 4, Minor: 5}, {Major: 4}} {
 		err = decodeBytecode(withVersions(old, core.Version{}), nil)
 		require.True(t, errors.Is(err, vm.ErrIncompatible), "%v", err)
-		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 19.0)", err.Error())
+		require.Equal(t, "incompatible bytecode: core version "+old.String()+" (this engine: 20.0)", err.Error())
 	}
 	// Inspect reports what Decode refuses
 	info, err := vm.Inspect(bytes.NewReader(withVersions(core.Version{Major: core0.Major + 1}, core.Version{Major: 5, Minor: 1})), nil)

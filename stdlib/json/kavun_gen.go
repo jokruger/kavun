@@ -13,12 +13,8 @@ func init() {
 	m := core.NewModule(value.ModuleJson, "json", true)
 	m.PureFn(members.Decode, 0, "(bytes data)", jsonDecode)
 	m.Returns(members.Decode, "any")
-	m.PureFn(members.Encode, 1, "(any value)", jsonEncode)
+	m.PureFn(members.Encode, 1, "(any value[, int | string indent])", jsonEncode)
 	m.Returns(members.Encode, "bytes")
-	m.PureFn(members.Indent, 2, "(bytes data, string prefix, string indent)", jsonIndent)
-	m.Returns(members.Indent, "bytes")
-	m.PureFn(members.HTMLEscape, 3, "(bytes data)", jsonHTMLEscape)
-	m.Returns(members.HTMLEscape, "bytes")
 	if err := m.Register(); err != nil {
 		panic(err)
 	}

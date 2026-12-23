@@ -238,7 +238,9 @@ func init() {
 	}))
 
 	// Register Hooked — no Methods table: the free conversions reach it through its hooks only. AsArray answers
-	// [n, n + 1] for a positive n and declines otherwise.
+	// [n, n + 1] for a positive n and declines otherwise. EncodeJSON answers by n (TestEmbedderTypeJSON): 1 a nested
+	// object, 2 an unfinished one, 3 an object with a duplicate name, 4 a string with invalid UTF-8, 5 a raw
+	// float; any other n refuses.
 	mustRegister(core.SetValueType(MyHooked, "hooked", core.ValueTypeDescr{
 		Name:   func(core.Value) string { return "hooked" },
 		String: func(v core.Value) string { return fmt.Sprintf("hooked(%d)", int64(v.Data)) },
@@ -251,6 +253,21 @@ func init() {
 				return []core.Value{core.IntValue(n), core.IntValue(n + 1)}, true
 			}
 			return nil, false
+		},
+		EncodeJSON: func(v core.Value) ([]byte, error) { // PURE by contract
+			switch v.Data {
+			case 1:
+				return []byte(` {"x":[1,{"y":2}],"e":{}} `), nil
+			case 2:
+				return []byte(`{"x":`), nil
+			case 3:
+				return []byte(`{"a":1,"a":2}`), nil
+			case 4:
+				return []byte("\"\xff\""), nil
+			case 5:
+				return []byte(`3.0`), nil
+			}
+			return nil, errs.NewNoJSONEncodingError(v.TypeName())
 		},
 	}))
 
@@ -1144,6 +1161,23 @@ func TestEmbedderFreeConversions(t *testing.T) {
 	empty := Opts().Symbol("x", core.Value{Type: MyHooked, Data: 0}).Skip2ndPass()
 	expectRun(t, `out = array(x).len()`, empty, 1) // AsArray declines: one element
 	expectRun(t, `out = array(x)[0] == x`, empty, true)
+}
+
+// json.encode writes a host type's EncodeJSON output as the hook answers it, checked as JSON and indented with the
+// rest; output that is no JSON value is refused as json_encoding naming the type and the path.
+func TestEmbedderTypeJSON(t *testing.T) {
+	t.Parallel()
+	hooked := func(n uint64) *testOpts { return Opts().Symbol("x", core.Value{Type: MyHooked, Data: n}).Skip2ndPass() }
+	const j = `json := import("json"); `
+	expectRun(t, j+`out = json.encode([x]).string()`, hooked(1), `[{"x":[1,{"y":2}],"e":{}}]`)
+	expectRun(t, j+`out = json.encode({h: x}, 2).string()`, hooked(1),
+		"{\n  \"h\": {\n    \"x\": [\n      1,\n      {\n        \"y\": 2\n      }\n    ],\n    \"e\": {}\n  }\n}")
+	expectRun(t, j+`out = json.encode(x, "\t").string()`, hooked(1), "{\n\t\"x\": [\n\t\t1,\n\t\t{\n\t\t\t\"y\": 2\n\t\t}\n\t],\n\t\"e\": {}\n}")
+	expectRun(t, j+`out = json.encode([x]).string()`, hooked(5), `[3.0]`)
+	expectError(t, j+`json.encode({a: [x]})`, hooked(2), "json_encoding: .a[0]: (hooked) its JSON is invalid: unexpected EOF")
+	expectError(t, j+`json.encode({a: [x]}, 2)`, hooked(3), `json_encoding: .a[0]: (hooked) its JSON is invalid: duplicate object member name "a"`)
+	expectError(t, j+`json.encode(x)`, hooked(4), "json_encoding: (hooked) its JSON is invalid: invalid UTF-8")
+	expectError(t, j+`json.encode([x])`, hooked(6), "json_encoding: [0]: value type hooked does not support JSON encoding")
 }
 
 // A builtin that works through a type hook serves a host type implementing it (P-28), though its header names the

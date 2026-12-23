@@ -3601,7 +3601,7 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 		// and, like a string, a payload holding octets that are not symbols has no JSON form: it raises
 		t.Run("json_octets", func(t *testing.T) {
 			expectError(t, `import("json").encode(error("a\xffb"))`, nil,
-				"json_encoding: (error) conversion: cannot convert string to json: the text holds octets that are not symbols")
+				"json_encoding: (error) text holding octets that are not symbols has no JSON form")
 		})
 	})
 
@@ -5262,6 +5262,143 @@ out = texts.map(s => [` + strings.Join(reads, ", ") + `, re.` + name + `.is_full
 
 // TestUUIDModule pins the uuid module: the RFC 9562 layouts of v1/v4/v6/v7/v8, the per-generator ordering state, and
 // that every random part comes from the generator argument (so a seed reproduces the sequence).
+// TestJSONDecode pins json.decode end to end: the value mapping and the int / float rule, exactly one value (one
+// leading BOM skipped), the strict input rules (duplicate names, invalid UTF-8, invalid surrogate escapes) and the
+// message shape `<reason> at line L, column C[, within <pointer>]` (column in characters, no pointer at top level).
+func TestJSONDecode(t *testing.T) {
+	t.Parallel()
+	const j = `json := import("json"); `
+	t.Run("values", func(t *testing.T) {
+		expectRun(t, j+`out = json.decode("{\"b\": null, \"a\": [true, false, \"x\\u00e9\\n\"], \"\": {}}")`, nil,
+			MAP{"a": ARR{true, false, "xé\n"}, "b": nil, "": MAP{}})
+		expectRun(t, j+`out = type_name(json.decode("{}"))`, nil, "record")
+		expectRun(t, j+`out = json.decode("\"\\ud83d\\ude00\"")`, nil, "\U0001F600") // a valid surrogate pair
+		expectRun(t, j+`out = json.decode(" \t\r\n[] \n")`, nil, ARR{})
+	})
+	t.Run("numbers", func(t *testing.T) {
+		expectRun(t, j+`out = [json.decode("-0"), json.decode("0"), json.decode("123456789012345678"), json.decode("-9223372036854775808"), json.decode("9223372036854775807")]`, nil,
+			ARR{0, 0, int64(123456789012345678), int64(math.MinInt64), int64(math.MaxInt64)})
+		expectRun(t, j+`out = [type_name(json.decode("-0")), type_name(json.decode("1.0")), type_name(json.decode("1e2")), type_name(json.decode("1E-2"))]`, nil,
+			ARR{"int", "float", "float", "float"})
+		expectRun(t, j+`out = [json.decode("1.0"), json.decode("1e2"), json.decode("-0.5")]`, nil, ARR{1.0, 100.0, -0.5})
+		expectError(t, j+`json.decode("9223372036854775808")`, nil, "json_decoding: (json.decode) number 9223372036854775808 is out of int range at line 1, column 1\n")
+		expectError(t, j+`json.decode("[1, {\"k\": -99999999999999999999}]")`, nil, "json_decoding: (json.decode) number -99999999999999999999 is out of int range at line 1, column 11, within /1/k")
+		expectError(t, j+`json.decode("1e999")`, nil, "json_decoding: (json.decode) number 1e999 is out of float range at line 1, column 1\n")
+	})
+	t.Run("one value", func(t *testing.T) {
+		expectError(t, j+`json.decode("1 2")`, nil, "json_decoding: (json.decode) invalid character '2' after top-level value at line 1, column 3\n")
+		expectError(t, j+`json.decode("{}x")`, nil, "json_decoding: (json.decode) invalid character 'x' after top-level value at line 1, column 3\n")
+		expectError(t, j+`json.decode("")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 1\n")
+		expectError(t, j+`json.decode(" \n  ")`, nil, "json_decoding: (json.decode) unexpected EOF at line 2, column 3\n")
+		expectError(t, j+`json.decode("[1,")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 4\n")
+	})
+	t.Run("BOM", func(t *testing.T) {
+		expectRun(t, j+`out = json.decode(b"\xef\xbb\xbf1")`, nil, 1)
+		expectRun(t, j+`out = json.decode("\ufeff {\"a\": 1}")`, nil, MAP{"a": 1}) // the same three octets, as text
+		expectError(t, j+`json.decode(b"\xef\xbb\xbf")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 2\n")
+		expectError(t, j+`json.decode(b"\xef\xbb\xbf\xef\xbb\xbf1")`, nil, "json_decoding: (json.decode) invalid character '\\ufeff' at start of value at line 1, column 2\n")
+		expectError(t, j+`json.decode(b"[\xef\xbb\xbf1]")`, nil, "json_decoding: (json.decode) invalid character '\\ufeff' at start of value at line 1, column 2, within /0")
+		expectError(t, j+`json.decode(b"1\xef\xbb\xbf")`, nil, "json_decoding: (json.decode) invalid character '\\ufeff' after top-level value at line 1, column 2\n")
+	})
+	t.Run("strict input", func(t *testing.T) {
+		expectError(t, j+`json.decode("{\"a\": 1, \"a\": 2}")`, nil, "json_decoding: (json.decode) duplicate object member name \"a\" at line 1, column 10\n")
+		expectError(t, j+`json.decode("{\"o\": [{\"a\": 1, \"a\": 2}]}")`, nil, "json_decoding: (json.decode) duplicate object member name \"a\" at line 1, column 17, within /o/0")
+		expectError(t, j+`json.decode(b"\"\xff\"")`, nil, "json_decoding: (json.decode) invalid UTF-8 at line 1, column 2\n")
+		expectError(t, j+`json.decode(b"{\"\xc3\": 1}")`, nil, "json_decoding: (json.decode) invalid UTF-8 at line 1, column 3\n")
+		expectError(t, j+`json.decode("\"\\ud800\"")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\ud800\"` in string at line 1, column 2\n")
+		expectError(t, j+`json.decode("\"\\udcff\"")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udcff\"` in string at line 1, column 2\n")
+		expectError(t, j+`json.decode("[\"ok\", \"\\udc80x\"]")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udc80x\"]` in string at line 1, column 9, within /1")
+	})
+	t.Run("message shape", func(t *testing.T) {
+		expectError(t, j+`json.decode("[1,\n  {\"x\": tru}]")`, nil, "json_decoding: (json.decode) invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x")
+		// columns count characters: é and ü are one each
+		expectError(t, j+`json.decode("{\"é\": [\"ü\" x]}")`, nil, "json_decoding: (json.decode) invalid character 'x' after array element (expecting ',' or ']') at line 1, column 12, within /é")
+		expectError(t, j+`json.decode("{\"a\":}")`, nil, "json_decoding: (json.decode) missing value after object name at line 1, column 6, within /a")
+		expectError(t, j+`json.decode("{1: 2}")`, nil, "json_decoding: (json.decode) object member name must be a string at line 1, column 2\n")
+	})
+}
+
+func TestJSONEncode(t *testing.T) {
+	t.Parallel()
+	const j = `json := import("json"); `
+	t.Run("floats", func(t *testing.T) {
+		// a float reads back as a float: a whole value gets .0, an exponent below 1e-6 and from 1e21
+		expectRun(t, j+`out = json.encode([3.0, -0.0, 0.0, 1e20, 1e21, 1e-7, 1e-6, 0.5, 1.5e300, -2.0, 123456789.0]).string()`, nil,
+			`[3.0,-0.0,0.0,100000000000000000000.0,1e+21,1e-7,0.000001,0.5,1.5e+300,-2.0,123456789.0]`)
+		expectRun(t, j+`out = [json.encode(3.0).string(), json.encode(-0.0).string(), json.encode(1e21).string()]`, nil, ARR{"3.0", "-0.0", "1e+21"})
+		expectRun(t, j+`out = [json.decode(json.encode(3.0)) is float, json.decode(json.encode(3)) is int, json.decode(json.encode([1e20, 2.0])) == [1e20, 2.0]]`, nil,
+			ARR{true, true, true})
+		expectRun(t, j+`out = json.encode({a: 1.0, b: [2.0]}, 1).string()`, nil, "{\n \"a\": 1.0,\n \"b\": [\n  2.0\n ]\n}")
+		expectError(t, j+`math := import("math"); json.encode([math.inf(1)])`, nil, "json_encoding: [0]: float Inf has no JSON representation")
+		expectError(t, j+`math := import("math"); json.encode({a: math.nan()})`, nil, "json_encoding: .a: float NaN has no JSON representation")
+	})
+	t.Run("compact", func(t *testing.T) {
+		expectRun(t, j+`out = json.encode({b: [1, 2.0, {}], a: "x"}).string()`, nil, `{"a":"x","b":[1,2.0,{}]}`)
+		expectRun(t, j+`out = json.encode([undefined, true, 'x', byte(7), 1.10d, b"hi", u"hi", dict({z: 1, y: 2}), error({code: 1})]).string()`, nil,
+			`[null,true,120,7,"1.10","aGk=","hi",{"y":2,"z":1},{"error":"{\"code\": 1}"}]`)
+		// strings escaped as JSON requires and no further: no HTML escaping, U+2028 as it is
+		expectRun(t, j+`out = json.encode("a<b>&\u2028\x01\b\t\"\\é").string()`, nil, "\"a<b>&\u2028\\u0001\\b\\t\\\"\\\\é\"")
+	})
+	t.Run("indent", func(t *testing.T) {
+		v := `{b: [1, 2.0, {}], a: "x"}`
+		expectRun(t, j+`out = json.encode(`+v+`, 2).string()`, nil, "{\n  \"a\": \"x\",\n  \"b\": [\n    1,\n    2.0,\n    {}\n  ]\n}")
+		expectRun(t, j+`out = json.encode(`+v+`, "\t").string()`, nil, "{\n\t\"a\": \"x\",\n\t\"b\": [\n\t\t1,\n\t\t2.0,\n\t\t{}\n\t]\n}")
+		expectRun(t, j+`out = json.encode(`+v+`, 0).string()`, nil, "{\n\"a\": \"x\",\n\"b\": [\n1,\n2.0,\n{}\n]\n}")
+		expectRun(t, j+`out = json.encode(`+v+`, "").string()`, nil, "{\n\"a\": \"x\",\n\"b\": [\n1,\n2.0,\n{}\n]\n}")
+		expectRun(t, j+`out = json.encode(`+v+`, " \t").string()`, nil, "{\n \t\"a\": \"x\",\n \t\"b\": [\n \t \t1,\n \t \t2.0,\n \t \t{}\n \t]\n}")
+		// an indent as a declared int | string slot stores it: a bool or a byte an int, runes / bytes / a rune text
+		expectRun(t, j+`out = [json.encode([1], true), json.encode([1], byte(2)), json.encode([1], u"\t"), json.encode([1], b" "), json.encode([1], ' ')]`, nil,
+			ARR{[]byte("[\n 1\n]"), []byte("[\n  1\n]"), []byte("[\n\t1\n]"), []byte("[\n 1\n]"), []byte("[\n 1\n]")})
+		// empty containers stay on one line; a scalar is the scalar
+		expectRun(t, j+`out = [json.encode([], 2).string(), json.encode({}, 2).string(), json.encode(dict(), 2).string(), json.encode(3.0, 2).string(), json.encode("a", 2).string()]`, nil,
+			ARR{"[]", "{}", "{}", "3.0", `"a"`})
+		expectRun(t, j+`out = json.encode([dict({k: [[]]}), error("e"), [{}]], 1).string()`, nil,
+			"[\n {\n  \"k\": [\n   []\n  ]\n },\n {\n  \"error\": \"e\"\n },\n [\n  {}\n ]\n]")
+		// a host type's hook output is indented with the rest
+		expectRun(t, j+`fin := import("fin"); out = json.encode({f: [fin.year_fraction(1, 360, 1, 365)]}, 2).string()`, nil,
+			"{\n  \"f\": [\n    [\n      1,\n      360,\n      1,\n      365\n    ]\n  ]\n}")
+		expectRun(t, j+`fin := import("fin"); out = json.encode({f: fin.year_fraction(1, 2)}).string()`, nil, `{"f":[1,2]}`)
+	})
+	t.Run("indent refused", func(t *testing.T) {
+		expectError(t, j+`json.encode([1], -1)`, nil, "invalid_value: (json.encode) indent -1 is negative")
+		expectError(t, j+`json.encode([1], "--")`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got '-'")
+		expectError(t, j+`json.encode([1], "  a")`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got 'a'")
+		expectError(t, j+`json.encode([1], "\n")`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got '\\n'")
+		expectError(t, j+`json.encode([1], 'a')`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got 'a'")
+		expectError(t, j+`json.encode([1], 1 << 40)`, nil, "invalid_value: (json.encode) indent 1099511627776 is past the 4294967296 octet limit")
+		// JSON whose indentation alone would pass the octet limit: refused before the indent or the JSON is built
+		// (no memory limit here: a build would allocate gigabytes), recoverable
+		start := time.Now()
+		const past = "invalid_value: (json.encode) the result would be past the 4294967296 octet limit"
+		expectError(t, j+`json.encode([[1]], 1 << 31)`, nil, past)
+		expectError(t, j+`json.encode([1], 1 << 32)`, nil, past)
+		expectError(t, j+`json.encode([0] * 100_000, 100_000)`, nil, past)
+		expectError(t, j+`json.encode({a: [0] * 100_000}, "\t" * 50_000)`, nil, past)
+		expectRun(t, j+`try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+out = try(func() { return json.encode([[1]], 1 << 31) }).kind()`, nil, "invalid_value")
+		require.True(t, time.Since(start) < 5*time.Second, "refused before building: took %v", time.Since(start))
+		expectErrorHint(t, j+`json.encode([1], 2.5)`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got float", "")
+		expectErrorHint(t, j+`json.encode([1], 2.0)`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got float", "convert explicitly: int(f)")
+		expectRun(t, j+`out = json.encode([1], int(2.0)).string()`, nil, "[\n  1\n]") // the hint followed
+		expectError(t, j+`json.encode([1], undefined)`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got undefined")
+		expectError(t, j+`json.encode([1], [2])`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got array")
+		expectError(t, j+`json.encode([1], 2, 3)`, nil, "wrong_num_arguments: (json.encode) expected (any value[, int | string indent]), got (array, int, int)")
+		expectError(t, j+`json.encode()`, nil, "wrong_num_arguments: (json.encode) expected (any value[, int | string indent]), got ()")
+	})
+	t.Run("refused", func(t *testing.T) {
+		expectError(t, j+`json.encode(string(b"\xff"))`, nil, "json_encoding: (string) text holding octets that are not symbols has no JSON form")
+		expectError(t, j+`json.encode(runes(string(b"\xff")))`, nil, "json_encoding: (runes) text holding octets that are not symbols has no JSON form")
+		expectError(t, j+`json.encode({items: [{price: string(b"\xff")}]}, 2)`, nil, "json_encoding: .items[0].price: (string) text holding octets that are not symbols has no JSON form")
+		// a key holding octets that are not symbols is refused at its object
+		expectError(t, j+`json.encode({a: dict([[string(b"\xff"), 1]])})`, nil, "json_encoding: .a: (string) text holding octets that are not symbols has no JSON form")
+		expectError(t, j+`json.encode({items: [{price: 1..3}]}, 2)`, nil, "json_encoding: .items[0].price: value type range does not support JSON encoding")
+	})
+	t.Run("removed", func(t *testing.T) {
+		expectError(t, j+`json.indent("[1]", "", "  ")`, nil, "module 'json' has no member 'indent'")
+		expectError(t, j+`json.html_escape("<")`, nil, "module 'json' has no member 'html_escape'")
+	})
+}
+
 func TestUUIDModule(t *testing.T) {
 	t.Parallel()
 	const pre = `v1, v4, v6, v7, v8, namespace_dns := import("uuid"); rand := import("rand"); `
@@ -14821,8 +14958,7 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 		expectErrorHint(t, st+`b64 := import("base64"); out = b64.encode(status.pending)`, nil, "invalid_argument_type: (base64.encode) argument data expects type bytes, got status", conv)
 		expectErrorHint(t, st+`hex := import("hex"); out = hex.encode(status.pending)`, nil, "invalid_argument_type: (hex.encode) argument data expects type bytes, got status", conv)
 		expectErrorHint(t, `type lit = enum { null }; json := import("json"); out = json.decode(lit.null)`, nil, "invalid_argument_type: (json.decode) argument data expects type bytes, got lit", "")
-		expectErrorHint(t, st+`json := import("json"); out = json.indent(status.pending, "", " ")`, nil, "invalid_argument_type: (json.indent) argument data expects type bytes, got status", "")
-		expectErrorHint(t, st+`json := import("json"); out = json.html_escape(status.pending)`, nil, "invalid_argument_type: (json.html_escape) argument data expects type bytes, got status", "")
+		expectErrorHint(t, st+`json := import("json"); out = json.encode([1], status.pending)`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got status", "")
 		expectErrorHint(t, `json := import("json"); out = json.decode([1, 2])`, nil, "invalid_argument_type: (json.decode) argument data expects type bytes, got array", "convert explicitly: bytes(xs)")
 		for _, opts := range levels { // the hints, followed
 			expectRun(t, st+`b64 := import("base64"); hex := import("hex"); out = [["a", "b"].join(status.pending.string()), (1..3).join(status.shipped.string()),
@@ -19534,6 +19670,7 @@ func TestNestingDepth(t *testing.T) {
 		{`io.print(x)`, "io.print"},
 		{`io.write(x)`, "io.write"},
 		{`json.encode(x)`, "json.encode"},
+		{`json.encode(x, 2)`, "json.encode"},
 		{`x == y`, "=="},
 		{`x != y`, "!="},
 		{`copy(x)`, "copy"},
@@ -19592,12 +19729,33 @@ func TestNestingDepth(t *testing.T) {
 		}
 	})
 
+	t.Run("json.encode at the bound", func(t *testing.T) {
+		t.Parallel()
+		// 10 000 levels of containers encode, compact and multiline; 10 001 raise the fatal stack_overflow
+		for _, enc := range []string{`json.encode(x)`, `json.encode(x, 0)`, `json.encode(x, "")`} {
+			out, err := run(t, `x := 0; for i := 0; i < 10_000; i++ { x = [x] }; io.write(`+enc+`.len())`)
+			require.NoError(t, err)
+			want := "20001"
+			if enc != `json.encode(x)` {
+				want = "40001" // every bracket and the 0 on a line of its own
+			}
+			require.Equal(t, want, out, enc)
+			out, err = run(t, `x := 0; for i := 0; i < 10_001; i++ { x = [x] }; r := try(func() { return `+enc+` }); io.write("after"); _ := r`)
+			var re *vm.RuntimeError
+			require.True(t, errors.As(err, &re), "%s: %v", enc, err)
+			require.Equal(t, errs.KindStackOverflow, re.Kind)
+			require.Equal(t, "nesting deeper than 10000 levels (json.encode)", re.Message)
+			require.True(t, !strings.Contains(out, "after"), "recover() saw the fatal error: %q", out)
+		}
+	})
+
 	t.Run("json.decode", func(t *testing.T) {
 		t.Parallel()
 		// untrusted input: the recoverable json_decoding, which recover() sees
 		out, err := run(t, `e := try(func() { return json.decode("[" * 20_000 + "]" * 20_000) }); io.write(e.kind(), " | ", e.string())`)
 		require.NoError(t, err)
-		require.Equal(t, "json_decoding | (json.decode) nesting deeper than 10000 levels", out)
+		require.Equal(t, "json_decoding | (json.decode) nesting deeper than 10000 levels at line 1, column 10001, within "+
+			strings.Repeat("/0", 24)+"/…"+strings.Repeat("/0", 25), out)
 		out, err = run(t, `io.write(format(json.decode("[" * 5_000 + "]" * 5_000)).len())`)
 		require.NoError(t, err)
 		require.Equal(t, "10000", out)
@@ -20362,7 +20520,7 @@ func TestMemoryLimitInFlight(t *testing.T) {
 	t.Run("walks over a shared structure observe the deadline", func(t *testing.T) {
 		t.Parallel()
 		tree := `a := [1]; b := [1]; for i in 0..32 { a = [a, a]; b = [b, b] }; `
-		for _, op := range []string{`out = a == b`, `out = a != b`, `out = [a].contains(b)`, `out = b in [a]`, `out = format(a)`, `out = a.format()`, `out = f"{a}"`, `out = import("json").encode(a)`} {
+		for _, op := range []string{`out = a == b`, `out = a != b`, `out = [a].contains(b)`, `out = b in [a]`, `out = format(a)`, `out = a.format()`, `out = f"{a}"`, `out = import("json").encode(a)`, `out = import("json").encode(a, 0)`} {
 			c, _, err, took := run(t, tree+op, vm.Limits{}, 500*time.Millisecond)
 			require.True(t, errors.Is(err, context.DeadlineExceeded), "%s: %v", op, err) // the abort: RunContext answers the context's error
 			require.True(t, took < 3*time.Second, "%s took %v", op, took)
@@ -25936,7 +26094,6 @@ var nativeProbeExceptions = func() map[string]nativeProbeException {
 	e.args = map[int]string{2: `[0.5, 1.5]`}
 	m["rand.generator.draw_float"] = e
 	m["json.decode"] = nativeProbeException{reason: "the data must be JSON text, which no probe text is", args: map[int]string{1: `["[1]"]`}}
-	m["json.indent"] = nativeProbeException{reason: "the data must be JSON text, which no probe text is", args: map[int]string{3: `["[1]", "", "  "]`}}
 	m["exec.command.set_env"] = nativeProbeException{reason: "the environment is an array of text, which the probe array [1, 2] is not", args: map[int]string{1: `[["K=V"]]`}}
 	const (
 		finSolve  = "the numbers must admit the solved quantity (a rate, a period count), which the probe numbers do not; a solver record must hold known keys"
@@ -27879,6 +28036,8 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B3/from_json`, "m := import(\"json\")\nx := m.from_json()", mistakeCompile, `use json.decode`},
 		{`tableB/B4/stringify`, "m := import(\"json\")\nx := m.stringify", mistakeCompile, `use json.encode`},
 		{`tableB/B4/to_json`, "m := import(\"json\")\nx := m.to_json()", mistakeCompile, `use json.encode`},
+		{`tableB/B4a/indent`, "json := import(\"json\")\nx := json.indent(\"[1]\", 2)", mistakeCompile, `decode it and encode it with an indent: json.encode(json.decode(s), 2)`},
+		{`tableB/B4a/indent property`, "json := import(\"json\")\nx := json.indent", mistakeCompile, `decode it and encode it with an indent: json.encode(json.decode(s), 2)`},
 		{`tableB/B5a/sqrt`, "m := import(\"math\")\nx := m.sqrt", mistakeCompile, `use the float member x.sqrt() (an int: x.float().sqrt())`},
 		{`tableB/B5a/sqrt int`, "m := import(\"math\")\nx := m.sqrt(2)", mistakeCompile, `use the float member x.sqrt() (an int: x.float().sqrt())`},
 		{`tableB/B5/abs`, "m := import(\"math\")\nx := m.abs(-1.5)", mistakeCompile, `use the member x.abs()`},
@@ -28693,7 +28852,7 @@ var situationalMistakes = []struct {
 	{"situational/text parameter, a subject int", `x := regex("[0-9]+").match_all(123)`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
 	{"situational/text parameter, a decimal", `x := regex("e").replace(1.5d, "f")`, errs.KindInvalidArgumentType, "convert explicitly: string(x)"},
 	{"situational/text parameter, encoded text has none", `h := import("hex"); x := h.decode(12)`, errs.KindInvalidArgumentType, ""},
-	{"situational/text parameter, an indent has none", `j := import("json"); x := j.indent(b"[1]", "", 2)`, errs.KindInvalidArgumentType, ""},
+	{"situational/text parameter, an indent has none", `j := import("json"); x := j.encode([1], 2.5)`, errs.KindInvalidArgumentType, ""},
 	{"situational/text parameter, a date has none", `re := import("regex"); x := re.escape(d"2026-01-01")`, errs.KindInvalidArgumentType, ""},
 	{"situational/int + string", `x := 5 + "1"`, errs.KindInvalidBinaryOperator, "convert one side: int(s) for a number, string(x) for text"},
 	{"situational/float + runes", `x := 1.5 + u"1"`, errs.KindInvalidBinaryOperator, "convert one side: float(s) for a number, string(x) for text"},
@@ -29884,6 +30043,7 @@ func TestHintAdvice(t *testing.T) {
 		"B2":         `io := import("io"); x := io.read_line`, // reading stdin is not run here
 		"B3":         `json := import("json"); x := json.decode("1")`,
 		"B4":         `json := import("json"); x := json.encode(1)`,
+		"B4a":        `json := import("json"); s := "{\"b\": [1]}"; x := json.encode(json.decode(s), 2); require(x == b"{\n  \"b\": [\n    1\n  ]\n}", x)`,
 		"B5":         `x := [(-1.5).abs(), (-2).abs()]`, // the math rows: a float AND an int (a float member: convert first)
 		"B5a":        `x := [(2.0).sqrt(), (2).float().sqrt()]`,
 		"B5b":        `x := [(2.0).pow(3.0), (2).float().pow(3)]`,

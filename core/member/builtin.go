@@ -295,8 +295,6 @@ var builtinNames = [...]string{
 	members.ReadLine:                 "read_line",
 	members.Escape:                   "escape",
 	members.Number:                   "number",
-	members.Indent:                   "indent",
-	members.HTMLEscape:               "html_escape",
 	members.URLEncode:                "url_encode",
 	members.URLDecode:                "url_decode",
 	members.RawEncode:                "raw_encode",

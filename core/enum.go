@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/gob"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"maps"
@@ -21,7 +22,6 @@ import (
 	"github.com/jokruger/kavun/internal/format"
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/registry"
-	"github.com/jokruger/kavun/internal/text"
 )
 
 // enumKindName is the name of the kind every script enum is a type of: its reference page, and what a value of the
@@ -597,7 +597,11 @@ func enumTypeEncodeJSON(v Value) ([]byte, error) {
 	if _, ok := EnumOf(v); !ok {
 		return nil, errs.NewNoJSONEncodingError(enumName(v))
 	}
-	return text.AppendJSONString(nil, elementName(v)), nil
+	b, err := jsontext.AppendQuote(nil, elementName(v))
+	if err != nil {
+		return nil, textJSONRefusal("string")
+	}
+	return b, nil
 }
 
 // enumCodecError is the binary codec's refusal of an element, of every enum: an element's position is internal and

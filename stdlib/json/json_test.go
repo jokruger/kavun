@@ -2,7 +2,11 @@ package json_test
 
 import (
 	gojson "encoding/json"
+	"fmt"
 	"math"
+	"reflect"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jokruger/kavun"
@@ -89,6 +93,91 @@ func TestDecode(t *testing.T) {
 	testDecodeError(t, `1e999`)
 	testDecodeError(t, `-1e999`)
 	testDecodeError(t, `[1.5, 1e400]`)
+	testDecodeError(t, ``)
+	testDecodeError(t, " \t\r\n")
+	testDecodeError(t, "\xef\xbb\xbf")
+	testDecodeError(t, "\xef\xbb\xbf\xef\xbb\xbf1")
+	testDecodeError(t, "[\xef\xbb\xbf1]")
+	testDecodeError(t, `1 2`)
+	testDecodeError(t, `{"a":1,"a":2}`)
+	testDecodeError(t, "\"\xff\"")
+	testDecodeError(t, `"\ud800"`)
+	testDecodeError(t, `"\udcff"`)
+	testDecodeError(t, `"\udc80\udc80"`)
+}
+
+// TestDecodeMessages pins the text of Decode's errors: `<reason> at line L, column C[, within <pointer>]`, the
+// position in the input as given (a skipped BOM counted), the column in characters, long pointers shortened.
+func TestDecodeMessages(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ in, msg string }{
+		{"[1,\n  {\"x\": tru}]", `invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x`},
+		{"\xef\xbb\xbf[1,\n  {\"x\": tru}]", `invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x`},
+		{"\xef\xbb\xbf 1 2", `invalid character '2' after top-level value at line 1, column 5`},
+		{`{"a":1,"a":2}`, `duplicate object member name "a" at line 1, column 8`},
+		{`{"é":{"ü":1,"ü":2}}`, `duplicate object member name "ü" at line 1, column 13, within /é`},
+		{`{"a/b~":[1, x]}`, `invalid character 'x' at start of value at line 1, column 13, within /a~1b~0/1`},
+		{``, `unexpected EOF at line 1, column 1`},
+		{"\n\n", `unexpected EOF at line 3, column 1`},
+		{`9223372036854775808`, `number 9223372036854775808 is out of int range at line 1, column 1`},
+		{`{"n": [1e400]}`, `number 1e400 is out of float range at line 1, column 8, within /n/0`},
+		{strings.Repeat("[", 10_001), `nesting deeper than 10000 levels at line 1, column 10001, within ` +
+			strings.Repeat("/0", 24) + "/…" + strings.Repeat("/0", 25)},
+		{strings.Repeat(`{"k":`, 10_001), `nesting deeper than 10000 levels at line 1, column 50001, within ` +
+			strings.Repeat("/k", 24) + "/…" + strings.Repeat("/k", 25)},
+		{`{"` + strings.Repeat("é", 80) + `": x}`, `invalid character 'x' at start of value at line 1, column 86, within /` +
+			strings.Repeat("é", 24) + "…" + strings.Repeat("é", 25)},
+	} {
+		_, err := json.Decode([]byte(c.in))
+		require.Error(t, err, c.in)
+		require.Equal(t, c.msg, err.Error())
+	}
+	// 10 000 levels are a value
+	_, err := json.Decode([]byte(strings.Repeat("[", 10_000) + strings.Repeat("]", 10_000)))
+	require.NoError(t, err)
+}
+
+// TestDecodeAccepts pins what Decode answers for input the strict rules leave valid.
+func TestDecodeAccepts(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		in   string
+		want any
+	}{
+		{"\xef\xbb\xbf1", int64(1)},
+		{"\xef\xbb\xbf \n[]\n", []any{}},
+		{`-0`, int64(0)},
+		{`1.0`, 1.0},
+		{`1E2`, 100.0},
+		{`-123456789012345678`, int64(-123456789012345678)},
+		{`"\ud83d\ude00 \u00e9\t"`, "\U0001F600 é\t"},
+		{`{"a":{"a":1},"b":[{"a":2}]}`, map[string]any{"a": map[string]any{"a": int64(1)}, "b": []any{map[string]any{"a": int64(2)}}}},
+	} {
+		v, err := json.Decode([]byte(c.in))
+		require.NoError(t, err, c.in)
+		require.True(t, reflect.DeepEqual(c.want, v.Interface()), "%q: %#v", c.in, v.Interface())
+	}
+}
+
+// TestDecodeConcurrent runs decodes side by side: the pooled readers are never shared, and none keeps its input.
+func TestDecodeConcurrent(t *testing.T) {
+	t.Parallel()
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			for k := range 200 {
+				in := fmt.Sprintf(`{"i":%d,"k":%d,"s":"x\n%d"}`, i, k, k)
+				v, err := json.Decode([]byte(in))
+				if err != nil || !reflect.DeepEqual(map[string]any{"i": int64(i), "k": int64(k), "s": fmt.Sprintf("x\n%d", k)}, v.Interface()) {
+					t.Errorf("%s: %v %v", in, v, err)
+				}
+				if _, err := json.Decode([]byte(in + "x")); err == nil {
+					t.Errorf("%sx decoded", in)
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func testDecodeError(t *testing.T, input string) {
@@ -100,7 +189,7 @@ func testJSONEncodeDecode(t *testing.T, v any) {
 	o, err := kavun.ValueOf(v)
 	require.NoError(t, err)
 
-	b, err := json.Encode(o)
+	b, err := o.EncodeJSON()
 	require.NoError(t, err)
 
 	a, err := json.Decode(b)

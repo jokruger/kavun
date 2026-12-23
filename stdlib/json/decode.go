@@ -1,28 +1,29 @@
-// A modified version of Go's JSON implementation.
-
-// Copyright 2010 The Go Authors. All rights reserved.
-// Use of this source code is governed by a BSD-style
-// license that can be found in the LICENSE file.
-
 package json
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
+	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf16"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
 )
 
-// Decode parses the JSON-encoded data and returns the result object.
-//
-// The decoder signals a scanner/decoder disagreement by panicking with phasePanicMsg (inherited from Go's
-// encoding/json). checkValid should make that unreachable, but nothing enforces the two staying in step, so the panic
-// is contained here and reported as a fatal internal error rather than crossing into the host.
+// utf8BOM is the byte order mark json.decode skips once at the start of its input (RFC 8259 §8.1 lets a parser
+// ignore it; Windows tools write it).
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+// Decode parses the one JSON value in data and answers it as a Kavun value: null → undefined, true / false → bool,
+// a string → string, a number → int (no fraction or exponent, fits int64) or float, an array → array, an object →
+// record. data holds exactly one value, with optional whitespace around it and one optional leading UTF-8 BOM;
+// duplicate object names, invalid UTF-8, invalid surrogate escapes and nesting deeper than core.MaxNestingDepth
+// are errors. An error's text is `<reason> at line L, column C[, within <JSON pointer>]` (column in characters).
 func Decode(data []byte) (res core.Value, err error) {
 	return decode(nil, data)
 }
@@ -31,31 +32,59 @@ func Decode(data []byte) (res core.Value, err error) {
 // entry before it is made, against the cumulative size of the result (core.Growth), so a small input that would
 // build far more than its size (`[[],[],…]`, `["",…]`: an element per two or three octets) is refused at the step
 // that would pass the budget. A charge's refusal (the fatal memory_limit) is answered unchanged.
+//
+// The token reader is jsontext.Decoder (strict by default: duplicate names and invalid UTF-8 refused, 10 000
+// levels); the token → core.Value loop, the number rule, the charge, the one-value check and the error text are
+// ours. A panic inside is contained here and reported as a fatal internal error rather than crossing into the host.
 func decode(vm core.VM, data []byte) (res core.Value, err error) {
+	d := decoderPool.Get().(*decodeState)
 	defer func() {
 		if p := recover(); p != nil {
 			res = core.Undefined
 			err = errs.NewInternalError(fmt.Sprintf("json decoder: %v", p))
 		}
+		d.release()
 	}()
 
-	d := decodeState{vm: vm}
-	err = checkValid(data, &d.scan)
-	if err != nil {
-		return core.Undefined, err
+	d.vm, d.orig = vm, data
+	if bytes.HasPrefix(data, utf8BOM) {
+		d.base = len(utf8BOM)
 	}
-	d.init(data)
-	d.scan.reset()
-	d.scanWhile(scanSkipSpace)
-	return d.value()
+	d.in = *bytes.NewBuffer(data[d.base:]) // jsontext parses a bytes.Buffer in place, without copying
+	d.dec.Reset(&d.in)
+
+	if d.dec.PeekKind() == jsontext.KindInvalid {
+		_, err := d.dec.ReadToken() // the peek's error: io.EOF when nothing but whitespace is there
+		if err == nil {
+			err = errors.New("JSON reader answered a token where no value starts")
+		}
+		return core.Undefined, d.translate(err)
+	}
+	res, err = d.value()
+	if err != nil {
+		return core.Undefined, d.translate(err)
+	}
+
+	// exactly one value: the stream reader would read a second one, so what follows the first is checked here
+	end := d.base + int(d.dec.InputOffset())
+	for i := end; i < len(data); i++ {
+		switch data[i] {
+		case ' ', '\t', '\r', '\n':
+			continue
+		}
+		return core.Undefined, d.errorAt("invalid character "+quoteRune(data[i:])+" after top-level value", i, "")
+	}
+	return res, nil
 }
 
-// decodeState represents the state while decoding a JSON value.
+// decodeState is one decode's reader and its charge; pooled (decoderPool), so the reader's buffers are reused.
 type decodeState struct {
-	data   []byte
-	off    int // next read offset in data
-	opcode int // last read result
-	scan   scanner
+	dec  jsontext.Decoder
+	in   bytes.Buffer // the input after a skipped BOM, read in place by dec
+	orig []byte       // the input as given: positions are reported in it
+	base int          // the octets skipped before in (a BOM): in's offset 0 is orig's base
+
+	unq []byte // scratch for unquoting a string with escapes
 
 	vm    core.VM     // the run charged for what is built (nil: nothing is charged)
 	total int64       // the estimated size of everything built so far
@@ -63,15 +92,17 @@ type decodeState struct {
 	depth int         // the arrays and objects open around the value being decoded
 }
 
-// nest opens one more array or object, before the decoder recurses into it (once per level): past
-// core.MaxNestingDepth the input is nested deeper than any value may be — malformed input, which json.decode
-// raises as the recoverable json_decoding (a script decoding untrusted text can answer it).
-func (d *decodeState) nest() error {
-	if d.depth >= core.MaxNestingDepth {
-		return fmt.Errorf("nesting deeper than %d levels", core.MaxNestingDepth)
+var decoderPool = sync.Pool{New: func() any { return new(decodeState) }}
+
+// release drops every reference to the input and the run and returns d to the pool.
+func (d *decodeState) release() {
+	d.in = bytes.Buffer{}
+	d.dec.Reset(&d.in) // the reader no longer aliases the input
+	d.orig, d.base, d.vm, d.total, d.grow, d.depth = nil, 0, nil, 0, core.Growth{}, 0
+	if cap(d.unq) > 64<<10 {
+		d.unq = nil
 	}
-	d.depth++
-	return nil
+	decoderPool.Put(d)
 }
 
 // charge counts n more bytes about to be built and charges the cumulative total (core.Growth) before they are.
@@ -80,222 +111,315 @@ func (d *decodeState) charge(n int64) error {
 	return d.grow.Grow(d.vm, "json.decode", d.total)
 }
 
-// readIndex returns the position of the last byte read.
-func (d *decodeState) readIndex() int {
-	return d.off - 1
-}
-
-const phasePanicMsg = "JSON decoder out of sync - data changing underfoot?"
-
-func (d *decodeState) init(data []byte) *decodeState {
-	d.data = data
-	d.off = 0
-	return d
-}
-
-// scanNext processes the byte at d.data[d.off].
-func (d *decodeState) scanNext() {
-	if d.off < len(d.data) {
-		d.opcode = d.scan.step(&d.scan, d.data[d.off])
-		d.off++
-	} else {
-		d.opcode = d.scan.eof()
-		d.off = len(d.data) + 1 // mark processed EOF with len+1
-	}
-}
-
-// scanWhile processes bytes in d.data[d.off:] until it
-// receives a scan code not equal to op.
-func (d *decodeState) scanWhile(op int) (isFloat bool) {
-	s, data, i := &d.scan, d.data, d.off
-	for i < len(data) {
-		if data[i] == '.' || data[i] == 'e' || data[i] == 'E' {
-			isFloat = true
-		}
-		newOp := s.step(s, data[i])
-		i++
-		if newOp != op {
-			d.opcode = newOp
-			d.off = i
-			return
-		}
-	}
-
-	d.off = len(data) + 1 // mark processed EOF with len+1
-	d.opcode = d.scan.eof()
-	return
-}
-
+// value reads the next value (its first token not yet read) and builds it.
 func (d *decodeState) value() (core.Value, error) {
-	switch d.opcode {
-	default:
-		panic(phasePanicMsg)
-	case scanBeginArray:
-		if err := d.nest(); err != nil {
-			return core.Undefined, err
-		}
-		o, err := d.array()
-		d.depth--
+	switch d.dec.PeekKind() {
+	case '"':
+		raw, err := d.dec.ReadValue()
 		if err != nil {
 			return core.Undefined, err
 		}
-		d.scanNext()
-		return o, nil
-	case scanBeginObject:
-		if err := d.nest(); err != nil {
+		if err := d.charge(core.StringFootprint(len(raw))); err != nil { // the quoted text bounds its octets
 			return core.Undefined, err
 		}
-		o, err := d.object()
-		d.depth--
+		s, err := d.unquote(raw)
 		if err != nil {
 			return core.Undefined, err
 		}
-		d.scanNext()
-		return o, nil
-	case scanBeginLiteral:
-		return d.literal()
+		return core.NewStringValue(s), nil
+
+	case '0':
+		raw, err := d.dec.ReadValue()
+		if err != nil {
+			return core.Undefined, err
+		}
+		v, err := numberBytes(raw)
+		if err != nil {
+			return core.Undefined, d.errorAt(err.Error(), d.base+int(d.dec.InputOffset())-len(raw), string(d.dec.StackPointer()))
+		}
+		return v, nil
+
+	case 'n', 't', 'f':
+		tok, err := d.dec.ReadToken()
+		if err != nil {
+			return core.Undefined, err
+		}
+		if tok.Kind() == 'n' {
+			return core.Undefined, nil
+		}
+		return core.BoolValue(tok.Bool()), nil
+
+	case '[':
+		if err := d.nest(); err != nil {
+			return core.Undefined, err
+		}
+		if _, err := d.dec.ReadToken(); err != nil {
+			return core.Undefined, err
+		}
+		v, err := d.array()
+		d.depth--
+		return v, err
+
+	case '{':
+		if err := d.nest(); err != nil {
+			return core.Undefined, err
+		}
+		if _, err := d.dec.ReadToken(); err != nil {
+			return core.Undefined, err
+		}
+		v, err := d.object()
+		d.depth--
+		return v, err
+
+	default: // KindInvalid, or a token that cannot start a value: the read answers the reader's error
+		_, err := d.dec.ReadToken()
+		if err == nil {
+			err = errors.New("JSON reader answered a token where no value starts")
+		}
+		return core.Undefined, err
 	}
 }
 
+// array builds an array, its '[' read.
 func (d *decodeState) array() (core.Value, error) {
 	if err := d.charge(core.ArrayHeaderSize); err != nil {
 		return core.Undefined, err
 	}
 	var arr []core.Value
-	for {
-		// Look ahead for ] - can only happen on first iteration.
-		d.scanWhile(scanSkipSpace)
-		if d.opcode == scanEndArray {
-			break
-		}
-		o, err := d.value()
+	for d.dec.PeekKind() != ']' {
+		v, err := d.value()
 		if err != nil {
 			return core.Undefined, err
 		}
 		if err := d.charge(core.ValueSize); err != nil {
 			return core.Undefined, err
 		}
-		arr = append(arr, o)
-
-		// Next token must be , or ].
-		if d.opcode == scanSkipSpace {
-			d.scanWhile(scanSkipSpace)
-		}
-		if d.opcode == scanEndArray {
-			break
-		}
-		if d.opcode != scanArrayValue {
-			panic(phasePanicMsg)
-		}
+		arr = append(arr, v)
+	}
+	if _, err := d.dec.ReadToken(); err != nil {
+		return core.Undefined, err
 	}
 	return core.NewArrayValue(arr, false), nil
 }
 
+// object builds a record, its '{' read.
 func (d *decodeState) object() (core.Value, error) {
 	if err := d.charge(core.MapHeaderSize); err != nil {
 		return core.Undefined, err
 	}
 	m := make(map[string]core.Value)
 	for {
-		// Read opening " of string key or closing }.
-		d.scanWhile(scanSkipSpace)
-		if d.opcode == scanEndObject {
-			// closing } - can only happen on first iteration.
-			break
-		}
-		if d.opcode != scanBeginLiteral {
-			panic(phasePanicMsg)
-		}
-
-		// Read string key.
-		start := d.readIndex()
-		d.scanWhile(scanContinue)
-		item := d.data[start:d.readIndex()]
-		if err := d.charge(core.MapEntrySize + int64(len(item))); err != nil { // the quoted key bounds its octets
+		switch d.dec.PeekKind() {
+		case '}':
+			if _, err := d.dec.ReadToken(); err != nil {
+				return core.Undefined, err
+			}
+			return core.NewRecordValue(m, false), nil
+		case '"':
+		default: // not a name: the read answers the reader's error
+			_, err := d.dec.ReadToken()
+			if err == nil {
+				err = errors.New("JSON reader answered a non-string object name")
+			}
 			return core.Undefined, err
 		}
-		key, ok := unquote(item)
-		if !ok {
-			panic(phasePanicMsg)
-		}
-
-		// Read : before value.
-		if d.opcode == scanSkipSpace {
-			d.scanWhile(scanSkipSpace)
-		}
-		if d.opcode != scanObjectKey {
-			panic(phasePanicMsg)
-		}
-		d.scanWhile(scanSkipSpace)
-
-		// Read value.
-		o, err := d.value()
+		raw, err := d.dec.ReadValue() // the reader refuses a duplicate name here
 		if err != nil {
 			return core.Undefined, err
 		}
-
-		m[key] = o
-
-		// Next token must be , or }.
-		if d.opcode == scanSkipSpace {
-			d.scanWhile(scanSkipSpace)
-		}
-		if d.opcode == scanEndObject {
-			break
-		}
-		if d.opcode != scanObjectValue {
-			panic(phasePanicMsg)
-		}
-	}
-	return core.NewRecordValue(m, false), nil
-}
-
-func (d *decodeState) literal() (core.Value, error) {
-	// All bytes inside literal return scanContinue op code.
-	start := d.readIndex()
-	isFloat := d.scanWhile(scanContinue)
-
-	item := d.data[start:d.readIndex()]
-
-	switch c := item[0]; c {
-	case 'n': // null
-		return core.Undefined, nil
-
-	case 't', 'f': // true, false
-		return core.BoolValue(c == 't'), nil
-
-	case '"': // string
-		if err := d.charge(core.StringFootprint(len(item))); err != nil { // the quoted text bounds its octets
+		if err := d.charge(core.MapEntrySize + int64(len(raw))); err != nil { // the quoted key bounds its octets
 			return core.Undefined, err
 		}
-		s, ok := unquote(item)
-		if !ok {
-			panic(phasePanicMsg)
+		key, err := d.unquote(raw)
+		if err != nil {
+			return core.Undefined, err
 		}
-		return core.NewStringValue(s), nil
-
-	default: // number
-		if c != '-' && (c < '0' || c > '9') {
-			panic(phasePanicMsg)
+		v, err := d.value()
+		if err != nil {
+			return core.Undefined, err
 		}
-		return number(string(item), isFloat)
+		m[key] = v
 	}
+}
+
+// nest opens one more array or object, before its first token is read: past core.MaxNestingDepth the input is
+// nested deeper than any value may be — malformed input, which json.decode raises as the recoverable
+// json_decoding (a script decoding untrusted text can answer it). jsontext's own limit is the same 10 000 levels;
+// this check runs first, so the message is ours.
+func (d *decodeState) nest() error {
+	if d.depth >= core.MaxNestingDepth {
+		return d.errorAt(fmt.Sprintf("nesting deeper than %d levels", core.MaxNestingDepth), d.nextOffset(), d.nextPointer())
+	}
+	d.depth++
+	return nil
+}
+
+// unquote answers the text of raw, a string the reader has validated (UTF-8 and escapes checked): without a
+// backslash its octets as they stand, else unescaped through the scratch buffer.
+func (d *decodeState) unquote(raw []byte) (string, error) {
+	inner := raw[1 : len(raw)-1]
+	if bytes.IndexByte(inner, '\\') < 0 {
+		return string(inner), nil
+	}
+	b, err := jsontext.AppendUnquote(d.unq[:0], raw)
+	d.unq = b
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// nextOffset answers the offset in the original input of the next value's first octet (the reader has peeked
+// it): past the whitespace and the one ',' or ':' after the last token read. Error path only.
+func (d *decodeState) nextOffset() int {
+	data, i := d.orig, d.base+int(d.dec.InputOffset())
+	delim := false
+	for ; i < len(data); i++ {
+		switch c := data[i]; {
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n':
+		case (c == ',' || c == ':') && !delim:
+			delim = true
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// nextPointer answers the JSON pointer of the value about to be read (the reader's StackPointer names the last one
+// read): in an array the next index, in an object the member whose name was just read. Error path only.
+func (d *decodeState) nextPointer() string {
+	p := d.dec.StackPointer()
+	kind, n := d.dec.StackIndex(d.dec.StackDepth())
+	if kind != '[' {
+		return string(p)
+	}
+	if n > 0 {
+		p = p.Parent()
+	}
+	return string(p) + "/" + strconv.FormatInt(n, 10)
+}
+
+// translate turns the reader's error into the reported text — `<reason> at line L, column C, within <pointer>` —
+// keeping every error this package built itself (its own texts, and a charge's refusal) as it is.
+func (d *decodeState) translate(err error) error {
+	var serr *jsontext.SyntacticError
+	if !errors.As(err, &serr) {
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return d.errorAt("unexpected EOF", len(d.orig), "")
+		}
+		return err
+	}
+	pointer := serr.JSONPointer
+	reason := "syntax error"
+	if serr.Err != nil {
+		reason = strings.TrimPrefix(serr.Err.Error(), "jsontext: ")
+		if serr.Err == jsontext.ErrDuplicateName { // the name in the reason, the object in the pointer
+			reason += " " + strconv.Quote(pointer.LastToken())
+			pointer = pointer.Parent()
+		}
+	}
+	return d.errorAt(reason, d.base+int(serr.ByteOffset), string(pointer))
+}
+
+// errorAt answers reason located at offset in the original input, within the JSON pointer (none at top level).
+func (d *decodeState) errorAt(reason string, offset int, pointer string) error {
+	line, col := lineColumn(d.orig, offset)
+	msg := reason + " at line " + strconv.Itoa(line) + ", column " + strconv.Itoa(col)
+	if pointer != "" {
+		msg += ", within " + truncatePointer(pointer)
+	}
+	return &decodeError{msg: msg}
+}
+
+// truncatePointer shortens a JSON pointer longer than 100 octets to its head and tail around "…", cut at '/'
+// where it can be (a name keeps its octets whole), as the reader's own messages do.
+func truncatePointer(p string) string {
+	const n = 100
+	if len(p) <= n {
+		return p
+	}
+	head := p[:n/2]
+	if i := strings.LastIndexByte(head, '/'); i > 0 {
+		head = head[:i+1]
+	} else {
+		for len(head) > 0 && !utf8.RuneStart(p[len(head)]) {
+			head = head[:len(head)-1]
+		}
+	}
+	j := len(p) - n/2
+	if k := strings.IndexByte(p[j:], '/'); k >= 0 {
+		j += k
+	} else {
+		for j < len(p) && !utf8.RuneStart(p[j]) {
+			j++
+		}
+	}
+	return head + "…" + p[j:]
+}
+
+// decodeError is a located decode error; jsonDecode raises it as json_decoding.
+type decodeError struct{ msg string }
+
+func (e *decodeError) Error() string { return e.msg }
+
+// lineColumn answers the 1-based line and column of offset in data: lines end at '\n', a column counts
+// characters (a UTF-8 sequence is one, so is an octet that starts none).
+func lineColumn(data []byte, offset int) (line, col int) {
+	offset = min(max(offset, 0), len(data))
+	head := data[:offset]
+	line = 1 + bytes.Count(head, []byte{'\n'})
+	if i := bytes.LastIndexByte(head, '\n'); i >= 0 {
+		head = head[i+1:]
+	}
+	return line, 1 + utf8.RuneCount(head) // RuneCount counts an invalid octet as one
+}
+
+// quoteRune spells the character at the start of b the way the reader's own messages do: a Go rune literal, or
+// '\xNN' for an octet that starts no UTF-8 sequence.
+func quoteRune(b []byte) string {
+	r, n := utf8.DecodeRune(b)
+	if r == utf8.RuneError && n == 1 {
+		return `'\x` + strconv.FormatUint(uint64(b[0]), 16) + `'`
+	}
+	return strconv.QuoteRune(r)
 }
 
 // DecodeNumber reads text holding exactly one JSON number — what encoding/json keeps in a json.Number — with
 // the same rule as Decode, so a host that decoded JSON itself hands a script the value json.decode would have.
 // Anything else (empty, surrounding space, a non-number token, malformed syntax) is an error.
 func DecodeNumber(text string) (core.Value, error) {
-	// A JSON number starts with '-' or a digit and ends with a digit; with checkValid passing, that leaves
-	// exactly one number and nothing around it.
-	if text == "" || (text[0] != '-' && (text[0] < '0' || text[0] > '9')) || text[len(text)-1] < '0' || text[len(text)-1] > '9' {
-		return core.Undefined, fmt.Errorf("%q is not a JSON number", text)
-	}
-	var scan scanner
-	if err := checkValid([]byte(text), &scan); err != nil {
+	// A JSON number starts with '-' or a digit and ends with a digit; a valid value with those ends is exactly one
+	// number and nothing around it.
+	if text == "" || (text[0] != '-' && (text[0] < '0' || text[0] > '9')) || text[len(text)-1] < '0' || text[len(text)-1] > '9' ||
+		!jsontext.Value(text).IsValid() {
 		return core.Undefined, fmt.Errorf("%q is not a JSON number", text)
 	}
 	return number(text, strings.ContainsAny(text, ".eE"))
+}
+
+// numberBytes converts raw, a number the reader has validated: an integer of up to 18 digits directly (no
+// allocation), any other through number.
+func numberBytes(raw []byte) (core.Value, error) {
+	digits := raw
+	neg := len(digits) > 0 && digits[0] == '-'
+	if neg {
+		digits = digits[1:]
+	}
+	if len(digits) > 0 && len(digits) <= 18 {
+		var n int64
+		for _, c := range digits {
+			if c < '0' || c > '9' {
+				return number(string(raw), true) // '.', 'e', 'E' (the reader allows nothing else)
+			}
+			n = n*10 + int64(c-'0')
+		}
+		if neg {
+			n = -n
+		}
+		return core.IntValue(n), nil
+	}
+	return number(string(raw), bytes.ContainsAny(raw, ".eE"))
 }
 
 // number converts the text of a syntactically valid JSON number: one without a fraction or exponent is an int,
@@ -314,146 +438,4 @@ func number(text string, isFloat bool) (core.Value, error) {
 		return core.Undefined, fmt.Errorf("number %s is out of int range", text)
 	}
 	return core.IntValue(n), nil
-}
-
-// getu4 decodes \uXXXX from the beginning of s, returning the hex value,
-// or it returns -1.
-func getu4(s []byte) rune {
-	if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
-		return -1
-	}
-	var r rune
-	for _, c := range s[2:6] {
-		switch {
-		case '0' <= c && c <= '9':
-			c = c - '0'
-		case 'a' <= c && c <= 'f':
-			c = c - 'a' + 10
-		case 'A' <= c && c <= 'F':
-			c = c - 'A' + 10
-		default:
-			return -1
-		}
-		r = r*16 + rune(c)
-	}
-	return r
-}
-
-// unquote converts a quoted JSON string literal s into an actual string t.
-// The rules are different than for Go, so cannot use strconv.Unquote.
-func unquote(s []byte) (t string, ok bool) {
-	s, ok = unquoteBytes(s)
-	t = string(s)
-	return
-}
-
-func unquoteBytes(s []byte) (t []byte, ok bool) {
-	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
-		return
-	}
-	s = s[1 : len(s)-1]
-
-	// Check for unusual characters. If there are none, then no unquoting is
-	// needed, so return a slice of the original bytes.
-	r := 0
-	for r < len(s) {
-		c := s[r]
-		if c == '\\' || c == '"' || c < ' ' {
-			break
-		}
-		if c < utf8.RuneSelf {
-			r++
-			continue
-		}
-		rr, size := utf8.DecodeRune(s[r:])
-		if rr == utf8.RuneError && size == 1 {
-			break
-		}
-		r += size
-	}
-	if r == len(s) {
-		return s, true
-	}
-
-	b := make([]byte, len(s)+2*utf8.UTFMax)
-	w := copy(b, s[0:r])
-	for r < len(s) {
-		// Out of room? Can only happen if s is full of
-		// malformed UTF-8 and we're replacing each
-		// byte with RuneError.
-		if w >= len(b)-2*utf8.UTFMax {
-			nb := make([]byte, (len(b)+utf8.UTFMax)*2)
-			copy(nb, b[0:w])
-			b = nb
-		}
-		switch c := s[r]; {
-		case c == '\\':
-			r++
-			if r >= len(s) {
-				return
-			}
-			switch s[r] {
-			default:
-				return
-			case '"', '\\', '/', '\'':
-				b[w] = s[r]
-				r++
-				w++
-			case 'b':
-				b[w] = '\b'
-				r++
-				w++
-			case 'f':
-				b[w] = '\f'
-				r++
-				w++
-			case 'n':
-				b[w] = '\n'
-				r++
-				w++
-			case 'r':
-				b[w] = '\r'
-				r++
-				w++
-			case 't':
-				b[w] = '\t'
-				r++
-				w++
-			case 'u':
-				r--
-				rr := getu4(s[r:])
-				if rr < 0 {
-					return
-				}
-				r += 6
-				if utf16.IsSurrogate(rr) {
-					rr1 := getu4(s[r:])
-					dec := utf16.DecodeRune(rr, rr1)
-					if dec != unicode.ReplacementChar {
-						// A valid pair; consume.
-						r += 6
-						w += utf8.EncodeRune(b[w:], dec)
-						break
-					}
-					// Invalid surrogate; fall back to replacement rune.
-					rr = unicode.ReplacementChar
-				}
-				w += utf8.EncodeRune(b[w:], rr)
-			}
-		// Quote, control characters are invalid.
-		case c == '"', c < ' ':
-			return
-		// ASCII
-		case c < utf8.RuneSelf:
-			b[w] = c
-			r++
-			w++
-		// Coerce to well-formed UTF-8.
-		default:
-			rr, size := utf8.DecodeRune(s[r:])
-			r += size
-			w += utf8.EncodeRune(b[w:], rr)
-		}
-	}
-	return b[0:w], true
 }

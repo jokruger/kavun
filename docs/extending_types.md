@@ -246,6 +246,15 @@ own parts with the bound `core.MaxNestingDepth` (10 000 levels; past it the fata
 `core.NestingError`). The count restarts below your type: a value that holds itself only THROUGH your type is your
 hook's to bound — count your own levels, or refuse a value that holds your instance.
 
+### JSON output
+
+`json.encode` writes what your `EncodeJSON` hook answers as it is, checked as JSON: output that is no single JSON
+value, holds a duplicate object member name or invalid UTF-8 raises `json_encoding`, naming your type and the path to
+the value (`.a[0]: (hooked) its JSON is invalid: unexpected EOF`). When the script asks for an indent, your output is
+re-indented with the rest, so the hook need not indent (any JSON whitespace it writes is fine). The hook's signature is the same for
+every caller: `Value.EncodeJSON()` on a value of your type answers your hook's bytes as they are, while on a builtin
+container holding one it checks them as `json.encode` does.
+
 ### A hook must never panic
 
 A hook signals every failure by returning an error — `errs.NewInvalidBinaryOperatorError`,

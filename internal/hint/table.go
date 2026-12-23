@@ -335,6 +335,7 @@ var (
 		{ID: "B2", Where: []string{"io"}, Written: []string{"readline", "readLine", "input", "gets"}, Targets: []string{"io.read_line"}, Hint: "use io.read_line"},
 		{ID: "B3", Where: []string{"json"}, Written: []string{"parse", "loads", "load", "unmarshal", "from_json"}, Targets: []string{"json.decode"}, Hint: "use json.decode"},
 		{ID: "B4", Where: []string{"json"}, Written: []string{"stringify", "dumps", "dump", "marshal", "to_json"}, Targets: []string{"json.encode"}, Hint: "use json.encode"},
+		{ID: "B4a", Where: []string{"json"}, Written: []string{"indent"}, Targets: []string{"json.encode", "json.decode"}, Hint: "decode it and encode it with an indent: json.encode(json.decode(s), 2)"},
 		{ID: "B5", Where: []string{"math"}, Written: []string{"abs"}, Targets: []string{"float.abs", "int.abs"}, Hint: "use the member x.abs()"},
 		{ID: "B5a", Where: []string{"math"}, Written: []string{"sqrt"}, Targets: []string{"float.sqrt", "int.float"}, Hint: "use the float member x.sqrt() (an int: x.float().sqrt())"},
 		{ID: "B5b", Where: []string{"math"}, Written: []string{"pow"}, Targets: []string{"float.pow", "int.float"}, Hint: "use the float member x.pow(y) (an int: x.float().pow(y))"},

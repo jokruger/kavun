@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -334,9 +335,14 @@ func floatTypeString(v Value) string {
 }
 
 func floatTypeEncodeJSON(v Value) ([]byte, error) {
-	var y []byte
+	return appendJSONFloat(nil, math.Float64frombits(v.Data))
+}
 
-	f := math.Float64frombits(v.Data)
+// appendJSONFloat appends f's JSON number to dst: the ES6 number-to-string spelling (an exponent below 1e-6 and from
+// 1e21, `e-9` not `e-09`) with `.0` appended when the text has neither a point nor an exponent, so a float's JSON
+// always reads back as a float (`3.0`, `-0.0`, `100000000000000000000.0`, `1e+21`) — the rule the display form
+// (floatTypeString) follows. NaN and ±Inf have no JSON number: json_encoding.
+func appendJSONFloat(dst []byte, f float64) ([]byte, error) {
 	if math.IsInf(f, 0) {
 		return nil, errs.NewJSONEncodingError("float Inf has no JSON representation")
 	}
@@ -344,25 +350,26 @@ func floatTypeEncodeJSON(v Value) ([]byte, error) {
 		return nil, errs.NewJSONEncodingError("float NaN has no JSON representation")
 	}
 
-	// Convert as if by ES6 number to string conversion. This matches most other JSON generators.
 	abs := math.Abs(f)
 	fmt := byte('f')
-	if abs != 0 {
-		if abs < 1e-6 || abs >= 1e21 {
-			fmt = 'e'
-		}
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmt = 'e'
 	}
-	y = strconv.AppendFloat(y, f, fmt, -1, 64)
+	start := len(dst)
+	dst = strconv.AppendFloat(dst, f, fmt, -1, 64)
 	if fmt == 'e' {
 		// clean up e-09 to e-9
-		n := len(y)
-		if n >= 4 && y[n-4] == 'e' && y[n-3] == '-' && y[n-2] == '0' {
-			y[n-2] = y[n-1]
-			y = y[:n-1]
+		n := len(dst)
+		if n-start >= 4 && dst[n-4] == 'e' && dst[n-3] == '-' && dst[n-2] == '0' {
+			dst[n-2] = dst[n-1]
+			dst = dst[:n-1]
 		}
+		return dst, nil
 	}
-
-	return y, nil
+	if !bytes.ContainsRune(dst[start:], '.') {
+		dst = append(dst, '.', '0')
+	}
+	return dst, nil
 }
 
 func floatTypeEncodeBinary(v Value) ([]byte, error) {

@@ -7,6 +7,7 @@ import (
 	"github.com/jokruger/dec128"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/seq"
 )
 
 // The memory budget's size estimates (vm.Limits.MaxMemory): what a value of each kind costs in bytes, used by the
@@ -278,6 +279,10 @@ type RenderBudget struct {
 	total   int64 // the estimate so far, in octets
 	charged int64 // the estimate the charges made so far cover
 	parts   int   // parts visited since the last abort poll
+
+	json   bool  // JSON (ChargeJSON, ChargeJSONIndent): a string alone is built too, quoted; a size limit
+	lines  bool  // multiline JSON (ChargeJSONIndent): every part on its own line
+	indent int64 // the octets of one level's indent of multiline JSON
 }
 
 // NewRenderBudget answers a budget charging to vm for the operation name.
@@ -334,6 +339,30 @@ func ChargeRender(vm VM, name string, v Value) error {
 		return nil
 	}
 	return NewRenderBudget(vm, name).Add(v)
+}
+
+// ChargeJSON charges, for the operation name, the estimated text of v's compact JSON (EncodeJSONChecked):
+// RenderBudget for v, where a string alone counts too — the encoder builds its quoted copy, while a render shares
+// it. Escapes are not counted (the exact size is charged once the JSON is built).
+func ChargeJSON(vm VM, name string, v Value) error {
+	if vm == nil {
+		return nil
+	}
+	b := RenderBudget{vm: vm, name: name, json: true}
+	return b.Add(v)
+}
+
+// ChargeJSONIndent charges, for the operation name, the estimated text of v's multiline JSON with indent octets per
+// level (EncodeJSONIndent): ChargeJSON's estimate, plus a line — a newline, depth × indent, a space after a name —
+// for every part and for every container's closing bracket. With or without a vm it refuses, with invalid_value, JSON
+// estimated past seq.MaxSequenceLen octets, as soon as the walk passes it — before the indent or the JSON is built (a
+// nil vm walks for this check only, charging nothing, polling no abort).
+func ChargeJSONIndent(vm VM, name string, v Value, indent int) error {
+	b := RenderBudget{vm: vm, name: name, json: true, lines: true, indent: int64(indent)}
+	if err := b.walk(v, 0); err != nil {
+		return err
+	}
+	return b.settle(true)
 }
 
 // ChargeFormat charges, for the operation name, the estimated text of rendering v per the spec sp (a format member,
@@ -406,15 +435,24 @@ func (b *RenderBudget) walk(v Value, depth int) error {
 		return NestingError(b.name)
 	}
 	before := b.total
+	if b.lines {
+		line := 1 + int64(depth)*b.indent
+		if depth > 0 {
+			b.total += line + 1 // its line, and the space after its name
+		}
+		if nestingTypes[v.Type] {
+			b.total += line // the closing bracket's line
+		}
+	}
 	if b.parts++; b.parts >= abortPollParts {
 		b.parts = 0
-		if b.vm.Context().Err() != nil {
+		if b.vm != nil && b.vm.Context().Err() != nil {
 			return ErrAborted
 		}
 	}
 	switch v.Type {
 	case value.String:
-		if depth > 0 { // a render of a string alone is the string itself, its octets shared
+		if depth > 0 || b.json { // a render of a string alone shares its octets; JSON builds a quoted copy
 			b.total += renderLeaf(v)
 		}
 	case value.Array: // [e, e, …]
@@ -441,6 +479,9 @@ func (b *RenderBudget) walk(v Value, depth int) error {
 		}
 	default:
 		b.total += renderLeaf(v)
+	}
+	if b.lines && b.total > seq.MaxSequenceLen { // each step adds far less than int64 can hold past the limit
+		return jsonSizeError(b.name)
 	}
 	if b.total > renderFree && b.total/renderStep != before/renderStep {
 		return b.settle(false)

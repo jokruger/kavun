@@ -1,8 +1,10 @@
 package core
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
+	"strconv"
 	"unsafe"
 
 	"github.com/jokruger/kavun/core/token"
@@ -619,30 +621,24 @@ func arrayTypeInterface(v Value) any {
 }
 
 func arrayTypeEncodeJSON(v Value) ([]byte, error) {
-	return arrayEncodeJSON(jsonWalk(), v, 0)
+	return EncodeJSONChecked(nil, v)
 }
 
-// arrayEncodeJSON is the array's JSON at nesting level depth (encodeJSONAt): its elements one level deeper.
-func arrayEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
+// arrayEncodeJSON writes the array's JSON at nesting level depth (jsonEncoder.value): its elements one level deeper.
+func arrayEncodeJSON(e *jsonEncoder, v Value, depth int) error {
 	o := (*Array)(v.Ptr)
-	if err := w.visit(len(o.Elements)); err != nil {
-		return nil, err
+	if err := e.visit(len(o.Elements)); err != nil {
+		return err
 	}
-	var b []byte
-	b = append(b, '[')
-	len1 := len(o.Elements) - 1
+	if err := e.token(v, jsontext.BeginArray); err != nil {
+		return err
+	}
 	for idx, elem := range o.Elements {
-		eb, err := encodeJSONAt(w, elem, depth+1)
-		if err != nil {
-			return nil, jsonPathPrefix(fmt.Sprintf("[%d]", idx), err)
-		}
-		b = append(b, eb...)
-		if idx < len1 {
-			b = append(b, ',')
+		if err := e.value(elem, depth+1); err != nil {
+			return jsonPathPrefix("["+strconv.Itoa(idx)+"]", err)
 		}
 	}
-	b = append(b, ']')
-	return b, nil
+	return e.token(v, jsontext.EndArray)
 }
 
 func arrayTypeEncodeBinary(v Value) ([]byte, error) {

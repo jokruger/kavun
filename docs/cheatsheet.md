@@ -590,7 +590,7 @@ Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `js
 io := import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
 math := import("math");   math.hypot(3, 4)  // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt()
 re := import("regex");    regex(f"^{re.escape(s)}$"); re.date.match_all(text)  // bound as re: regex(s) stays the conversion
-json := import("json");   json.encode({a: 1})
+json := import("json");   json.encode({a: 1}); json.encode(v, 2)  // compact / indented; json.decode(s): one value, strict
 clock := import("clock"); clock.now()  // durations are int members: 30.seconds(), d.in_hours(), "1h".nanoseconds()
 rand := import("rand");   g := rand.generator(1); g.draw_int(1, 7); [1, 2, 3].shuffle(g)  // os.rand_generator(): entropy
 fs := import("fs");       fs.read_file("./data.txt")  // fs.open/create answer an fs.file

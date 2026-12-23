@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/gob"
+	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"strconv"
@@ -541,9 +542,7 @@ func runesTypeEncodeJSON(v Value) ([]byte, error) {
 	if !text.RunesAreValid(o.Elements) {
 		return nil, textJSONRefusal(v.TypeName())
 	}
-	var b []byte
-	b = text.AppendJSONString(b, text.EncodeText(o.Elements))
-	return b, nil
+	return jsontext.AppendQuote(nil, text.EncodeText(o.Elements))
 }
 
 // PURE by contract. The codec stores the runes themselves, not their text: as text, adjacent escapes whose octets

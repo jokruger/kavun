@@ -364,8 +364,8 @@ const (
 	// 595…600 reserved
 
 	// module json
-	Indent     = 601
-	HTMLEscape = 602
+	// Indent = 601 — retired
+	// HTMLEscape = 602 — retired
 	// 603…608 reserved
 
 	// module regex

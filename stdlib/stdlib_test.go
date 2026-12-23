@@ -263,7 +263,8 @@ func TestModuleTextParameters(t *testing.T) {
 	expect(t, `h := import("hex"); out = [h.decode(u"6f6b"), h.decode(bytes("6f6b"))]`, []any{[]byte("ok"), []byte("ok")})
 	expect(t, `b := import("base64"); out = [b.decode(bytes("aGk=")), b.raw_decode(u"aGk"), b.url_decode("aGk="), b.raw_url_decode(b"aGk")]`,
 		[]any{[]byte("hi"), []byte("hi"), []byte("hi"), []byte("hi")})
-	expect(t, `j := import("json"); out = j.indent(b"[1]", u"", ' ')`, []byte("[\n 1\n]"))
+	expect(t, `j := import("json"); out = [j.encode([1], u" "), j.encode([1], ' '), j.encode([1], b"\t")]`,
+		[]any{[]byte("[\n 1\n]"), []byte("[\n 1\n]"), []byte("[\n\t1\n]")})
 	expect(t, `r := import("regex"); out = [r.escape(u"a.b"), r.escape(b"a+"), r.escape('.'), r.escape(byte(43))]`,
 		[]any{`a\.b`, `a\+`, `\.`, `\+`})
 	expect(t, `exec := import("exec"); out = exec.exec(u"echo", 'a', byte(98), b"c").output()`, []byte("a b c\n"))
@@ -281,8 +282,8 @@ func TestModuleTextParameters(t *testing.T) {
 		{"base64.raw_decode float", `b := import("base64"); b.raw_decode(1.5)`, "(base64.raw_decode) argument s expects type string", ""},
 		{"base64.url_decode decimal", `b := import("base64"); b.url_decode(1d)`, "(base64.url_decode) argument s expects type string", ""},
 		{"base64.raw_url_decode bool", `b := import("base64"); b.raw_url_decode(false)`, "(base64.raw_url_decode) argument s expects type string", ""},
-		{"json.indent prefix", `j := import("json"); j.indent(b"[1]", 7, "")`, "(json.indent) argument prefix expects type string", ""},
-		{"json.indent indent", `j := import("json"); j.indent(b"[1]", "", 0)`, "(json.indent) argument indent expects type string", ""},
+		{"json.encode indent float", `j := import("json"); j.encode([1], 2.5)`, "(json.encode) argument indent expects type int | string, got float", ""},
+		{"json.encode indent decimal", `j := import("json"); j.encode([1], 2.5d)`, "(json.encode) argument indent expects type int | string, got decimal", ""},
 		{"regex.escape int", `r := import("regex"); r.escape(12)`, "(regex.escape) argument s expects type string", "convert explicitly: string(x)"},
 		{"regex.escape date", `r := import("regex"); r.escape(d"2026-01-01")`, "(regex.escape) argument s expects type string", ""},
 		{"exec.exec name", `e := import("exec"); e.exec(1)`, "(exec.exec) argument name expects type string", "convert explicitly: string(x)"},
@@ -344,8 +345,8 @@ func TestModuleOctetsParameters(t *testing.T) {
 		[]any{"6f6b", "6f6b", "6f6b", "41", "ff", "c3a9"})
 	expect(t, `b := import("base64"); out = [b.encode("hi"), b.raw_encode("hi"), b.url_encode("hi"), b.raw_url_encode("hi")]`,
 		[]any{"aGk=", "aGk", "aGk=", "aGk"})
-	expect(t, `j := import("json"); out = [j.decode("[1]"), j.indent(b"[1]", "", " "), j.html_escape("<")]`,
-		[]any{[]any{1}, []byte("[\n 1\n]"), []byte(`\u003c`)})
+	expect(t, `j := import("json"); out = [j.decode("[1]"), j.decode(u"[1]"), j.decode(b"[1]")]`,
+		[]any{[]any{1}, []any{1}, []any{1}})
 
 	cases := []struct{ name, src, msg, hint, follow string }{
 		{"hex.encode an array", `h := import("hex"); h.encode([111, 107])`, "(hex.encode) argument data expects type bytes, got array",
@@ -361,10 +362,6 @@ func TestModuleOctetsParameters(t *testing.T) {
 			"convert explicitly: bytes(xs)", `b := import("base64"); out = b.raw_url_encode(bytes([104, 105]))`},
 		{"json.decode an array", `j := import("json"); j.decode([91, 49, 93])`, "(json.decode) argument data expects type bytes, got array",
 			"convert explicitly: bytes(xs)", `j := import("json"); out = j.decode(bytes([91, 49, 93]))`},
-		{"json.indent an array", `j := import("json"); j.indent([91, 49, 93], "", " ")`, "(json.indent) argument data expects type bytes, got array",
-			"convert explicitly: bytes(xs)", `j := import("json"); out = j.indent(bytes([91, 49, 93]), "", " ")`},
-		{"json.html_escape an array", `j := import("json"); j.html_escape([60])`, "(json.html_escape) argument data expects type bytes, got array",
-			"convert explicitly: bytes(xs)", `j := import("json"); out = j.html_escape(bytes([60]))`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -428,8 +425,9 @@ func TestModuleFailuresRaise(t *testing.T) {
 // re-prefixing at each level.
 func TestJSONFailuresRaise(t *testing.T) {
 	cases := []struct{ name, src, kind, msg string }{
-		{"decode/truncated", `j := import("json"); j.decode("{")`, "json_decoding", "(json.decode) unexpected end of JSON input"},
-		{"indent/truncated", `j := import("json"); j.indent("{", "", "  ")`, "json_decoding", "(json.indent) unexpected end of JSON input"},
+		{"decode/truncated", `j := import("json"); j.decode("{")`, "json_decoding", "(json.decode) unexpected EOF at line 1, column 2"},
+		{"encode/octets", `j := import("json"); j.encode({a: [string(b"\xff")]})`, "json_encoding", ".a[0]: (string) text holding octets that are not symbols has no JSON form"},
+		{"encode/octets-key", `j := import("json"); j.encode({a: dict([[string(b"\xff"), 1]])})`, "json_encoding", ".a: (string) text holding octets that are not symbols has no JSON form"},
 		{"encode/unsupported", `j := import("json"); j.encode(func(){})`, "json_encoding", "value type <compiled-function:anonymous@(main):1:31/0> does not support JSON encoding"},
 		{"encode/nested-path", `j := import("json"); j.encode({items: [{price: func(){}}]})`, "json_encoding", ".items[0].price: value type <compiled-function:price/0> does not support JSON encoding"},
 		{"encode/array-path", `j := import("json"); j.encode([1, [2, func(){}]])`, "json_encoding", "[1][1]: value type <compiled-function:anonymous@(main):1:39/0> does not support JSON encoding"},
@@ -510,18 +508,22 @@ func TestJSON(t *testing.T) {
 	module(t, "json").call("decode", `{"foo":"bar"}`).expect(MAP{"foo": "bar"})
 	module(t, "json").call("decode", `{"foo":[1,2,3,"bar"]}`).expect(MAP{"foo": ARR{1, 2, 3, "bar"}})
 
-	module(t, "json").call("indent", []byte("{\"foo\":[\"bar\",1,1.8,56,true]}"), "", "  ").expect([]byte(`{
+	module(t, "json").call("encode", MAP{"foo": ARR{"bar", 1, 1.8, '8', true, 2.0, MAP{}, ARR{}}}, 2).expect([]byte(`{
   "foo": [
     "bar",
     1,
     1.8,
     56,
-    true
+    true,
+    2.0,
+    {},
+    []
   ]
 }`))
 
-	module(t, "json").call("html_escape", []byte(`{"M":"<html>foo &`+"\xe2\x80\xa8 \xe2\x80\xa9"+`</html>"}`)).
-		expect([]byte(`{"M":"\u003chtml\u003efoo \u0026\u2028 \u2029\u003c/html\u003e"}`))
+	// no HTML escaping; U+2028 and U+2029 as they are
+	module(t, "json").call("encode", MAP{"M": "<html>foo &\u2028 \u2029</html>"}).
+		expect([]byte("{\"M\":\"<html>foo &\u2028 \u2029</html>\"}"))
 }
 
 func TestReadFile(t *testing.T) {
@@ -1379,9 +1381,12 @@ func TestMemoryLimitModules(t *testing.T) {
 		{"json.decode elements", `out = import("json").decode("[" + "0," * 200_000 + "0]")`, "", "(json.decode)"},
 		{"json.decode strings", `out = import("json").decode("[" + "\"\"," * 150_000 + "0]")`, "", "(json.decode)"},
 		{"json.decode records", `out = import("json").decode("[" + "{\"a\":0}," * 60_000 + "0]")`, "", "(json.decode)"},
-		{"json.indent depth", `out = import("json").indent("[" * 5000 + "]" * 5000, "", " " * 10)`, "", "(json.indent)"},
-		{"json.html_escape", `out = import("json").html_escape("<" * 300_000)`, "", "(json.html_escape)"},
+		{"json.encode indent depth", `a := []; for i := 0; i < 1000; i++ { a = [a] }; out = import("json").encode(a, 10)`, "", "(json.encode)"},
+		{"json.encode indent width", `out = import("json").encode([1], 2_000_000)`, "", "(json.encode)"},
 		{"json.encode shared", `s := "a" * 10_000; out = import("json").encode([s] * 1000)`, "", "(json.encode)"},
+		// a string alone: the encoder builds its quoted copy (a render would share it)
+		{"json.encode string", `s := "a" * 600_000; out = import("json").encode(s)`, "", "(json.encode)"},
+		{"json.encode string indent", `s := "a" * 600_000; out = import("json").encode(s, 2)`, "", "(json.encode)"},
 		{"base64.encode", `out = import("base64").encode("a" * 900_000)`, "", "(base64.encode)"},
 		{"hex.encode", `out = import("hex").encode("a" * 600_000)`, "", "(hex.encode)"},
 		{"path.join spread", `parts := ["a" * 10_000] * 200; out = import("path").join(parts...)`, "", "(path.join)"},
@@ -1416,11 +1421,23 @@ func TestMemoryLimitModules(t *testing.T) {
 		})
 	}
 
+	// a string alone is refused by the estimate, before the JSON is built: the request is the estimate (the string's
+	// octets and quotes), not the built JSON's exact size
+	for _, enc := range []string{`encode(s)`, `encode(s, 2)`} {
+		t.Run("json.encode string estimated "+enc, func(t *testing.T) {
+			_, err := run(t, `s := "a" * 600_000; out = import("json").`+enc, "", vm.Limits{MaxMemory: limit})
+			var rt *vm.RuntimeError
+			require.True(t, errors.As(err, &rt), "%v", err)
+			require.Equal(t, errs.KindMemoryLimit, rt.Kind)
+			want := fmt.Sprintf("a request of %d bytes", core.StringHeaderSize+600_002)
+			require.True(t, strings.Contains(rt.Message, want), "%q lacks %q", rt.Message, want)
+		})
+	}
+
 	// the same calls with inputs that fit answer as they do without a budget
 	fits := []struct{ name, src, stdin, want string }{
 		{"json.decode", `out = import("json").decode("{\"a\": [1, \"x\", {\"b\": null}]}")`, "", `{"a": [1, "x", {"b": undefined}]}`},
-		{"json.indent", `out = string(import("json").indent("{\"a\":[1,[]]}", ">", "  "))`, "", "\"{\\n>  \\\"a\\\": [\\n>    1,\\n>    []\\n>  ]\\n>}\""},
-		{"json.html_escape", `out = string(import("json").html_escape("<a>&\u2028"))`, "", `"\\u003ca\\u003e\\u0026\\u2028"`},
+		{"json.encode indent", `out = string(import("json").encode({a: [1, []]}, 2))`, "", "\"{\\n  \\\"a\\\": [\\n    1,\\n    []\\n  ]\\n}\""},
 		{"json.encode", `out = string(import("json").encode([1, "a"]))`, "", `"[1,\"a\"]"`},
 		{"base64", `b := import("base64"); out = string(b.decode(b.encode("hello")))`, "", `"hello"`},
 		{"hex", `h := import("hex"); out = string(h.decode(h.encode("hello")))`, "", `"hello"`},

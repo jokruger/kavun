@@ -49,9 +49,10 @@ func (v Value) EncodeJSON() ([]byte, error) {
 }
 
 // jsonEncodeError is EncodeJSON's translation of a hook's error for v: a json_encoding error, a fatal one (the
-// nesting bound) and the run's abort unchanged, anything else a json_encoding error naming v's type.
+// nesting bound), the encoder's size limit (invalid_value, jsonSizeError) and the run's abort unchanged, anything
+// else a json_encoding error naming v's type.
 func jsonEncodeError(v Value, err error) error {
-	if err == ErrAborted {
+	if err == ErrAborted || isJSONSizeError(err) {
 		return err
 	}
 	e := errs.AsError(err)

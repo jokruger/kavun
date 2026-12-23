@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"unsafe"
@@ -321,25 +322,30 @@ var TypeError = ValueTypeDescr{
 }
 
 func errorTypeEncodeJSON(v Value) ([]byte, error) {
-	return errorEncodeJSON(jsonWalk(), v, 0)
+	return EncodeJSONChecked(nil, v)
 }
 
-// errorEncodeJSON is the error's JSON at nesting level depth (encodeJSONAt).
-func errorEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
-	if err := w.visit(1); err != nil {
-		return nil, err
+// errorEncodeJSON writes the error's JSON at nesting level depth (jsonEncoder.value): `{"error": <payload text>}`.
+func errorEncodeJSON(e *jsonEncoder, v Value, depth int) error {
+	if err := e.visit(1); err != nil {
+		return err
 	}
 	// the payload's render (total: a non-string payload renders as its string form), encoded exactly as a string
 	// is — JSON escaping, and the same refusal of text holding octets that are not symbols
 	s, err := errorPayloadText(v, "json.encode", depth)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	b, err := stringTypeEncodeJSON(NewStringValue(s))
-	if err != nil {
-		return nil, err
+	if err := e.token(v, jsontext.BeginObject); err != nil {
+		return err
 	}
-	return append(append([]byte(`{"error":`), b...), '}'), nil
+	if err := e.text(v, "error", "error"); err != nil {
+		return err
+	}
+	if err := e.text(v, "error", s); err != nil {
+		return err
+	}
+	return e.token(v, jsontext.EndObject)
 }
 
 func errorTypeEncodeBinary(v Value) ([]byte, error) {

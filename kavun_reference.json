@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "origin": "github.com/jokruger/kavun",
-  "core_version": "19.0",
+  "core_version": "20.0",
   "docs": "https://github.com/jokruger/kavun/blob/main/docs",
   "types": [
     {
@@ -15,7 +15,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 3].first()        // => 1\n[].first()               // Error: not_found: (first) empty sequence\n[].first(0)              // => 0\n[].sum(0)                // => 0 — the empty sum is the caller's to name, not the language's\n[1, 2, 3].sum()          // => 6\n[1, 2].avg()             // => 1 — all-int mean is an int\n[1, 2.0].avg()           // => 1.5\n[undefined, 7].first()   // => undefined — first answers the plain first element, which may itself be undefined",
-          "line": 68
+          "line": 70
         },
         {
           "kind": "text",
@@ -24,7 +24,7 @@
         {
           "kind": "example",
           "code": "[3, 1].max(x => -x)       // Error: invalid_argument_type\n[3, 1].max_by(x => -x)    // => 1",
-          "line": 86
+          "line": 88
         },
         {
           "kind": "text",
@@ -33,7 +33,7 @@
         {
           "kind": "example",
           "code": "[1.0, 1, 2].rsort()                                       // => [2, 1.0, 1]\n[{n: \"b\", v: 2}, {n: \"a\", v: 2}].sort_by(r => r.v).map(r => r.n)   // => [\"b\", \"a\"] — stable\n[\"one\", \"two\", \"three\"].max_by(s => s.len())              // => \"three\"\n[1, 2, 3, 4].group_by(x => if x % 2 == 0 then \"even\" else \"odd\")   // => dict({\"even\": [2, 4], \"odd\": [1, 3]})",
-          "line": 116
+          "line": 118
         },
         {
           "kind": "text",
@@ -42,7 +42,7 @@
         {
           "kind": "example",
           "code": "uniform := [1, 2, 3]\nmixed := [1, \"two\", 3.0, true] // elements are any type",
-          "line": 125
+          "line": 127
         },
         {
           "kind": "text",
@@ -51,7 +51,7 @@
         {
           "kind": "example",
           "code": "array()                  // => []\narray(range(1, 4))       // => [1, 2, 3]\narray(\"abc\")             // => ['a', 'b', 'c'] — a string materializes as its runes\narray(5)                 // => [5] — a non-sequence value is one element\narray(-1)                // => [-1]\narray(undefined)         // Error: conversion: cannot convert undefined to array: value is missing\n\n// an array argument is copied, never aliased — and a frozen one comes back writable\na := [1, 2]\nb := array(a)            // => [1, 2] — a new array\nb[0] = 9                 // b is [9, 2]; a is still [1, 2]\narray(freeze([1, 2]))    // => [1, 2] — mutable again (shallow: frozen ELEMENTS stay frozen)\n\n// the count form: n copies of x, x stays whole\narray(\"ab\", 2)           // => [\"ab\", \"ab\"]\narray([1, 2], 2)         // => [[1, 2], [1, 2]] — never spreads\narray(undefined, 3)      // => [undefined, undefined, undefined] — the preallocation spelling",
-          "line": 141
+          "line": 143
         },
         {
           "kind": "text",
@@ -60,7 +60,7 @@
         {
           "kind": "example",
           "code": "a := [10, 20, 30, 40, 50]\na[0]             // => 10\na[-1]            // => 50 — negative indices count from the end\na[1:3]           // => [20, 30]\na[::-1]          // => [50, 40, 30, 20, 10] — three-part slice with negative step\na[1:9]           // Error: index_out_of_bounds: (slice) end 9 out of range [-5, 5] for length 5\na[1:?9]          // => [20, 30, 40, 50] — a soft bound clamps\na[3:1]           // Error: index_out_of_bounds — bounds against the step's direction\na[3:?1]          // => [] — the empty slice when a bound is soft\na[7]             // Error: index_out_of_bounds: (index access) 7 out of range [0, 5]\na[?7]            // => undefined — the soft read answers a miss with undefined\na[?-1]           // => 50\na[true]          // => 20 — a bool is the position 0 / 1\na[byte(1)]       // => 20 — so is a byte\na[1.0]           // Error: invalid_index_type — a float is no position, whole or not\na[\"1\":3]         // Error: invalid_index_type — nor is text: write a[int(s):3]\na[int(\"1\"):3]    // => [20, 30]\na['1']           // Error: invalid_index_type\na[undefined:2]   // => [10, 20] — an undefined bound is an omitted one",
-          "line": 163
+          "line": 165
         },
         {
           "kind": "text",
@@ -69,7 +69,7 @@
         {
           "kind": "example",
           "code": "a := [10, 20, 30, 40, 50]\na[0, -1]         // => [10, 50]\na[[4, 0, 4]]     // => [50, 10, 50] — duplicates are read twice\na[1..3]          // => [20, 30]\na[0, 3..5]       // => [10, 40, 50]\na[0, ?9]         // => [10, undefined]\na[?3..7]         // => [40, 50, undefined, undefined]\na[0, 9]          // Error: index_out_of_bounds\na[[0, [1]]]      // Error: invalid_index_type — a list cannot hold a list\na.(len, first)   // => [<bound-member:array.len/0>, <bound-member:array.first/0+>] — the name form reads members",
-          "line": 202
+          "line": 204
         },
         {
           "kind": "text",
@@ -78,7 +78,7 @@
         {
           "kind": "example",
           "code": "a := [1, 2, 3]\na[0, 2] = [10, 30]\na                // => [10, 2, 30]\na[0..2] = \"xy\"\na                // => ['x', 'y', 30]\na[2, 0] = a[0, 2]\na                // => [30, 'y', 'x']\na[0, 9] = [0, 0]  // Error: index_out_of_bounds\na                // => [30, 'y', 'x'] — untouched\na[0, 1] = 5      // Error: invalid_unpack_type — one value is never written to every element",
-          "line": 223
+          "line": 225
         },
         {
           "kind": "text",
@@ -87,7 +87,7 @@
         {
           "kind": "example",
           "code": "f := func() { return 1 }\ng := func() { return 2 }\n[1, f] == [1, g]         // => true\n[f] == [1]               // => false\n[[f]] == [[g]]           // => true — at any depth",
-          "line": 259
+          "line": 261
         },
         {
           "kind": "text",
@@ -96,7 +96,7 @@
         {
           "kind": "example",
           "code": "[1, 2] + [3, 4]          // => [1, 2, 3, 4]\n[1, 2] + [[3, 4]]        // => [1, 2, [3, 4]] — the array whose one element is [3, 4]\n[1, 2] + 3               // Error: invalid_binary_operator: array + int — hint: + joins two arrays; to add one element, use push\n[1, 2].push(3)           // => [1, 2, 3]\n[1, 2] + \"ab\"            // Error: invalid_binary_operator — a string is not an array\n[9] + (1..4)             // Error: invalid_binary_operator — nor is a range; see below\n[1, 2] + undefined       // Error: invalid_binary_operator: array + undefined — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n[1, 2] + error(\"x\")      // Error: invalid_binary_operator: array + error",
-          "line": 269
+          "line": 271
         },
         {
           "kind": "text",
@@ -105,7 +105,7 @@
         {
           "kind": "example",
           "code": "3 + [1, 2]               // Error: invalid_binary_operator: int + array\n\"ab\" + [1, 2]            // Error: invalid_binary_operator: string + array\n[1, 2].push_first(3)     // => [3, 1, 2]\nundefined + [1]          // Error: invalid_binary_operator: undefined + array — the universal contracts still come first\n3 - [1, 2]               // Error: invalid_binary_operator: int - array\n3 * [1, 2]               // Error: invalid_binary_operator: int * array",
-          "line": 282
+          "line": 284
         },
         {
           "kind": "text",
@@ -114,7 +114,7 @@
         {
           "kind": "example",
           "code": "[1, 2] * 3               // => [1, 2, 1, 2, 1, 2]\n[1, 2] * 0               // => []\n[1, 2] * true            // => [1, 2] — a bool is the count 0 / 1\n[1, 2] * 2.0             // Error: invalid_binary_operator: array * float — a float is no count, whole or not\n[1, 2] * \"2\"             // Error: invalid_binary_operator: array * string — nor is text: write a.repeat(int(n))\n[1, 2] * -1              // Error: invalid_value: (*) repeat count must be non-negative\n[1, 2] * [3]             // Error: invalid_binary_operator: array * array — not a count\n3 * [1, 2]               // Error: invalid_binary_operator: int * array",
-          "line": 293
+          "line": 295
         },
         {
           "kind": "text",
@@ -123,7 +123,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 1, 2, 3] - 1                  // Error: invalid_binary_operator: array - int — hint: - is not defined on a collection: use remove\n[1, 2, 1, 2, 3].remove(1)            // => [2, 2, 3] — every equal element\n[[1, 2], 3].remove([1, 2])           // => [3] — an array is one element\n[1, 2, 1, 2, 3].remove([1, 2]...)    // => [3] — several elements are several arguments",
-          "line": 311
+          "line": 313
         },
         {
           "kind": "text",
@@ -132,7 +132,7 @@
         {
           "kind": "example",
           "code": "2 in [1, 2, 3]                     // => true\n[2, 3] in [1, 2, 3]                // => false — no element equals [2, 3]\nrows := [[1, 2], [3, 4]]\n[1, 2] in rows                     // => true\nundefined in [undefined, 1]        // => true\n[{a: [1]}] == [{a: [1]}]           // => true — deep equality, through any nesting\nf := func(x) { return true }\nf in [1, 2]    // Error: invalid_value: (in) an operator operand is always a value — hint: to test the elements, use contains_if(f) or any(f)",
-          "line": 320
+          "line": 322
         },
         {
           "kind": "text",
@@ -141,7 +141,7 @@
         {
           "kind": "example",
           "code": "rows := [[1, 2], [3, 4]]\nrows.contains([1, 2])              // => true — an array is one element\nrows.index([3, 4])                 // => 1\nrows.remove([1, 2])                // => [[3, 4]]\n[1, 2, 3].contains([2, 3])         // => false — no element equals [2, 3]\n[1, 2, 3, 2, 3].remove(2, 3)       // => [1] — several elements are several arguments\nxs := [2, 3]\n[1, 2, 3, 2, 3].remove(xs...)      // => [1] — an array of them is spread at the call\n[1, 2, 3].has_prefix([1, 2])       // => true — a sequence verb takes a run\nrows.has_prefix([[1, 2]])          // => true — the run whose one element is [1, 2]\n[1, 2, 3].has_prefix(1)            // Error: invalid_argument_type — wrap one element: [1]\n[1, 2, 3].contains_if(func(x) { return x > 2 })   // => true — a test\n[1, 2, 3].contains(func(x) { return x > 2 })      // Error: invalid_argument_type — the test form is contains_if",
-          "line": 344
+          "line": 346
         },
         {
           "kind": "text",
@@ -150,7 +150,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 3].contains(4, 2)           // => true — any of the set\n[1, 2, 1, 3].count(1, 3)           // => 3\n[1, 2].contains(9, [2])            // => false — neither 9 nor [2] is an element",
-          "line": 372
+          "line": 374
         },
         {
           "kind": "text",
@@ -159,7 +159,7 @@
         {
           "kind": "example",
           "code": "[9].push(1..4)                // => [9, range(1, 4)]\n[9] + (1..4).array()          // => [9, 1, 2, 3]\n[9].concat(1..4)              // Error: invalid_argument_type — a range is not an array\n[1].push(\"ab\")                // => [1, \"ab\"]\n[1] + \"ab\".array()            // => [1, 'a', 'b']\n[1].push([2, 3])              // => [1, [2, 3]]\n[1].concat([2, 3])            // => [1, 2, 3]",
-          "line": 383
+          "line": 385
         },
         {
           "kind": "text",
@@ -168,7 +168,7 @@
         {
           "kind": "example",
           "code": "[1, 2, 3].remove_prefix([1], [1, 2])   // => [3] — the longest wins\n[1, 2].has_prefix([])                  // => true",
-          "line": 403
+          "line": 405
         },
         {
           "kind": "text",
@@ -177,7 +177,7 @@
         {
           "kind": "example",
           "code": "[undefined, 0, 5, 0, undefined].trim()   // => [0, 5, 0] — zeros are data\n[0, 5, 0].trim(0)                        // => [5]\n[1].pad_end(3)                           // => [1, undefined, undefined]\n[1, 0, undefined, \"\", 2].keep_if(is_true)   // => [1, 2]",
-          "line": 416
+          "line": 418
         },
         {
           "kind": "text",
@@ -186,7 +186,7 @@
         {
           "kind": "example",
           "code": "a := [[1]]\nb := a.copy()\nb[0][0] = 9            // a is still [[1]]\nc := a.copy_shallow()\nc[0][0] = 7            // a is now [[7]] — nested values shared\n\nd := [1]\nf := d.freeze()\nd[0] = 9               // d is [9]; f stays [1]\nis_immutable(f)        // => true\n\n[0].is_true()          // => true — non-empty, even if every element is false",
-          "line": 425
+          "line": 427
         },
         {
           "kind": "text",
@@ -195,7 +195,7 @@
         {
           "kind": "example",
           "code": "a := [1]\nb := a                       // b shares a's body\na.concat_in_place([2, 3])\nb                            // => [1, 2, 3] — no reassignment needed\n\n[1].freeze().concat_in_place([2])   // Error: not_mutable: (concat_in_place) type immutable-array is immutable",
-          "line": 451
+          "line": 453
         },
         {
           "kind": "text",
@@ -204,7 +204,7 @@
         {
           "kind": "example",
           "code": "a := [3, 1, 2, 0]\nv := a.slice_view(0, 3)\nv.sort_in_place()\na                            // => [1, 2, 3, 0] — through the view\nv.push_in_place(4)           // Error: not_resizable: (push_in_place) a view has a fixed length\nv.pad_end_in_place(0)        // Error: not_resizable — by member, whatever this call would do\nw := array(v)\nw.push_in_place(4)           // => [1, 2, 3, 4] — a new array; a keeps its length",
-          "line": 467
+          "line": 469
         },
         {
           "kind": "text",
@@ -213,7 +213,7 @@
         {
           "kind": "example",
           "code": "[5, 6].map(func(i, x) { return i })             // => [0, 1] — accepts two, not one\n[5, 6].map(func(x, ...rest) { return x * 2 })   // => [10, 12] — accepts one: the element\n[[3, 1], [2]].map(min)                          // => [1, 2] — min of one argument: its smallest element\n[\"a\", \"z\"].keep_if(\"abc\".contains)              // => [\"a\"]\n[5, 6].map((i, x) => [x, i])                    // => [[5, 0], [6, 1]] — a lambda picks the form and the order\n[1, 2].reduce(0, max)                           // => 2",
-          "line": 497
+          "line": 499
         },
         {
           "kind": "text",
@@ -222,12 +222,12 @@
         {
           "kind": "example",
           "code": "a, b := [1, 2]\na                               // => 1\nfirst, ?second := [1]\nsecond                          // => undefined\nhead, _, ...tail := [1, 2, 3, 4, 5]\nhead                            // => 1\ntail                            // => [3, 4, 5]\nv := [1, 2, 3]\nx, y := v                       // Error: unpack_count",
-          "line": 519
+          "line": 521
         }
       ],
       "pos": {
         "file": "core/array.go",
-        "line": 530
+        "line": 532
       },
       "members": [
         {
@@ -16419,7 +16419,7 @@
         {
           "kind": "example",
           "code": "error(\"boom\")               // payload \"boom\", kind \"user\"\nerror(42)                   // any payload type\nerror({code: 404})          // including containers\nerror(undefined)            // legal: the payload-less error — still truthy\nerror(error(\"inner\"))       // => error(\"inner\") — an error argument is never re-wrapped\nerror(\"boom\", true)         // second argument: fatal flag — see below",
-          "line": 89
+          "line": 90
         },
         {
           "kind": "text",
@@ -16428,7 +16428,7 @@
         {
           "kind": "example",
           "code": "e := error(\"boom\")\nerror(e) == e               // => true — the same error, not a nested one\nerror(e).value()            // => \"boom\" — a string, not an error\nerror(e, true)              // fatal; kind() and value() are still \"user\"/\"boom\"\n\n// a runtime error keeps its own diagnosis through the constructor\nc := func() any r { defer func() { r = recover() }(); (1).nope() }()  // a caught invalid_method error\nerror(c).kind()             // => \"invalid_method\" — not relabelled to \"user\"\nerror(c).is_runtime()       // => true — the category travels with the error too",
-          "line": 106
+          "line": 107
         },
         {
           "kind": "text",
@@ -16437,7 +16437,7 @@
         {
           "kind": "example",
           "code": "e := error(\"config file not found\")\nerror({msg: \"loading config failed\", cause: e})   // the chain, labelled",
-          "line": 121
+          "line": 122
         },
         {
           "kind": "text",
@@ -16446,7 +16446,7 @@
         {
           "kind": "example",
           "code": "io := import(\"io\")\n\nsafe_div := func(a, b) any res {\n    defer func() {\n        e := recover()\n        if e != undefined {\n            io.print(\"caught: \", e.kind())   // \"division_by_zero\"\n            res = 0\n        }\n    }()\n    res = a / b\n}\n\nsafe_div(10, 2)   // => 5\nsafe_div(10, 0)   // prints \"caught: division_by_zero\", answers 0",
-          "line": 137
+          "line": 138
         },
         {
           "kind": "text",
@@ -16455,7 +16455,7 @@
         {
           "kind": "example",
           "code": "input := {amount: 5d}                 // the host's binding\nrequire(input.amount is decimal, {field: \"amount\", reason: \"not a number\"})\nrequire(input.amount > 0d,        {field: \"amount\", reason: \"must be positive\"})\n// the happy path follows",
-          "line": 167
+          "line": 168
         },
         {
           "kind": "text",
@@ -16464,7 +16464,7 @@
         {
           "kind": "example",
           "code": "defer func() {\n    e := recover()\n    if e == undefined {\n        return                          // nothing in flight\n    }\n    if e.kind() == \"division_by_zero\" {\n        // handle this one\n    } else {\n        raise(e)                        // not ours — let it keep unwinding\n    }\n}()",
-          "line": 182
+          "line": 183
         },
         {
           "kind": "text",
@@ -16473,7 +16473,7 @@
         {
           "kind": "example",
           "code": "error(\"boom\") == error(\"boom\")   // => true — equal payloads\nerror(\"boom\") == error(\"bam\")    // => false\nerror(1) == error(1)             // => true\ne := error(1)\ne == 1                           // => false — an error never equals a non-error\nerror(\"a\") != error(\"b\")         // => true\n\nerror(\"x\") + 1                   // Error: invalid_binary_operator: error + int\n1 + error(\"x\")                   // Error: invalid_binary_operator: int + error\nerror(\"x\") + error(\"y\")          // Error: invalid_binary_operator: error + error\nerror(1) < error(2)              // Error: invalid_binary_operator — no ordering\n!error(\"x\")                      // => false — every error is truthy",
-          "line": 206
+          "line": 207
         },
         {
           "kind": "text",
@@ -16482,7 +16482,7 @@
       ],
       "pos": {
         "file": "core/error.go",
-        "line": 302
+        "line": 303
       },
       "members": [
         {
@@ -20056,7 +20056,7 @@
         {
           "kind": "example",
           "code": "x := 1.5         // decimal point\nk := 1e3         // exponent, 1000.0\nm := 2.5e-3      // => 0.0025\nn := 3f          // f suffix: a float-typed 3\nu := 1_000.25    // underscores group digits\nh := 0x1.8p1     // hex float with binary exponent, 3.0",
-          "line": 58
+          "line": 59
         },
         {
           "kind": "text",
@@ -20065,7 +20065,7 @@
         {
           "kind": "example",
           "code": "string(1.5)          // => \"1.5\"\nstring(0.1 + 0.2)    // => \"0.30000000000000004\" — the true stored value\nstring(1e21)         // => \"1000000000000000000000\"\nstring(-0.0)         // => \"-0\"",
-          "line": 72
+          "line": 73
         },
         {
           "kind": "text",
@@ -20074,7 +20074,7 @@
         {
           "kind": "example",
           "code": "format(\"{0}\", [[3.0, 3]])   // => \"[3.0, 3]\" — the float keeps its point, the int has none\nformat(\"{0}\", [[0.0]])      // => \"[0.0]\"",
-          "line": 82
+          "line": 83
         },
         {
           "kind": "text",
@@ -20083,7 +20083,7 @@
         {
           "kind": "example",
           "code": "1.0 / 0.0       // Error: invalid_value: float overflow or division by zero\n-1.0 / 0.0      // Error: invalid_value: float overflow or division by zero\n0.0 / 0.0       // Error: invalid_value: invalid float arithmetic (NaN result)\n1e308 * 10.0    // Error: invalid_value: float overflow or division by zero — overflow to Inf\n1.0 % 0.0       // Error: invalid_value: invalid float arithmetic (NaN result)",
-          "line": 104
+          "line": 105
         },
         {
           "kind": "text",
@@ -20092,7 +20092,7 @@
         {
           "kind": "example",
           "code": "inf := float(\"inf\")\nnan := float(\"nan\")\n\ninf - inf       // Error: invalid_value: invalid float arithmetic (NaN result)\ninf + 1.0       // Error: invalid_value: float overflow or division by zero\nnan + 1.0       // Error: invalid_value: invalid float arithmetic (NaN result)\n-inf            // Error: invalid_value — unary minus is arithmetic; negate no sentinel",
-          "line": 114
+          "line": 115
         },
         {
           "kind": "text",
@@ -20101,7 +20101,7 @@
         {
           "kind": "example",
           "code": "1.5 + 1       // => 2.5\n1.5 * true    // => 1.5\n2.5 * false   // => 0.0\nbyte(1) + 1.5 // => 2.5\n1.5 / false   // Error: invalid_value: float overflow or division by zero\n1.5 + 1d      // Error: invalid_binary_operator: float + decimal — convert explicitly: 1.5.decimal() + 1d",
-          "line": 130
+          "line": 131
         },
         {
           "kind": "text",
@@ -20110,7 +20110,7 @@
         {
           "kind": "example",
           "code": "inf := float(\"inf\")       // +Inf (\"Infinity\" and case variants parse too)\nninf := float(\"-inf\")     // => -Inf\nnan := float(\"nan\")       // => NaN\n\ninf.is_inf()    // => true\nnan.is_nan()    // => true\n(1.5).is_nan()  // => false",
-          "line": 149
+          "line": 150
         },
         {
           "kind": "text",
@@ -20119,7 +20119,7 @@
         {
           "kind": "example",
           "code": "ninf := float(\"-inf\")\nninf.is_inf() && ninf.sign() < 0    // => true — \"is it -Inf\"",
-          "line": 161
+          "line": 162
         },
         {
           "kind": "text",
@@ -20128,7 +20128,7 @@
         {
           "kind": "example",
           "code": "inf := float(\"inf\")\nnan := float(\"nan\")\nnan == nan                     // => true — reflexive, unlike raw IEEE\nnan < float(\"-inf\")            // => true — NaN is the unique minimum\ninf > 1e308                    // => true\n[2.0, nan, 1.0, inf].sort()    // => [NaN, 1.0, 2.0, +Inf]\nnan == 1.0                     // => false\nnan < 1                        // => false — NaN orders below numbers, not against them piecewise",
-          "line": 171
+          "line": 172
         },
         {
           "kind": "text",
@@ -20137,7 +20137,7 @@
         {
           "kind": "example",
           "code": "(0.0).is_true()     // => false\n(-0.0).is_true()    // => false\n(0.5).is_true()     // => true\n!!0.0               // => false\nis_true(float(\"nan\"))          // Error: invalid_value: float NaN is neither true nor false in a boolean context\nfloat(\"nan\").is_true()         // Error: invalid_value — the same raise: member and free spelling agree\nif float(\"nan\") {}             // Error: invalid_value — and the same raise in a condition",
-          "line": 187
+          "line": 188
         },
         {
           "kind": "text",
@@ -20146,7 +20146,7 @@
         {
           "kind": "example",
           "code": "1 == 1.0                              // => true\n0.1d == 0.1                           // => false — float 0.1 is really 0.1000000000000000055511…\n0.1d < 0.1                            // => true — the decimal is below the float's true value\n9007199254740993 == 9007199254740993.0   // => false — that float literal rounds to …992",
-          "line": 204
+          "line": 205
         },
         {
           "kind": "text",
@@ -20155,7 +20155,7 @@
         {
           "kind": "example",
           "code": "(1.5).repeat(2)    // Error: invalid_method: type float has no method repeat",
-          "line": 219
+          "line": 220
         },
         {
           "kind": "text",
@@ -20164,7 +20164,7 @@
         {
           "kind": "example",
           "code": "n := (1 << 53) + 1\nfloat(n)                // => 9007199254740992.0 — rounded, asked for explicitly\nfloat x = n             // Error: invalid_value",
-          "line": 233
+          "line": 234
         },
         {
           "kind": "text",
@@ -20173,7 +20173,7 @@
         {
           "kind": "example",
           "code": "\"ab\".repeat(int(2.0))  // => \"abab\"\n\"ab\".repeat(2.0)    // Error: invalid_argument_type: (repeat) argument n expects type int, got float",
-          "line": 252
+          "line": 253
         },
         {
           "kind": "text",
@@ -20182,7 +20182,7 @@
         {
           "kind": "example",
           "code": "float(\"1.5\")           // => 1.5\nfloat(\".5\")            // => 0.5\nfloat(\"-1.5E3\")        // => -1500.0\nfloat(\"inf\")           // => +Inf — a parse is not arithmetic; the value is legal\nfloat(\"nan\")           // => NaN\nfloat(\"abc\")           // Error: conversion: cannot convert string to float\nfloat(\"1e309\")         // Error: conversion: cannot convert string to float — not representable\nfloat(\"1_000\")         // Error: conversion: cannot convert string to float — underscores are literal syntax\nfloat(\"0x1p-2\")        // Error: conversion: cannot convert string to float — so are hex floats\n\"1_000\".float(0.0)     // => 0.0\n\"abc\".float(0.0)       // => 0.0 — the member's default rescues bad data\nundefined.float(1.0)   // => 1.0 — the maybe-missing form\nfloat(3)               // => 3.0",
-          "line": 270
+          "line": 271
         },
         {
           "kind": "text",
@@ -20191,7 +20191,7 @@
       ],
       "pos": {
         "file": "core/float.go",
-        "line": 288
+        "line": 289
       },
       "members": [
         {
@@ -28000,7 +28000,7 @@
         {
           "kind": "example",
           "code": "u\"héllo\".len()      // => 5\nu\"e\\u0301\".len()    // => 2 — e + combining acute: two code points, one on-screen glyph",
-          "line": 82
+          "line": 83
         },
         {
           "kind": "text",
@@ -28009,7 +28009,7 @@
         {
           "kind": "example",
           "code": "u\"abc\".first()      // => 'a'\nu\"bca\".min()        // => 'a'\nu\"\".first('?')      // => '?'\nu\"\".first()         // Error: not_found: (first) empty sequence\nu\"\".first(\"?\")      // Error: invalid_argument_type — the default is a rune, not text\nu\"ab\".first(len)    // Error: invalid_argument_type — the default is a rune, never a function",
-          "line": 92
+          "line": 93
         },
         {
           "kind": "text",
@@ -28018,7 +28018,7 @@
         {
           "kind": "example",
           "code": "u\"привіт\"           // Cyrillic\nu\"🚀\"               // any code point",
-          "line": 122
+          "line": 123
         },
         {
           "kind": "text",
@@ -28027,7 +28027,7 @@
         {
           "kind": "example",
           "code": "u\"\\xc3\\xa9\".len()           // => 1 — the octets of \"é\" read as the one symbol\nu\"\\xff\"                     // => u\"\\udcff\" — an octet that is not a symbol: its escape\nu\"\\udcc3\\udca9\".len()       // => 2 — two escapes, never joined into \"é\"\nu\"\\xc3\\udca9\".len()         // => 2 — the run before an escape is read alone",
-          "line": 133
+          "line": 134
         },
         {
           "kind": "text",
@@ -28036,7 +28036,7 @@
         {
           "kind": "example",
           "code": "type_name(u\"ab\")    // => \"immutable-runes\"\nl := u\"abc\"\nl[0] = 'X'          // Error: not_assignable: type immutable-runes does not support assignment ...\n\na := runes(u\"abc\")  // a constructor always builds a new, writable body\na[0] = 'X'\na                   // => u\"Xbc\" — the literal is untouched\na = u\"abc\".copy()  // the same thing, spelled as a copy",
-          "line": 148
+          "line": 149
         },
         {
           "kind": "text",
@@ -28045,7 +28045,7 @@
         {
           "kind": "example",
           "code": "runes(\"héllo\")                  // => u\"héllo\" — mutable\nrunes(42)                       // => u\"42\" — the number's text — NOT a 42-symbol buffer\nrunes(\"ab\", 2)                  // => u\"abab\" — the count form: runes(x).repeat(n)\nrunes('x', 3)                   // => u\"xxx\"\n(42).runes()                    // => u\"42\"\ntrue.runes()                    // => u\"true\"\nbytes([104, 105]).runes()       // => u\"hi\" — UTF-8 decode\nbytes([255]).runes()            // => u\"\\udcff\" — the octet's escape — never raises, never loses it",
-          "line": 163
+          "line": 164
         },
         {
           "kind": "text",
@@ -28054,7 +28054,7 @@
         {
           "kind": "example",
           "code": "u\"abc\"[-1]          // => 'c'\nu\"abc\"[?3]          // => undefined — the soft read answers a miss with undefined\nu\"abc\"[true]        // => 'b'\nu\"abc\"[\"1\"]         // Error: invalid_index_type — text is no position: write s[int(s)]\nu\"abc\"[1.0]         // Error: invalid_index_type\nu\"abcdef\"[1:5:2]    // => u\"bd\"\nu\"abc\"[::-1]        // => u\"cba\"\nu\"abc\"[1:9]         // Error: index_out_of_bounds\nu\"abc\"[1:?9]        // => u\"bc\"\nu\"abc\"[2:?1]        // => u\"\"",
-          "line": 185
+          "line": 186
         },
         {
           "kind": "text",
@@ -28063,7 +28063,7 @@
         {
           "kind": "example",
           "code": "u\"abc\"[2, 0]        // => ['c', 'a']\nu\"abc\"[0..2]        // => ['a', 'b']\nu\"abc\"[?[1, 9]]     // => ['b', undefined]\nu\"abc\"[0, 9]        // Error: index_out_of_bounds",
-          "line": 202
+          "line": 203
         },
         {
           "kind": "text",
@@ -28072,7 +28072,7 @@
         {
           "kind": "example",
           "code": "s := runes(\"abc\")\ns[2, 0] = \"xz\"\ns                       // => u\"zbx\"\ns[0..2] = u\"é!\"\ns                       // => u\"é!x\"",
-          "line": 214
+          "line": 215
         },
         {
           "kind": "text",
@@ -28081,7 +28081,7 @@
         {
           "kind": "example",
           "code": "u\"ab\" + \"cd\"            // => u\"abcd\" — runes receiver → runes\nu\"ab\" + bytes(\"cd\")     // => u\"abcd\" — decodes\nu\"ab\" + bytes([255])    // => u\"ab\\udcff\" — the octet is carried through as its escape\n\"ab\" + u\"cd\"            // => \"abcd\" — string receiver → string\n'a' + u\"bc\"             // => u\"abc\" — a scalar on the left takes the sequence's type\nu\"ab\" + 'é'             // => u\"abé\"\nu\"ab\" + b'A'            // => u\"abA\" — ASCII byte\nu\"ab\" + b'\\xff'         // => u\"ab\\udcff\" — a high octet: its escape, as + bytes([255]) adds it\nu\"ab\" + 99              // Error: invalid_binary_operator: immutable-runes + int\nu\"ab\".push(99)          // => u\"abc\" — one symbol by code point is the element member\nu\"ab\" + [1, 2]          // Error: invalid_binary_operator: immutable-runes + array\n\nu\"abcabc\" - \"bc\"        // Error: invalid_binary_operator: immutable-runes - string — hint: - is not defined on a collection: use remove\nu\"abcabc\".remove(\"bc\")  // => u\"aa\" — every occurrence\n\nu\"ab\" * 3               // => u\"ababab\" — the count form of repeat\n3 * u\"ab\"               // Error: invalid_binary_operator: int * immutable-runes   (no reflected direction)\n\nu\"ab\" == \"ab\"           // => true\nu\"ab\" == bytes(\"ab\")    // => true\nu\"ab\" < \"b\"             // => true\n\n'b' in u\"abc\"           // => true — element\n\"bc\" in u\"abc\"          // => true — run\nb'b' in u\"abc\"          // => true — a byte is an octet of text\n98 in u\"abc\"            // Error: invalid_argument_type — an int is no text: write rune(98) in s\ntrue in u\"abc\"          // Error: invalid_argument_type — not text content",
-          "line": 254
+          "line": 255
         },
         {
           "kind": "text",
@@ -28090,7 +28090,7 @@
         {
           "kind": "example",
           "code": "u\"abcd\".remove(\"ab\", \"abc\")     // => u\"d\" — the longer \"abc\" wins at the tie\nu\"abc\".contains('x', \"bc\")      // => true — a symbol is a run of one: a set mixes them",
-          "line": 313
+          "line": 314
         },
         {
           "kind": "text",
@@ -28099,7 +28099,7 @@
         {
           "kind": "example",
           "code": "u := bytes([0x61, 0xFF, 0x62]).runes()\nu.len()                         // => 3\nu[1].int()                      // => 56575 — the escape for 0xFF\nu.is_utf8()                     // => false\nu[1].byte()                     // => byte(255)\nu.bytes() == bytes([0x61, 0xFF, 0x62])   // => true",
-          "line": 324
+          "line": 325
         },
         {
           "kind": "text",
@@ -28108,7 +28108,7 @@
         {
           "kind": "example",
           "code": "u\"   hi \\t \".trim()         // => u\"hi\"\nu\"\\u00a0x\\u00a0\".trim()     // => u\"x\" — NBSP is Unicode whitespace — in the set here, content on bytes\nu\"  a b \\t c \".split()      // => [u\"a\", u\"b\", u\"c\"]\nu\" a b \".remove_if(func(r) { return r.is_space() })   // => u\"ab\"\nu\"42\".pad_start(5)          // => u\"   42\" — default fill = the space",
-          "line": 343
+          "line": 344
         },
         {
           "kind": "text",
@@ -28117,7 +28117,7 @@
         {
           "kind": "example",
           "code": "t := u\"  hi  \".copy()\nalias := t\nt.trim_in_place()               // => u\"hi\" — returns the receiver\n// alias is now u\"hi\" too\n\nfz := u\"abc\".freeze()\nfz.push_in_place('x')           // Error: not_mutable: (push_in_place) type immutable-runes is immutable\nfz.concat(\"d\")                  // => u\"abcd\" — the copying form works on a frozen receiver",
-          "line": 358
+          "line": 359
         },
         {
           "kind": "text",
@@ -28126,7 +28126,7 @@
         {
           "kind": "example",
           "code": "s := runes(\"dcba\")\nv := s.slice_view(0, 3)\nv.sort_in_place()\ns                               // => u\"bcda\" — through the view\nv.push_in_place('e')            // Error: not_resizable: (push_in_place) a view has a fixed length\nv.replace_in_place(\"b\", \"x\")    // Error: not_resizable — by member, whatever this call would do\nrunes(v).push_in_place('e')     // => u\"bcde\" — a new runes",
-          "line": 375
+          "line": 376
         },
         {
           "kind": "text",
@@ -28135,7 +28135,7 @@
         {
           "kind": "example",
           "code": "u\"abc\".count_if(func(i, c) { return i > 0 })           // => 2 — accepts two, not one\nu\"abc\".index_if(func(c, ...rest) { return c == 'b' }) // => 1 — accepts one: the element\nu\"abcd\".keep_if(\"bd\".contains)                        // => u\"bd\"",
-          "line": 408
+          "line": 409
         },
         {
           "kind": "text",
@@ -28144,12 +28144,12 @@
         {
           "kind": "example",
           "code": "a, ...rest := u\"abc\"\na                               // => 'a'\nrest                            // => u\"bc\"",
-          "line": 426
+          "line": 427
         }
       ],
       "pos": {
         "file": "core/runes.go",
-        "line": 431
+        "line": 432
       },
       "members": [
         {
@@ -32909,7 +32909,7 @@
         {
           "kind": "example",
           "code": "\"héllo\".len()        // => 5 — symbols, not bytes\n\"héllo\"[1]           // => 'é' — a rune\n\"héllo\"[1:3]         // => \"él\"\n\"abc\"[-1]            // => 'c' — negative indices count from the end\n\"abc\"[?5]            // => undefined — the soft read answers a miss with undefined\n\"кавун\".len()        // => 5\n\"héllo\"[0, 1, 4]     // => ['h', 'é', 'o'] — a key list answers an array of runes\n\"héllo\"[0..2]        // => ['h', 'é'] — so does a range of keys; the slice is \"héllo\"[0:2]\n\"abc\"[?[0, 5]]       // => ['a', undefined]\n\"abc\"[0, 5]          // Error: index_out_of_bounds",
-          "line": 62
+          "line": 63
         },
         {
           "kind": "text",
@@ -32918,7 +32918,7 @@
         {
           "kind": "example",
           "code": "\"🇺🇦\".len()          // => 2 — two regional indicators\n\"e\\u0301\".len()     // => 2 — é written as e + U+0301 (combining acute)",
-          "line": 79
+          "line": 80
         },
         {
           "kind": "text",
@@ -32927,7 +32927,7 @@
         {
           "kind": "example",
           "code": "s := \"abc\"\ns[0] = 'x'           // Error: not_assignable: type string does not support assignment\ns[0, 1] = \"xy\"       // Error: not_assignable — the multi-write writes nothing either",
-          "line": 97
+          "line": 98
         },
         {
           "kind": "text",
@@ -32936,7 +32936,7 @@
         {
           "kind": "example",
           "code": "\"abc\".first()        // => 'a'\n\"\".first()           // Error: not_found: (first) empty sequence\n\"\".first('?')        // => '?'\n\"\".first(undefined)  // => undefined\n\"banana\".min()       // => 'a'\n\"banana\".max()       // => 'n'\n\"\".first(\"?\")        // Error: invalid_argument_type — the default is a rune, not text\n\"ab\".first(len)      // Error: invalid_argument_type — the default is a rune, never a function",
-          "line": 124
+          "line": 125
         },
         {
           "kind": "text",
@@ -32945,7 +32945,7 @@
         {
           "kind": "example",
           "code": "s := \"hello\"\nesc := \"line1\\nline2 \\\"quoted\\\" \\u00a0\"   // escape sequences\nraw := r\"C:\\Users\\Bob \\d+\"                 // raw string: backslashes literal\nuni := u\"кавун\"                             // a runes literal — same text, runes type",
-          "line": 147
+          "line": 148
         },
         {
           "kind": "text",
@@ -32954,7 +32954,7 @@
         {
           "kind": "example",
           "code": "string()             // => \"\"\nstring(\"ab\", 2)      // => \"abab\" — the count form: string(x).repeat(n)\nstring('x', 3)       // => \"xxx\"\nstring(65, 2)        // => \"6565\" — the conversion first: string(65) is \"65\"",
-          "line": 157
+          "line": 158
         },
         {
           "kind": "text",
@@ -32963,7 +32963,7 @@
         {
           "kind": "example",
           "code": "\"ab\" + \"cd\"          // => \"abcd\"\n\"ab\" + u\"cd\"         // => \"abcd\" — string — the left operand decides\nu\"ab\" + \"cd\"         // => u\"abcd\" — runes on the left\n\"ab\" + bytes(\"cd\")   // => \"abcd\" — the bytes decode; the decode never fails\nb'a' + \"bc\"          // => \"abc\" — scalar left takes the sequence's type\n'é' + \"bc\"           // => \"ébc\"\n\"abc\" + b'\\xff'      // => \"abc\\xff\" — the octet, as + bytes([255]) adds it\n\"ab\" + 1             // Error: invalid_binary_operator: operators never take int — arithmetic keeps its reading\n\"ab\" + 1.5           // Error: invalid_binary_operator\n\"ab\" + true          // Error: invalid_binary_operator\n\"ab\" + [\"cd\"]        // Error: invalid_binary_operator: string + array — spread the pieces: \"ab\".concat(xs...)\n\"ab\".concat(\"cd\", 'e')   // => \"abcde\" — + spelled as a member: the same operands, several at once",
-          "line": 188
+          "line": 189
         },
         {
           "kind": "text",
@@ -32972,7 +32972,7 @@
         {
           "kind": "example",
           "code": "\"banana\" - \"na\"      // Error: invalid_binary_operator: string - string — hint: - is not defined on a collection: use remove\n\"banana\".remove(\"na\")    // => \"ba\" — every occurrence, leftmost non-overlapping",
-          "line": 206
+          "line": 207
         },
         {
           "kind": "text",
@@ -32981,7 +32981,7 @@
         {
           "kind": "example",
           "code": "\"-\" * 20             // => \"--------------------\" — the count form of repeat\n\"ab\" * true          // => \"ab\" — a bool is the count 0 / 1\n\"ab\" * 2.0           // Error: invalid_binary_operator: string * float — a float is no count, whole or not\n\"ab\" * \"2\"           // Error: invalid_binary_operator: string * string — nor is text: write s.repeat(int(n))\n\"ab\".repeat(int(\"2\"))    // => \"abab\"\n2 * \"ab\"             // Error: invalid_binary_operator: int * string   (no reflected direction)",
-          "line": 213
+          "line": 214
         },
         {
           "kind": "text",
@@ -32990,7 +32990,7 @@
         {
           "kind": "example",
           "code": "'a' in \"abc\"                       // => true\n\"bc\" in \"abc\"                      // => true\nb'a' in \"abc\"                      // => true — a byte is an octet of text\n97 in \"abc\"                        // Error: invalid_argument_type — an int is no text: write rune(97) in s\n1.5 in \"abc\"                       // Error: invalid_argument_type\n(func(c) { return true }) in \"abc\" // Error: invalid_value — the test spelling is contains_if(f)",
-          "line": 225
+          "line": 226
         },
         {
           "kind": "text",
@@ -32999,7 +32999,7 @@
         {
           "kind": "example",
           "code": "\"abc\" < \"abd\"        // => true\n\"b\" > \"aaaa\"         // => true",
-          "line": 236
+          "line": 237
         },
         {
           "kind": "text",
@@ -33008,7 +33008,7 @@
         {
           "kind": "example",
           "code": "\"abc\".trim(\"a\", u\"c\")   // => \"b\" — text of one symbol is the symbol\n\"abc\".trim(\"ab\")        // Error: invalid_value — one symbol per argument\n\"abc\".contains(97)      // Error: invalid_argument_type: (contains) argument x expects type string, got int\n\"ab\".push(\"c\")          // Error: invalid_argument_type — push adds one element: a rune",
-          "line": 277
+          "line": 278
         },
         {
           "kind": "text",
@@ -33017,7 +33017,7 @@
         {
           "kind": "example",
           "code": "\"abc\".contains('x', 'b')                       // => true — element set\n\"abc\".count_if(func(i, c) { return i > 0 })    // => 2 — accepts two, not one: gets (index, element)\n\"abcd\".remove(\"ab\", \"abc\")                     // => \"d\" — run set; at a tie the longest run wins\n\"banana\".remove(\"na\", 'b')                     // => \"a\" — a symbol is a run of one: a set mixes them\n\"abc\".remove(\"a\", func(c) { return true })     // Error: invalid_argument_type: a function is a test — remove_if\n\"abc\".remove([\"a\", \"b\"])                       // Error: invalid_argument_type: to pass several, spread it\n\"abc\".remove([\"a\", \"b\"]...)                    // => \"c\"",
-          "line": 292
+          "line": 293
         },
         {
           "kind": "text",
@@ -33026,7 +33026,7 @@
         {
           "kind": "example",
           "code": "b := bytes([0x61, 0xFF, 0x62])  // 'a', a stray octet, 'b'\ns := b.string()                 // no raise\ns.len()                         // => 3 — the octet is one symbol\ns[1].int()                      // => 56575 — U+DCFF, the escape for 0xFF\ns.bytes() == b                  // => true\ns.runes().bytes() == b          // => true — through runes and back, unchanged",
-          "line": 317
+          "line": 318
         },
         {
           "kind": "text",
@@ -33035,7 +33035,7 @@
         {
           "kind": "example",
           "code": "s := bytes([0x61, 0xFF, 0x62]).string()\ns.is_utf8()                     // => false — some symbol is an escape\n\"abc\".is_utf8()                 // => true\ns[1].is_utf8()                  // => false — this one\ns[1].byte()                     // => byte(255) — the escape converts back to its octet\ns.replace(s[1], '?')            // => \"a?b\"\ns.keep_if(c => c.is_utf8())    // => \"ab\"",
-          "line": 328
+          "line": 329
         },
         {
           "kind": "text",
@@ -33044,7 +33044,7 @@
         {
           "kind": "example",
           "code": "\"\\xff\"[0] == '\\udcff'          // => true\n\"\\xff\".runes() == u\"\\udcff\"     // => true\n\"\\xff\".runes().format(\"v\")      // => \"u\\\"\\\\udcff\\\"\"",
-          "line": 344
+          "line": 345
         },
         {
           "kind": "text",
@@ -33053,7 +33053,7 @@
         {
           "kind": "example",
           "code": "a := bytes([0xE2, 0x82]).string() // two escapes: the first two octets of \"₩\"\nb := bytes([0xA9]).string()       // one escape: its last octet\n(a + b).len()                     // => 1 — the octets meet and read \"₩\"\na + b == \"₩\"                      // => true\na.runes().concat(b).len()         // => 3 — runes keeps the three escapes",
-          "line": 362
+          "line": 363
         },
         {
           "kind": "text",
@@ -33062,7 +33062,7 @@
         {
           "kind": "example",
           "code": "\"\\u00a0x\".trim()     // => \"x\" — the NBSP is whitespace\n\"\\x00x\\x00\".trim()   // => \"x\" — NUL is in the default set\n\" a\\tb \".remove_if(func(c) { return c.is_space() })   // => \"ab\"",
-          "line": 387
+          "line": 388
         },
         {
           "kind": "text",
@@ -33071,7 +33071,7 @@
         {
           "kind": "example",
           "code": "\"abc\".count_if(func(i, c) { return i > 0 })            // => 2 — accepts two, not one\n\"abc\".index_if(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element\n\"abcd\".keep_if(\"bd\".contains)                         // => \"bd\"\n\"abc\".reduce(\"\", (s, c) => c + s)                      // => \"cba\"",
-          "line": 411
+          "line": 412
         },
         {
           "kind": "text",
@@ -33080,12 +33080,12 @@
         {
           "kind": "example",
           "code": "first, ...rest := \"hello\"\nfirst                           // => 'h'\nrest                            // => \"ello\"\ny, m, d := \"20261201\".cut_exact(4, 2, 2)\n[y, m, d]                       // => [\"2026\", \"12\", \"01\"]",
-          "line": 424
+          "line": 425
         }
       ],
       "pos": {
         "file": "core/string.go",
-        "line": 431
+        "line": 432
       },
       "members": [
         {
@@ -46587,12 +46587,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\n**Failures.** `decode` and `indent` raise kind `json_decoding` on malformed input — for `decode` also on input\nnested deeper than 10 000 arrays and objects (`(json.decode) nesting deeper than 10000 levels`). `decode` reads a number without a\nfraction or exponent as `int` and any other as `float`, and raises `json_decoding` when it does not fit — an integer\noutside int64 (`(json.decode) number 9223372036854775808 is out of int range`) or a float that would be ±Inf\n(`1e999`); it never wraps or clamps. A host passing JSON it decoded itself (`json.Number` through `kavun.ValueOf`)\ngets the same rule — [embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values). `encode` raises\nkind `json_encoding` on a value with no JSON representation, naming the path to it once — `.items[0].price: value\ntype <compiled-function:price/0> does not support JSON encoding` — and on text holding octets that are not symbols (JSON is\nUTF-8 by definition; encode such text as `bytes`, which goes as base64)."
+          "markdown": "\n`encode` writes compact JSON, or indented JSON when given an indent (`json.encode(v, 2)`); a `float` keeps a float\nspelling (`3.0`), so `decode(encode(x))` answers a float for a float and an int for an int. To re-indent JSON text,\ndecode it and encode it with an indent: `json.encode(json.decode(s), 2)` (names sorted, numbers respelled).\n\n**Failures.** `decode` raises kind `json_decoding` on malformed input. `decode` is strict: it reads\nexactly one value and raises on anything else — empty input, data after the value, a duplicate object member\nname, invalid UTF-8, an invalid surrogate escape (`\"\\ud800\"`, `\"\\udcff\"`), input nested deeper than 10 000 arrays\nand objects. Its message names the place: `(json.decode) <reason> at line L, column C, within <JSON pointer>` —\nthe column counted in characters, the pointer (RFC 6901) to the value being read, left out at the top level:\n`(json.decode) invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x`.\n`decode` reads a number without a fraction or exponent as `int` and any other as `float`, and raises\n`json_decoding` when it does not fit — an integer outside int64 (`(json.decode) number 9223372036854775808 is out\nof int range at line 1, column 1`) or a float that would be ±Inf (`1e999`); it never wraps or clamps. A host\npassing JSON it decoded itself (`json.Number` through `kavun.ValueOf`) gets the same rule —\n[embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values). `encode` raises\nkind `json_encoding` on a value with no JSON representation, naming the path to it once — `.items[0].price: value\ntype <compiled-function:price/0> does not support JSON encoding` — and on text holding octets that are not symbols (JSON is\nUTF-8 by definition; encode such text as `bytes`, which goes as base64)."
         }
       ],
       "pos": {
         "file": "stdlib/json/module.go",
-        "line": 33
+        "line": 42
       },
       "functions": [
         {
@@ -46623,102 +46623,41 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,\n`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`\nconverts an array of octets."
+              "markdown": "`null` is `undefined`, `true` / `false` a `bool`, a string a `string`, a number an `int` (no fraction or exponent)\nor a `float` (`-0` is `0`, `1.0` is `1.0`), an array an `array`, an object a `record`.\n\nThe text holds exactly one JSON value, with optional whitespace around it; one UTF-8 byte order mark at the very\nstart is skipped (anywhere else it is invalid). Duplicate object member names, invalid UTF-8 and invalid\nsurrogate escapes raise `json_decoding`, worded with the place:\n"
+            },
+            {
+              "kind": "example",
+              "code": "json := import(\"json\")\njson.decode(b\"\\xef\\xbb\\xbf{\\\"a\\\": [1, 2.5, null]}\")   // => {\"a\": [1, 2.5, undefined]}\njson.decode(\"{\\\"a\\\": 1, \\\"a\\\": 2}\")    // Error: json_decoding\njson.decode(\"1 2\")                      // Error: json_decoding\njson.decode(\"\")                         // Error: json_decoding",
+              "line": 54
+            },
+            {
+              "kind": "text",
+              "markdown": "\n`data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,\n`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`\nconverts an array of octets."
             }
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 41
+            "line": 65
           }
         },
         {
           "name": "encode",
           "pure": true,
           "signature": {
-            "template": "(any value)",
+            "template": "(any value[, int | string indent])",
             "arity": 1,
-            "variadic": false,
+            "variadic": true,
             "readings": [
               {
                 "params": [
                   {
                     "name": "value",
                     "type": "any"
-                  }
-                ]
-              }
-            ]
-          },
-          "result": "bytes",
-          "results": [
-            {
-              "type": "bytes"
-            }
-          ],
-          "summary": "Encode a Kavun value as JSON bytes.",
-          "doc": [],
-          "pos": {
-            "file": "stdlib/json/module.go",
-            "line": 74
-          }
-        },
-        {
-          "name": "html_escape",
-          "pure": true,
-          "signature": {
-            "template": "(bytes data)",
-            "arity": 1,
-            "variadic": false,
-            "readings": [
-              {
-                "params": [
-                  {
-                    "name": "data",
-                    "type": "bytes"
-                  }
-                ]
-              }
-            ]
-          },
-          "result": "bytes",
-          "results": [
-            {
-              "type": "bytes"
-            }
-          ],
-          "summary": "Escape JSON text for safe embedding in HTML.",
-          "doc": [
-            {
-              "kind": "text",
-              "markdown": "`data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,\n`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`\nconverts an array of octets."
-            }
-          ],
-          "pos": {
-            "file": "stdlib/json/module.go",
-            "line": 144
-          }
-        },
-        {
-          "name": "indent",
-          "pure": true,
-          "signature": {
-            "template": "(bytes data, string prefix, string indent)",
-            "arity": 3,
-            "variadic": false,
-            "readings": [
-              {
-                "params": [
-                  {
-                    "name": "data",
-                    "type": "bytes"
-                  },
-                  {
-                    "name": "prefix",
-                    "type": "string"
                   },
                   {
                     "name": "indent",
-                    "type": "string"
+                    "type": "int | string",
+                    "optional": 1
                   }
                 ]
               }
@@ -46730,16 +46669,30 @@
               "type": "bytes"
             }
           ],
-          "summary": "Pretty-format JSON text with a line `prefix` and an `indent` per level.",
+          "summary": "Encode a Kavun value as JSON `bytes`: compact, or indented when `indent` is given.",
           "doc": [
             {
               "kind": "text",
-              "markdown": "`data` is a [`bytes` parameter](kavun:doc/stdlib#the-parameter-decides-the-role): `bytes`, or text — a `string`,\n`runes`, a `rune` or a `byte` — as the octets of its text. An array raises `invalid_argument_type`: `bytes(xs)`\nconverts an array of octets.\n`prefix` and `indent` are text."
+              "markdown": "Compact JSON has no spaces. With `indent` the JSON is multiline: one array element or object member per line, a\nspace after each name, an empty array or object as `[]` / `{}`. An `int` n ≥ 0 indents n spaces per level, a\n`string` of spaces and tabs is the indent of one level; `0` and `\"\"` put each part on its own line unindented.\nA negative int or a string holding any other character raises `invalid_value`.\n"
+            },
+            {
+              "kind": "example",
+              "code": "json := import(\"json\")\njson.encode({b: [1, 2.0], a: \"x\"}).string()    // => \"{\\\"a\\\":\\\"x\\\",\\\"b\\\":[1,2.0]}\"\njson.encode({b: [1, {}], a: []}, 2).string()    // => \"{\\n  \\\"a\\\": [],\\n  \\\"b\\\": [\\n    1,\\n    {}\\n  ]\\n}\"\njson.encode([1, 2], \"\\t\").string()              // => \"[\\n\\t1,\\n\\t2\\n]\"\njson.encode([1, 2], 0).string()                 // => \"[\\n1,\\n2\\n]\"\njson.encode([1], -1)                            // Error: invalid_value\njson.encode([1], \"--\")                          // Error: invalid_value",
+              "line": 104
+            },
+            {
+              "kind": "text",
+              "markdown": "\n| Kavun value | JSON |\n| --- | --- |\n| `undefined` | `null` |\n| `bool` | `true` / `false` |\n| `int`, `byte`, `rune` | a number |\n| `float` | a number that reads back as a float: a whole value gets `.0` (`3.0`, `-0.0`), and an exponent below 1e-6 and from 1e21 (`1e-7`, `1e+21`); NaN and ±Inf raise |\n| `decimal` | a string, its exact text |\n| `string`, `runes` | a string |\n| `bytes` | a base64 string |\n| `time`, `date`, `uuid`, `regex`, an enum element | a string: RFC 3339, the ISO date, the canonical form, the pattern, the name |\n| `array` | an array |\n| `record`, `dict` | an object, its names sorted |\n| `error` | `{\"error\": <its payload's text>}` |\n| a host type | what its `EncodeJSON` hook answers, checked as JSON and indented with the rest |\n\nThe same value always encodes to the same octets: object names are sorted. Strings are escaped as JSON requires\nand no further — no HTML escaping, U+2028 and U+2029 as they are. A `range`, a function and every other value\nwithout a JSON form raise `json_encoding`, naming the path to it; so does a host type's hook answering text that\nis no JSON value.\n"
+            },
+            {
+              "kind": "example",
+              "code": "json := import(\"json\")\njson.encode([3.0, -0.0, 1e20, 1e21, 0.5]).string()   // => \"[3.0,-0.0,100000000000000000000.0,1e+21,0.5]\"\njson.decode(json.encode(3.0))                         // => 3.0\njson.encode({items: [{price: 1..3}]})                 // Error: json_encoding",
+              "line": 134
             }
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 101
+            "line": 140
           }
         }
       ],

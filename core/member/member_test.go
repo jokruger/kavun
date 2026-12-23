@@ -98,7 +98,7 @@ func TestBuiltinBinding(t *testing.T) {
 	}{
 		{members.IsTrue, "is_true"}, {members.Len, "len"}, {members.Repeat, "repeat"}, {members.PID, "pid"},
 		{members.Escape, "escape"}, {members.IsNaN, "is_nan"}, {members.Max, "max"}, {members.String, "string"},
-		{members.HTMLEscape, "html_escape"}, {members.Seconds, "seconds"},
+		{members.URLEncode, "url_encode"}, {members.Seconds, "seconds"},
 	}
 	for _, c := range cases {
 		if got := c.id.String(); got != c.name {

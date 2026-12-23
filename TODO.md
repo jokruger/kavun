@@ -222,7 +222,13 @@ of an operation over a value (`core.MaxNestingDepth`), and `MaxSequenceLen` as a
   e.g. a string Value whose `Data` / `Ptr` slots carry a reference to its source (base + length) so a piece is
   a counted view rather than a copy; or meta-information on the types that can be views (one header layout,
   `IsView` folded into `backing`), letting the walk count the backing once while pieces share it. Constraint:
-  the count must never be below what Go keeps alive, with no per-access cost when no limit is set.
+  the count must never be below what Go keeps alive, with no per-access cost when no limit is set. Same two
+  slots, same design: a string Value today heap-allocates its `*string` header (`Ptr: &s`) — one allocation per
+  string value; a layout with the octets in `Ptr` (`unsafe.StringData` / `unsafe.String`) would drop it, but
+  `Data` already holds the rune count (O(1) `len()`) and byte length + rune count do not pack into 64 bits under
+  `seq.MaxSequenceLen` (2³²). Only with a measured need. (Not for array / bytes / runes / dict: they are
+  reference-typed — `_in_place` changes the length through a shared body — and the body carries the walk's
+  mark / backing / view flags.)
 - **T039** · Expression-only compile mode — no loops, no declarations: the CEL-style "auditable, terminates"
   argument on demand; with T035, cost is bounded by the data size.
 - **T040** · Audit: are the VM limits enforced (globals count, etc.), and can a script still crash the VM by
@@ -418,14 +424,11 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   `hash` (sha256 / sha512 / hmac / crc32 over `bytes`; never MD5 / SHA-1; review the algorithm list before
   shipping). Module-map rules apply.
 - **T204** · HTML escaping — an escape / unescape pair for text in HTML belongs in a module, if it is ever needed.
-  Before that, rename `json.html_escape`: it makes JSON safe inside an HTML `<script>`, it does not HTML-escape
-  text, and the name says the latter (e.g. `json.escape_for_html`).
 - **T093** · `http` / `log` — world-access and host-shaped, so more likely host-registered than builtin; defer
   until an embedder asks.
 - **T094** · Cron support — expressions, next event.
 - **T095** · `io` input, the remainder — `io.read_bytes(n)` → `bytes`; `io.read_key()` (raw terminal mode =
   a new dependency `golang.org/x/term`, a key-name table, must read through `VM.Stdin()`).
-- **T096** · Move `stdlib/json` to `encoding/json/v2`.
 - **T238** · `os.args()` needs the whole `os` grant — the arguments are set by the runner (`VM.SetArgs`), never
   read from the process, so reading them touches no world; yet a script reads them only where `os` (exit, env,
   chdir) is granted. Open: move `args` to a pure place, or a grant finer than a module.
@@ -501,9 +504,6 @@ Measure before starting any of these (profile evidence first).
 
 ### Value layout and allocation
 
-- **T117** · No header struct for sequences — array / bytes / runes / string as `Data` = length, `Ptr` =
-  underlying data (`unsafe.StringData` / `unsafe.String` for strings); dict / array pointer directly in
-  `Value.Ptr`.
 - **T118** · No-allocation `time` layout — unix ns in `Data`, shared `*time.Location` in `Ptr`; range
   1678–2262, so the year-0001 / 9999 sentinels would raise. Only with a measured need and an answer for them.
 - **T119** · Pools for low-level slices (bytes, runes, arrays); `runes.trim` on the allocator's slice.

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"maps"
 	"slices"
@@ -15,7 +16,6 @@ import (
 	"github.com/jokruger/kavun/internal/binary"
 	"github.com/jokruger/kavun/internal/format"
 	"github.com/jokruger/kavun/internal/seq"
-	"github.com/jokruger/kavun/internal/text"
 )
 
 const (
@@ -432,33 +432,28 @@ func dictTypeInterface(v Value) any {
 }
 
 func dictTypeEncodeJSON(v Value) ([]byte, error) {
-	return dictEncodeJSON(jsonWalk(), v, 0)
+	return EncodeJSONChecked(nil, v)
 }
 
-// dictEncodeJSON is the dict's JSON at nesting level depth (encodeJSONAt): its values one level deeper.
-func dictEncodeJSON(w *valueWalk, v Value, depth int) ([]byte, error) {
+// dictEncodeJSON writes the dict's JSON at nesting level depth (jsonEncoder.value): its values one level deeper, the
+// keys sorted.
+func dictEncodeJSON(e *jsonEncoder, v Value, depth int) error {
 	o := (*Dict)(v.Ptr)
-	if err := w.visit(len(o.Elements)); err != nil {
-		return nil, err
+	if err := e.visit(len(o.Elements)); err != nil {
+		return err
 	}
-	var b []byte
-	b = append(b, '{')
-	keys := o.sortedKeys()
-	len1 := len(keys) - 1
-	for idx, key := range keys {
-		b = text.AppendJSONString(b, key)
-		b = append(b, ':')
-		eb, err := encodeJSONAt(w, o.Elements[key], depth+1)
-		if err != nil {
-			return nil, jsonPathPrefix("."+key, err)
+	if err := e.token(v, jsontext.BeginObject); err != nil {
+		return err
+	}
+	for _, key := range o.sortedKeys() {
+		if err := e.text(v, "string", key); err != nil { // a key holding octets that are not symbols
+			return err
 		}
-		b = append(b, eb...)
-		if idx < len1 {
-			b = append(b, ',')
+		if err := e.value(o.Elements[key], depth+1); err != nil {
+			return jsonPathPrefix("."+key, err)
 		}
 	}
-	b = append(b, '}')
-	return b, nil
+	return e.token(v, jsontext.EndObject)
 }
 
 func dictTypeEncodeBinary(v Value) ([]byte, error) {

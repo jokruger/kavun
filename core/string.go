@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"encoding/gob"
+	"encoding/json/jsontext"
 	"fmt"
 	"strconv"
 	"strings"
@@ -477,9 +478,7 @@ func stringTypeEncodeJSON(v Value) ([]byte, error) {
 	if !text.TextIsValid(*o) {
 		return nil, textJSONRefusal(v.TypeName())
 	}
-	var b []byte
-	b = text.AppendJSONString(b, *o)
-	return b, nil
+	return jsontext.AppendQuote(nil, *o)
 }
 
 // PURE by contract

@@ -1,12 +1,20 @@
 package core
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	"errors"
+	"fmt"
+	"math"
 	"strconv"
+	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/seq"
+	"github.com/jokruger/kavun/internal/text"
 )
 
 // MaxNestingDepth bounds every recursive operation over a value — render (String / Format, a render's estimate),
@@ -390,44 +398,256 @@ func markImmutableAt(v *Value, depth int) error {
 	return nil
 }
 
-// encodeJSONAt is Value.EncodeJSON at nesting level depth.
-func encodeJSONAt(w *valueWalk, v Value, depth int) ([]byte, error) {
-	if !nestingTypes[v.Type] {
-		return v.EncodeJSON()
-	}
-	if depth >= MaxNestingDepth {
-		return nil, NestingError("json.encode")
-	}
-	switch v.Type {
-	case value.Array:
-		return arrayEncodeJSON(w, v, depth)
-	case value.Dict:
-		return dictEncodeJSON(w, v, depth)
-	case value.Record:
-		return recordEncodeJSON(w, v, depth)
-	default:
-		return errorEncodeJSON(w, v, depth)
-	}
+// jsonEncoder is the state of one JSON encoding: the walk (abort polls) and ONE jsontext.Encoder writing every part
+// of the value into one buffer — the builtin values as tokens (a float as a raw number in its own spelling,
+// appendJSONFloat), every other type's EncodeJSON output through WriteValue, which checks it as JSON and re-indents
+// it to its depth. Pooled (jsonEncoderPool): the encoder's state and the buffer are reused.
+type jsonEncoder struct {
+	walk      valueWalk
+	enc       *jsontext.Encoder
+	out       bytes.Buffer
+	num       []byte // scratch for a float's spelling
+	multiline bool   // multiline JSON (EncodeJSONIndent)
+	indent    int64  // the octets of one level's indent of multiline JSON
 }
 
-// jsonWalk is the walk of an EncodeJSON hook called without a VM: nothing to poll.
-func jsonWalk() *valueWalk {
-	return &valueWalk{op: "json.encode"}
+var jsonEncoderPool = sync.Pool{New: func() any {
+	e := new(jsonEncoder)
+	e.enc = jsontext.NewEncoder(&e.out)
+	return e
+}}
+
+// release drops the run and returns e to the pool, keeping a buffer only up to 64 KB.
+func (e *jsonEncoder) release() {
+	e.walk = valueWalk{}
+	if e.out.Cap() > 64<<10 {
+		e.out = bytes.Buffer{}
+	}
+	e.out.Reset()
+	e.enc.Reset(&e.out)
+	jsonEncoderPool.Put(e)
 }
 
 // EncodeJSONChecked is Value.EncodeJSON polling vm's abort as it goes (valueWalk: every abortPollParts parts,
 // ErrAborted once the run is aborted) — json.encode's encoder: a shared structure is encoded once per occurrence,
-// so the encoding can run far longer than what the run holds suggests.
+// so the encoding can run far longer than what the run holds suggests. The JSON is compact.
 func EncodeJSONChecked(vm VM, v Value) ([]byte, error) {
-	if !nestingTypes[v.Type] {
-		return v.EncodeJSON()
+	return encodeJSON(vm, v, false, "")
+}
+
+// EncodeJSONIndent is EncodeJSONChecked writing multiline JSON: one array element or object member per line,
+// indented by indent once per level, a space after each name (`"a": 1`), an empty array or object as `[]` / `{}`.
+// indent holds only spaces and tabs (CheckJSONIndent: invalid_value otherwise; "" puts each part on its own line,
+// unindented). The JSON grows by depth × len(indent) per part, so a caller with a long indent bounds the size first,
+// before it builds the indent (ChargeJSONIndent, which refuses JSON estimated past seq.MaxSequenceLen octets): the
+// encoder itself refuses JSON passing that limit only as each part is written.
+func EncodeJSONIndent(vm VM, v Value, indent string) ([]byte, error) {
+	if err := CheckJSONIndent("json.encode", indent); err != nil {
+		return nil, err
 	}
-	w := valueWalk{vm: vm, op: "json.encode"}
-	b, err := encodeJSONAt(&w, v, 0)
-	if err != nil {
+	return encodeJSON(vm, v, true, indent)
+}
+
+// CheckJSONIndent answers nil when indent, the indent of one level of multiline JSON (EncodeJSONIndent), holds only
+// spaces and tabs, else invalid_value for the operation name naming the first other character — jsontext's
+// WithIndent panics on any other character.
+func CheckJSONIndent(name, indent string) error {
+	if i := strings.IndexFunc(indent, func(r rune) bool { return r != ' ' && r != '\t' }); i >= 0 {
+		r, _ := utf8.DecodeRuneInString(indent[i:])
+		return errs.NewInvalidValueError("(" + name + ") an indent holds only spaces and tabs, got " + strconv.QuoteRune(r))
+	}
+	return nil
+}
+
+// jsonSizeError is the refusal, for the operation name, of JSON that would pass seq.MaxSequenceLen octets: a
+// declared limit the argument reaches, so invalid_value (an indent or a shared structure written once per
+// occurrence is what makes JSON that long).
+func jsonSizeError(name string) error {
+	return errs.NewInvalidValueError(fmt.Sprintf("(%s) the result would be past the %d octet limit", name, seq.MaxSequenceLen))
+}
+
+// jsonSizeMessage is the encoder's own jsonSizeError message, which jsonEncodeError passes through unchanged.
+var jsonSizeMessage = jsonSizeError("json.encode").(*errs.Error).Message
+
+// isJSONSizeError reports whether err is the encoder's jsonSizeError.
+func isJSONSizeError(err error) bool {
+	e := errs.AsError(err)
+	return e != nil && e.Kind == errs.KindInvalidValue && e.Message == jsonSizeMessage
+}
+
+// encodeJSON is v's JSON, compact or multiline with indent per level (indent checked by the caller: jsontext's
+// WithIndent panics on any other character).
+func encodeJSON(vm VM, v Value, multiline bool, indent string) ([]byte, error) {
+	e := jsonEncoderPool.Get().(*jsonEncoder)
+	defer e.release()
+	e.walk = valueWalk{vm: vm, op: "json.encode"}
+	e.multiline, e.indent = multiline, int64(len(indent))
+	if multiline {
+		e.enc.Reset(&e.out, jsontext.WithIndent(indent))
+	} else {
+		e.enc.Reset(&e.out)
+	}
+	if err := e.value(v, 0); err != nil {
 		return nil, jsonEncodeError(v, err)
 	}
-	return b, nil
+	b := bytes.TrimSuffix(e.out.Bytes(), []byte{'\n'}) // the encoder ends a top-level value with a newline
+	return bytes.Clone(b), nil
+}
+
+// value writes v at nesting level depth.
+func (e *jsonEncoder) value(v Value, depth int) error {
+	switch v.Type {
+	case value.Undefined:
+		return e.write(v, e.enc.WriteToken(jsontext.Null))
+	case value.Bool:
+		return e.write(v, e.enc.WriteToken(jsontext.Bool(v.Data != 0)))
+	case value.Int, value.Byte, value.Rune:
+		return e.write(v, e.enc.WriteToken(jsontext.Int(int64(v.Data))))
+	case value.Float:
+		b, err := appendJSONFloat(e.num[:0], math.Float64frombits(v.Data))
+		if err != nil {
+			return err
+		}
+		e.num = b
+		return e.write(v, e.enc.WriteValue(b))
+	case value.String:
+		return e.text(v, "string", *(*string)(v.Ptr))
+	}
+	if !nestingTypes[v.Type] {
+		b, err := v.EncodeJSON()
+		if err != nil {
+			return err
+		}
+		if err := e.room(e.valueBound(b, depth)); err != nil {
+			return err
+		}
+		return e.write(v, e.enc.WriteValue(b)) // checked as JSON, re-indented to its depth
+	}
+	if depth >= MaxNestingDepth {
+		return NestingError("json.encode")
+	}
+	switch v.Type {
+	case value.Array:
+		return arrayEncodeJSON(e, v, depth)
+	case value.Dict:
+		return dictEncodeJSON(e, v, depth)
+	case value.Record:
+		return recordEncodeJSON(e, v, depth)
+	default:
+		return errorEncodeJSON(e, v, depth)
+	}
+}
+
+// visit counts the n parts of a container about to be written (abort polls, valueWalk).
+func (e *jsonEncoder) visit(n int) error {
+	return e.walk.visit(n)
+}
+
+// room refuses (jsonSizeError) a write of up to n octets that would take the JSON past seq.MaxSequenceLen octets —
+// checked before a write that can be long on its own (a long string, a host value's re-indented JSON); every write
+// is checked after it too (write, text), so JSON growing part by part stops at the first part past the limit.
+func (e *jsonEncoder) room(n int64) error {
+	if n > seq.MaxSequenceLen-e.enc.OutputOffset() {
+		return jsonSizeError("json.encode")
+	}
+	return nil
+}
+
+// valueBound is an upper bound of the octets writing b, a type's EncodeJSON output, at nesting level depth adds:
+// b itself, and in multiline JSON a line — a newline, an indent up to its depth, a space — before every part b can
+// hold (each of its structural characters starts at most one). Capped just past seq.MaxSequenceLen, never overflowing.
+func (e *jsonEncoder) valueBound(b []byte, depth int) int64 {
+	n := int64(len(b))
+	if !e.multiline {
+		return n
+	}
+	var c int64 // structural characters, those in strings included: an upper bound of b's parts and depth
+	for _, x := range b {
+		switch x {
+		case ',', ':', '[', ']', '{', '}':
+			c++
+		}
+	}
+	const past = seq.MaxSequenceLen + 1
+	levels := int64(depth) + c
+	if e.indent > 0 && levels > past/e.indent {
+		return past
+	}
+	line := 2 + levels*e.indent
+	if c+1 > past/line {
+		return past
+	}
+	return min(n+(c+1)*line, past)
+}
+
+// jsonTextLen is the octets of s, valid UTF-8, as a JSON string: its quotes, and an escape for '"', '\\' and each
+// control character (two octets for \b \t \n \f \r, six for the others) — what jsontext writes by default.
+func jsonTextLen(s string) int64 {
+	n := int64(len(s)) + 2
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' || c == '\\' || c == '\b' || c == '\t' || c == '\n' || c == '\f' || c == '\r':
+			n++
+		case c < 0x20:
+			n += 5
+		}
+	}
+	return n
+}
+
+// token writes a structural token (an array's or object's delimiter), which cannot fail on a well-formed walk.
+func (e *jsonEncoder) token(v Value, t jsontext.Token) error {
+	return e.write(v, e.enc.WriteToken(t))
+}
+
+// text writes s, text of v, as a JSON string (an object's name, an error's payload text too: v is then the
+// container): text holding octets that are not symbols has no JSON form (textJSONRefusal, naming typeName) — the
+// encoder refuses invalid UTF-8, and the refusal is worded here.
+//
+// A string that could pass seq.MaxSequenceLen octets escaped (six octets per octet at most) has its exact JSON
+// length counted first and is refused (jsonSizeError) before it is written when that does not fit.
+func (e *jsonEncoder) text(v Value, typeName string, s string) error {
+	if rest := seq.MaxSequenceLen - e.enc.OutputOffset(); 6*int64(len(s))+2 > rest && jsonTextLen(s) > rest {
+		return jsonSizeError("json.encode")
+	}
+	if err := e.enc.WriteToken(jsontext.String(s)); err != nil {
+		if !text.TextIsValid(s) {
+			return textJSONRefusal(typeName)
+		}
+		return e.write(v, err)
+	}
+	if e.enc.OutputOffset() > seq.MaxSequenceLen {
+		return jsonSizeError("json.encode")
+	}
+	return nil
+}
+
+// write checks a write for v: the encoder's refusal err, or JSON the write took past seq.MaxSequenceLen octets —
+// one compare per part written, inlined (writeFailed is the slow path).
+func (e *jsonEncoder) write(v Value, err error) error {
+	if err == nil && e.enc.OutputOffset() <= seq.MaxSequenceLen {
+		return nil
+	}
+	return e.writeFailed(v, err)
+}
+
+// writeFailed refuses a write for v (write): with no error from the encoder, JSON past seq.MaxSequenceLen octets
+// (jsonSizeError); else the encoder's refusal — a type's EncodeJSON output that is no JSON value, holds a duplicate
+// name or invalid UTF-8, or nests too deep — translated into json_encoding naming v's type.
+func (e *jsonEncoder) writeFailed(v Value, err error) error {
+	if err == nil {
+		return jsonSizeError("json.encode")
+	}
+	reason := err.Error()
+	var se *jsontext.SyntacticError
+	if errors.As(err, &se) && se.Err != nil {
+		reason = se.Err.Error()
+		if se.Err == jsontext.ErrDuplicateName {
+			reason += " " + strconv.Quote(se.JSONPointer.LastToken())
+		}
+	}
+	reason = strings.TrimPrefix(reason, "jsontext: ")
+	return errs.NewJSONEncodingError(fmt.Sprintf("(%s) its JSON is invalid: %s", v.TypeName(), reason))
 }
 
 // encodeBinaryAt is Value.EncodeBinary at nesting level depth: the element header (type, immutable flag), then the

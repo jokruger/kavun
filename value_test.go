@@ -2897,7 +2897,10 @@ func TestValueOf_JSONNumber(t *testing.T) {
 	ok("0", core.IntValue(0))
 	ok("123", core.IntValue(123))
 	ok("-123", core.IntValue(-123))
-	ok("9007199254740993", core.IntValue(9007199254740993)) // above 2^53: exact, not through float64
+	ok("-0", core.IntValue(0))
+	ok("123456789012345678", core.IntValue(123456789012345678))     // 18 digits
+	ok("-1234567890123456789", core.IntValue(-1234567890123456789)) // 19 digits
+	ok("9007199254740993", core.IntValue(9007199254740993))         // above 2^53: exact, not through float64
 	ok("9223372036854775807", core.IntValue(math.MaxInt64))
 	ok("-9223372036854775808", core.IntValue(math.MinInt64))
 	ok("123.45", core.FloatValue(123.45))

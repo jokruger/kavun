@@ -610,9 +610,9 @@ func mapAnsweredSequence(name string) error {
 }
 
 // textJSONRefusal is the refusal of text (string, runes) holding octets that are not symbols at the JSON boundary:
-// JSON text is UTF-8, so an octet escape has nowhere to go.
+// JSON text is UTF-8, so an octet escape has nowhere to go (json_encoding).
 func textJSONRefusal(typeName string) error {
-	e := errs.NewConversionError(typeName, "json", "the text holds octets that are not symbols")
+	e := errs.NewJSONEncodingError("(" + typeName + ") text holding octets that are not symbols has no JSON form")
 	e.Hint = func() string { return "encode its octets as bytes: json.encode(s.bytes())" }
 	return e
 }
