@@ -1,14 +1,12 @@
 package json
 
 import (
-	"fmt"
 	"strings"
 	"sync"
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
-	"github.com/jokruger/kavun/internal/seq"
 )
 
 // JSON encoding and decoding of Kavun values.
@@ -24,20 +22,27 @@ import (
 // spelling (`3.0`), so `decode(encode(x))` answers a float for a float and an int for an int. To re-indent JSON text,
 // decode it and encode it with an indent: `json.encode(json.decode(s), 2)` (names sorted, numbers respelled).
 //
+// **Text round-trips.** JSON text is UTF-8; a Kavun string may hold octets that are not symbols
+// ([string: Undecodable octets](kavun:type/string#undecodable-octets)). `encode` writes each such octet as the JSON
+// escape of its octet escape, `\udcXX` (`"a\udcffb"` for the octets `61 FF 62`), and `decode` reads a lone
+// `\udc80`–`\udcff` back as that octet — Python's way, so `decode(encode(s)) == s` for every string. A strict reader
+// elsewhere may refuse such JSON; encode the octets as `bytes` (base64) when it must read them.
+//
 // **Failures.** `decode` raises kind `json_decoding` on malformed input. `decode` is strict: it reads
-// exactly one value and raises on anything else — empty input, data after the value, a duplicate object member
-// name, invalid UTF-8, an invalid surrogate escape (`"\ud800"`, `"\udcff"`), input nested deeper than 10 000 arrays
-// and objects. Its message names the place: `(json.decode) <reason> at line L, column C, within <JSON pointer>` —
-// the column counted in characters, the pointer (RFC 6901) to the value being read, left out at the top level:
-// `(json.decode) invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x`.
+// exactly one value and raises on anything else — input holding no value, data after the value, a duplicate object
+// member name, invalid UTF-8, a lone surrogate escape other than `\udc80`–`\udcff` (`"\ud800"`, `"\udc7f"`), input
+// nested deeper than 10 000 arrays and objects. Its message names the place: `(json.decode) <reason> at line L,
+// column C, within <JSON pointer>` — the column counted in characters, the pointer (RFC 6901) to the value being
+// read, left out at the top level: `(json.decode) invalid character '}' in literal true (expecting 'e') at line 2,
+// column 12, within /1/x`; input holding no value at all (empty, whitespace, a byte order mark) reads
+// `(json.decode) the input holds no JSON value`.
 // `decode` reads a number without a fraction or exponent as `int` and any other as `float`, and raises
 // `json_decoding` when it does not fit — an integer outside int64 (`(json.decode) number 9223372036854775808 is out
 // of int range at line 1, column 1`) or a float that would be ±Inf (`1e999`); it never wraps or clamps. A host
 // passing JSON it decoded itself (`json.Number` through `kavun.ValueOf`) gets the same rule —
 // [embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values). `encode` raises
 // kind `json_encoding` on a value with no JSON representation, naming the path to it once — `.items[0].price: value
-// type <compiled-function:price/0> does not support JSON encoding` — and on text holding octets that are not symbols (JSON is
-// UTF-8 by definition; encode such text as `bytes`, which goes as base64).
+// type <compiled-function:price/0> does not support JSON encoding`.
 //
 //kavun:module json id=value.ModuleJson pure
 
@@ -47,13 +52,17 @@ import (
 // or a `float` (`-0` is `0`, `1.0` is `1.0`), an array an `array`, an object a `record`.
 //
 // The text holds exactly one JSON value, with optional whitespace around it; one UTF-8 byte order mark at the very
-// start is skipped (anywhere else it is invalid). Duplicate object member names, invalid UTF-8 and invalid
-// surrogate escapes raise `json_decoding`, worded with the place:
+// start is skipped (anywhere else it is invalid). A lone escape `\udc80`–`\udcff` is the octet it stands for
+// (`"\udcff"` is the octet FF, what `encode` writes for it); a valid surrogate pair is its symbol. Input holding no
+// value, duplicate object member names, invalid UTF-8 and every other lone surrogate escape raise `json_decoding`,
+// worded with the place:
 //
 // ```go
 // json := import("json")
 // json.decode(b"\xef\xbb\xbf{\"a\": [1, 2.5, null]}")   // => {"a": [1, 2.5, undefined]}
+// json.decode("\"a\\udcffb\"") == bytes([0x61, 0xFF, 0x62]).string()   // => true
 // json.decode("{\"a\": 1, \"a\": 2}")    // Error: json_decoding
+// json.decode("\"\\ud800\"")              // Error: json_decoding
 // json.decode("1 2")                      // Error: json_decoding
 // json.decode("")                         // Error: json_decoding
 // ```
@@ -96,9 +105,9 @@ func jsonDataArg(name string, a core.Value) ([]byte, error) {
 // Encode a Kavun value as JSON `bytes`: compact, or indented when `indent` is given.
 //
 // Compact JSON has no spaces. With `indent` the JSON is multiline: one array element or object member per line, a
-// space after each name, an empty array or object as `[]` / `{}`. An `int` n ≥ 0 indents n spaces per level, a
-// `string` of spaces and tabs is the indent of one level; `0` and `""` put each part on its own line unindented.
-// A negative int or a string holding any other character raises `invalid_value`.
+// space after each name, an empty array or object as `[]` / `{}`. An `int` from 0 to 255 indents that many spaces
+// per level, a `string` of at most 255 spaces and tabs is the indent of one level; `0` and `""` put each part on its
+// own line unindented. Any other int or string raises `invalid_value`.
 //
 // ```go
 // json := import("json")
@@ -106,7 +115,9 @@ func jsonDataArg(name string, a core.Value) ([]byte, error) {
 // json.encode({b: [1, {}], a: []}, 2).string()    // => "{\n  \"a\": [],\n  \"b\": [\n    1,\n    {}\n  ]\n}"
 // json.encode([1, 2], "\t").string()              // => "[\n\t1,\n\t2\n]"
 // json.encode([1, 2], 0).string()                 // => "[\n1,\n2\n]"
+// json.encode([1], 255).len()                     // => 260
 // json.encode([1], -1)                            // Error: invalid_value
+// json.encode([1], 256)                           // Error: invalid_value
 // json.encode([1], "--")                          // Error: invalid_value
 // ```
 //
@@ -117,7 +128,7 @@ func jsonDataArg(name string, a core.Value) ([]byte, error) {
 // | `int`, `byte`, `rune` | a number |
 // | `float` | a number that reads back as a float: a whole value gets `.0` (`3.0`, `-0.0`), and an exponent below 1e-6 and from 1e21 (`1e-7`, `1e+21`); NaN and ±Inf raise |
 // | `decimal` | a string, its exact text |
-// | `string`, `runes` | a string |
+// | `string`, `runes` | a string; an octet that is not a symbol as `\udcXX` |
 // | `bytes` | a base64 string |
 // | `time`, `date`, `uuid`, `regex`, an enum element | a string: RFC 3339, the ISO date, the canonical form, the pattern, the name |
 // | `array` | an array |
@@ -126,14 +137,18 @@ func jsonDataArg(name string, a core.Value) ([]byte, error) {
 // | a host type | what its `EncodeJSON` hook answers, checked as JSON and indented with the rest |
 //
 // The same value always encodes to the same octets: object names are sorted. Strings are escaped as JSON requires
-// and no further — no HTML escaping, U+2028 and U+2029 as they are. A `range`, a function and every other value
-// without a JSON form raise `json_encoding`, naming the path to it; so does a host type's hook answering text that
-// is no JSON value.
+// and no further — no HTML escaping, U+2028 and U+2029 as they are — and an octet that is not a symbol is written as
+// `\udcXX`, in values, names and an error's text alike, so `decode` gives the text back. A `range`, a function and
+// every other value without a JSON form raise `json_encoding`, naming the path to it; so does a host type's hook
+// answering text that is no JSON value.
 //
 // ```go
 // json := import("json")
 // json.encode([3.0, -0.0, 1e20, 1e21, 0.5]).string()   // => "[3.0,-0.0,100000000000000000000.0,1e+21,0.5]"
 // json.decode(json.encode(3.0))                         // => 3.0
+// s := bytes([0x61, 0xFF]).string()
+// json.encode({s: s}).string()                          // => "{\"s\":\"a\\udcff\"}"
+// json.decode(json.encode([s]))[0] == s                 // => true
 // json.encode({items: [{price: 1..3}]})                 // Error: json_encoding
 // ```
 //
@@ -158,17 +173,11 @@ func jsonEncode(vm core.VM, args []core.Value) (core.Value, error) {
 		return core.Undefined, err
 	}
 	// the text with its indentation, estimated and charged before it is built, and refused past the octet limit
-	// before anything is built (with or without a memory limit); then the indent itself
-	if err := core.ChargeJSONIndent(vm, "json.encode", args[0], indent.n); err != nil {
+	// before anything is built (with or without a memory limit)
+	if err := core.ChargeJSONIndent(vm, "json.encode", args[0], len(indent)); err != nil {
 		return core.Undefined, err
 	}
-	if indent.s == "" && indent.n > 0 {
-		if err := core.Charge(vm, "json.encode", core.StringFootprint(indent.n)); err != nil {
-			return core.Undefined, err
-		}
-		indent.s = strings.Repeat(" ", indent.n)
-	}
-	b, err := core.EncodeJSONIndent(vm, args[0], indent.s)
+	b, err := core.EncodeJSONIndent(vm, args[0], indent)
 	return encodeResult(vm, b, err)
 }
 
@@ -184,46 +193,25 @@ func encodeResult(vm core.VM, b []byte, err error) (core.Value, error) {
 	return core.NewBytesValue(b, false), nil
 }
 
-// indentSpec is the indent of one level of json.encode's multiline JSON: its text s, or — for an int — n spaces
-// not yet built (s ""); n is the indent's length either way.
-type indentSpec struct {
-	s string
-	n int
-}
-
 // indentSlot is the declared type of json.encode's indent parameter, `int | string`: an argument is stored into it
 // as a declared slot stores it (a byte, a bool to an int; runes, bytes, a rune to a string).
 var indentSlot = sync.OnceValues(func() (core.TypeSet, error) { return core.NewTypeSet(false, "int", "string") })
 
-// indentArg reads json.encode's indent: an int n ≥ 0 (n spaces), or a string of spaces and tabs (core.CheckJSONIndent).
-// Any other value of either is invalid_value, checked here — jsontext's WithIndent panics on any other character —
-// and so is an indent past seq.MaxSequenceLen octets.
-func indentArg(vm core.VM, a core.Value) (indentSpec, error) {
+// indentArg reads json.encode's indent and answers the indent of one level: an int in 0…255 (that many spaces), or
+// a string of at most 255 spaces and tabs (core.CheckJSONIndent: invalid_value otherwise — jsontext's WithIndent
+// panics on any other character).
+func indentArg(vm core.VM, a core.Value) (string, error) {
 	ts, err := indentSlot()
 	if err != nil {
-		return indentSpec{}, err
+		return "", err
 	}
 	a, err = ts.StoreCharged(vm, a, core.StoreSite{Form: core.StoreArgument, Func: "json.encode", Name: "indent"})
 	if err != nil {
 		// a number's text is no indent (2.5 is no "2.5"): no string(x) hint; int(f) for a whole float stays
 		if e := errs.AsError(err); e != nil && e.Hint != nil && strings.Contains(e.Hint(), "string(") {
-			return indentSpec{}, core.WithoutHint(err)
+			return "", core.WithoutHint(err)
 		}
-		return indentSpec{}, err
+		return "", err
 	}
-	if a.Type == value.Int {
-		n, _ := a.AsInt()
-		switch {
-		case n < 0:
-			return indentSpec{}, errs.NewInvalidValueError(fmt.Sprintf("(json.encode) indent %d is negative", n))
-		case n > seq.MaxSequenceLen:
-			return indentSpec{}, errs.NewInvalidValueError(fmt.Sprintf("(json.encode) indent %d is past the %d octet limit", n, seq.MaxSequenceLen))
-		}
-		return indentSpec{n: int(n)}, nil
-	}
-	s, _ := a.AsString()
-	if err := core.CheckJSONIndent("json.encode", s); err != nil {
-		return indentSpec{}, err
-	}
-	return indentSpec{s: s, n: len(s)}, nil
+	return core.CheckJSONIndent("json.encode", a)
 }

@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"encoding/gob"
-	"encoding/json/jsontext"
 	"fmt"
 	"strconv"
 	"strings"
@@ -369,9 +368,16 @@ func stringASCIIFastPath(_ Value, s string) bool {
 //
 // **The two places this is visible elsewhere.** A [`rune`](kavun:type/rune)'s domain is exactly what can be encoded
 // — scalar values plus the 128 escapes — so `rune(0xDCFF)` exists while `rune(0xD800)` raises where it is written, and
-// no conversion *out* of `rune`/`runes` can fail. And the boundary **out** of the language is not total: `json.encode`
-// raises on text holding escapes, because JSON text is UTF-8 by definition. Encode the `bytes` instead (they go as
-// base64), or repair the text first.
+// no conversion *out* of `rune`/`runes` can fail. And JSON, whose text is UTF-8, carries an escape as the JSON
+// escape of its code point, `\udcXX`, which `json.decode` reads back as the octet — so text round-trips through
+// JSON exactly (Python's way); a strict JSON reader elsewhere may refuse it.
+//
+// ```go
+// json := import("json")
+// s := bytes([0x61, 0xFF]).string()
+// json.encode(s).string()          // => "\"a\\udcff\""
+// json.decode(json.encode(s)) == s // => true
+// ```
 //
 // ## Contextual defaults
 //
@@ -470,15 +476,9 @@ var TypeString = ValueTypeDescr{
 
 // PURE by contract
 func stringTypeEncodeJSON(v Value) ([]byte, error) {
-	o := (*string)(v.Ptr)
-	// JSON text is UTF-8 by definition, so an octet that is not a symbol has nowhere to go here. It
-	// raises rather than emitting a byte no parser can read back or silently becoming U+FFFD: the
-	// conversions inside the language are total, the boundary OUT of the language is not, and a script
-	// asks with is_utf8() before it encodes. bytes.json() carries arbitrary octets, as base64
-	if !text.TextIsValid(*o) {
-		return nil, textJSONRefusal(v.TypeName())
-	}
-	return jsontext.AppendQuote(nil, *o)
+	// JSON text is UTF-8: an octet that is not a symbol is written as the JSON escape of its octet escape,
+	// `\udcXX`, which json.decode reads back as the octet (Python's surrogateescape)
+	return text.AppendJSONText(nil, *(*string)(v.Ptr)), nil
 }
 
 // PURE by contract

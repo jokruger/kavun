@@ -400,16 +400,29 @@ func markImmutableAt(v *Value, depth int) error {
 
 // jsonEncoder is the state of one JSON encoding: the walk (abort polls) and ONE jsontext.Encoder writing every part
 // of the value into one buffer — the builtin values as tokens (a float as a raw number in its own spelling,
-// appendJSONFloat), every other type's EncodeJSON output through WriteValue, which checks it as JSON and re-indents
-// it to its depth. Pooled (jsonEncoderPool): the encoder's state and the buffer are reused.
+// appendJSONFloat; text holding octets that are not symbols as a raw string, text.AppendJSONText), every other
+// type's EncodeJSON output through WriteValue, which checks its syntax and re-indents it to its depth (its strings
+// are checked by text.CheckJSONText). Pooled (jsonEncoderPool): the encoder's state and the buffer are reused.
+//
+// The encoder runs with three options (jsonAllowDuplicateNames, …): duplicate names allowed (a dict's or record's keys are unique; a host
+// type's output holding a duplicate is its embedder's documented, unchecked contract), invalid UTF-8 allowed and
+// raw strings preserved — so the `\udcXX` escapes this package writes pass as written (jsontext refuses or mangles
+// them otherwise); the UTF-8 of a host type's output is checked here instead.
 type jsonEncoder struct {
 	walk      valueWalk
 	enc       *jsontext.Encoder
 	out       bytes.Buffer
 	num       []byte // scratch for a float's spelling
+	str       []byte // scratch for text holding octets that are not symbols, quoted
 	multiline bool   // multiline JSON (EncodeJSONIndent)
 	indent    int64  // the octets of one level's indent of multiline JSON
 }
+
+var (
+	jsonAllowDuplicateNames = jsontext.AllowDuplicateNames(true)
+	jsonAllowInvalidUTF8    = jsontext.AllowInvalidUTF8(true)
+	jsonPreserveRawStrings  = jsontext.PreserveRawStrings(true)
+)
 
 var jsonEncoderPool = sync.Pool{New: func() any {
 	e := new(jsonEncoder)
@@ -422,6 +435,9 @@ func (e *jsonEncoder) release() {
 	e.walk = valueWalk{}
 	if e.out.Cap() > 64<<10 {
 		e.out = bytes.Buffer{}
+	}
+	if cap(e.str) > 64<<10 {
+		e.str = nil
 	}
 	e.out.Reset()
 	e.enc.Reset(&e.out)
@@ -437,21 +453,53 @@ func EncodeJSONChecked(vm VM, v Value) ([]byte, error) {
 
 // EncodeJSONIndent is EncodeJSONChecked writing multiline JSON: one array element or object member per line,
 // indented by indent once per level, a space after each name (`"a": 1`), an empty array or object as `[]` / `{}`.
-// indent holds only spaces and tabs (CheckJSONIndent: invalid_value otherwise; "" puts each part on its own line,
-// unindented). The JSON grows by depth × len(indent) per part, so a caller with a long indent bounds the size first,
-// before it builds the indent (ChargeJSONIndent, which refuses JSON estimated past seq.MaxSequenceLen octets): the
-// encoder itself refuses JSON passing that limit only as each part is written.
+// indent holds only spaces and tabs, at most MaxJSONIndent of them (CheckJSONIndent: invalid_value otherwise; ""
+// puts each part on its own line, unindented). The JSON grows by depth × len(indent) per part, so a caller bounds
+// the size first (ChargeJSONIndent, which refuses JSON estimated past seq.MaxSequenceLen octets): the encoder itself
+// refuses JSON passing that limit only as each part is written.
 func EncodeJSONIndent(vm VM, v Value, indent string) ([]byte, error) {
-	if err := CheckJSONIndent("json.encode", indent); err != nil {
+	if err := checkJSONIndentText("json.encode", indent); err != nil {
 		return nil, err
 	}
 	return encodeJSON(vm, v, true, indent)
 }
 
-// CheckJSONIndent answers nil when indent, the indent of one level of multiline JSON (EncodeJSONIndent), holds only
-// spaces and tabs, else invalid_value for the operation name naming the first other character — jsontext's
-// WithIndent panics on any other character.
-func CheckJSONIndent(name, indent string) error {
+// MaxJSONIndent is the longest indent of one level of multiline JSON (CheckJSONIndent): 255 spaces or tabs.
+const MaxJSONIndent = 255
+
+// jsonIndentSpaces holds the indent of an int n (CheckJSONIndent): its first n octets.
+var jsonIndentSpaces = strings.Repeat(" ", MaxJSONIndent)
+
+// CheckJSONIndent answers the indent of one level of multiline JSON (EncodeJSONIndent) that indent asks for, read
+// for the operation name: an int n in 0…MaxJSONIndent is n spaces, a string of spaces and tabs of at most
+// MaxJSONIndent characters is itself. Any other int or string is invalid_value — jsontext's WithIndent panics on any
+// character but a space or a tab — and so is a value of any other type.
+func CheckJSONIndent(name string, indent Value) (string, error) {
+	switch indent.Type {
+	case value.Int:
+		n, _ := indent.AsInt()
+		switch {
+		case n < 0:
+			return "", errs.NewInvalidValueError(fmt.Sprintf("(%s) indent %d is negative", name, n))
+		case n > MaxJSONIndent:
+			return "", errs.NewInvalidValueError(fmt.Sprintf("(%s) indent %d is past %d", name, n, MaxJSONIndent))
+		}
+		return jsonIndentSpaces[:n], nil
+	case value.String:
+		s := *(*string)(indent.Ptr)
+		if err := checkJSONIndentText(name, s); err != nil {
+			return "", err
+		}
+		return s, nil
+	}
+	return "", errs.NewInvalidValueError(fmt.Sprintf("(%s) an indent is an int or a string, got %s", name, indent.TypeName()))
+}
+
+// checkJSONIndentText is CheckJSONIndent of a string.
+func checkJSONIndentText(name, indent string) error {
+	if len(indent) > MaxJSONIndent {
+		return errs.NewInvalidValueError(fmt.Sprintf("(%s) an indent holds at most %d characters", name, MaxJSONIndent))
+	}
 	if i := strings.IndexFunc(indent, func(r rune) bool { return r != ' ' && r != '\t' }); i >= 0 {
 		r, _ := utf8.DecodeRuneInString(indent[i:])
 		return errs.NewInvalidValueError("(" + name + ") an indent holds only spaces and tabs, got " + strconv.QuoteRune(r))
@@ -483,9 +531,9 @@ func encodeJSON(vm VM, v Value, multiline bool, indent string) ([]byte, error) {
 	e.walk = valueWalk{vm: vm, op: "json.encode"}
 	e.multiline, e.indent = multiline, int64(len(indent))
 	if multiline {
-		e.enc.Reset(&e.out, jsontext.WithIndent(indent))
+		e.enc.Reset(&e.out, jsonAllowDuplicateNames, jsonAllowInvalidUTF8, jsonPreserveRawStrings, jsontext.WithIndent(indent))
 	} else {
-		e.enc.Reset(&e.out)
+		e.enc.Reset(&e.out, jsonAllowDuplicateNames, jsonAllowInvalidUTF8, jsonPreserveRawStrings)
 	}
 	if err := e.value(v, 0); err != nil {
 		return nil, jsonEncodeError(v, err)
@@ -511,7 +559,7 @@ func (e *jsonEncoder) value(v Value, depth int) error {
 		e.num = b
 		return e.write(v, e.enc.WriteValue(b))
 	case value.String:
-		return e.text(v, "string", *(*string)(v.Ptr))
+		return e.text(v, *(*string)(v.Ptr))
 	}
 	if !nestingTypes[v.Type] {
 		b, err := v.EncodeJSON()
@@ -521,7 +569,17 @@ func (e *jsonEncoder) value(v Value, depth int) error {
 		if err := e.room(e.valueBound(b, depth)); err != nil {
 			return err
 		}
-		return e.write(v, e.enc.WriteValue(b)) // checked as JSON, re-indented to its depth
+		if err := e.write(v, e.enc.WriteValue(b)); err != nil { // its syntax checked, re-indented to its depth
+			return err
+		}
+		if at, badUTF8 := text.CheckJSONText(b); at >= 0 { // its strings: the encoder lets invalid UTF-8 pass
+			reason := "invalid UTF-8"
+			if !badUTF8 {
+				reason = text.JSONEscapeReason(b[at:])
+			}
+			return errs.NewJSONEncodingError(fmt.Sprintf("(%s) its JSON is invalid: %s", v.TypeName(), reason))
+		}
+		return nil
 	}
 	if depth >= MaxNestingDepth {
 		return NestingError("json.encode")
@@ -580,46 +638,26 @@ func (e *jsonEncoder) valueBound(b []byte, depth int) int64 {
 	return min(n+(c+1)*line, past)
 }
 
-// jsonTextLen is the octets of s, valid UTF-8, as a JSON string: its quotes, and an escape for '"', '\\' and each
-// control character (two octets for \b \t \n \f \r, six for the others) — what jsontext writes by default.
-func jsonTextLen(s string) int64 {
-	n := int64(len(s)) + 2
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '"' || c == '\\' || c == '\b' || c == '\t' || c == '\n' || c == '\f' || c == '\r':
-			n++
-		case c < 0x20:
-			n += 5
-		}
-	}
-	return n
-}
-
 // token writes a structural token (an array's or object's delimiter), which cannot fail on a well-formed walk.
 func (e *jsonEncoder) token(v Value, t jsontext.Token) error {
 	return e.write(v, e.enc.WriteToken(t))
 }
 
 // text writes s, text of v, as a JSON string (an object's name, an error's payload text too: v is then the
-// container): text holding octets that are not symbols has no JSON form (textJSONRefusal, naming typeName) — the
-// encoder refuses invalid UTF-8, and the refusal is worded here.
+// container): valid UTF-8 as a string token, text holding octets that are not symbols quoted here
+// (text.AppendJSONText: each such octet as `\udcXX`) and written as a raw string.
 //
 // A string that could pass seq.MaxSequenceLen octets escaped (six octets per octet at most) has its exact JSON
 // length counted first and is refused (jsonSizeError) before it is written when that does not fit.
-func (e *jsonEncoder) text(v Value, typeName string, s string) error {
-	if rest := seq.MaxSequenceLen - e.enc.OutputOffset(); 6*int64(len(s))+2 > rest && jsonTextLen(s) > rest {
+func (e *jsonEncoder) text(v Value, s string) error {
+	if rest := seq.MaxSequenceLen - e.enc.OutputOffset(); 6*int64(len(s))+2 > rest && text.JSONTextLen(s) > rest {
 		return jsonSizeError("json.encode")
 	}
-	if err := e.enc.WriteToken(jsontext.String(s)); err != nil {
-		if !text.TextIsValid(s) {
-			return textJSONRefusal(typeName)
-		}
-		return e.write(v, err)
+	if utf8.ValidString(s) {
+		return e.write(v, e.enc.WriteToken(jsontext.String(s)))
 	}
-	if e.enc.OutputOffset() > seq.MaxSequenceLen {
-		return jsonSizeError("json.encode")
-	}
-	return nil
+	e.str = text.AppendJSONText(e.str[:0], s)
+	return e.write(v, e.enc.WriteValue(e.str))
 }
 
 // write checks a write for v: the encoder's refusal err, or JSON the write took past seq.MaxSequenceLen octets —
@@ -632,8 +670,8 @@ func (e *jsonEncoder) write(v Value, err error) error {
 }
 
 // writeFailed refuses a write for v (write): with no error from the encoder, JSON past seq.MaxSequenceLen octets
-// (jsonSizeError); else the encoder's refusal — a type's EncodeJSON output that is no JSON value, holds a duplicate
-// name or invalid UTF-8, or nests too deep — translated into json_encoding naming v's type.
+// (jsonSizeError); else the encoder's refusal — a type's EncodeJSON output that is no JSON value or nests too
+// deep — translated into json_encoding naming v's type.
 func (e *jsonEncoder) writeFailed(v Value, err error) error {
 	if err == nil {
 		return jsonSizeError("json.encode")
@@ -642,9 +680,6 @@ func (e *jsonEncoder) writeFailed(v Value, err error) error {
 	var se *jsontext.SyntacticError
 	if errors.As(err, &se) && se.Err != nil {
 		reason = se.Err.Error()
-		if se.Err == jsontext.ErrDuplicateName {
-			reason += " " + strconv.Quote(se.JSONPointer.LastToken())
-		}
 	}
 	reason = strings.TrimPrefix(reason, "jsontext: ")
 	return errs.NewJSONEncodingError(fmt.Sprintf("(%s) its JSON is invalid: %s", v.TypeName(), reason))

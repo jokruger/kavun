@@ -319,9 +319,16 @@ a.runes().concat(b).len()         // => 3 — runes keeps the three escapes
 
 **The two places this is visible elsewhere.** A [`rune`](rune.md)'s domain is exactly what can be encoded
 — scalar values plus the 128 escapes — so `rune(0xDCFF)` exists while `rune(0xD800)` raises where it is written, and
-no conversion *out* of `rune`/`runes` can fail. And the boundary **out** of the language is not total: `json.encode`
-raises on text holding escapes, because JSON text is UTF-8 by definition. Encode the `bytes` instead (they go as
-base64), or repair the text first.
+no conversion *out* of `rune`/`runes` can fail. And JSON, whose text is UTF-8, carries an escape as the JSON
+escape of its code point, `\udcXX`, which `json.decode` reads back as the octet — so text round-trips through
+JSON exactly (Python's way); a strict JSON reader elsewhere may refuse it.
+
+```go
+json := import("json")
+s := bytes([0x61, 0xFF]).string()
+json.encode(s).string()          // => "\"a\\udcff\""
+json.decode(json.encode(s)) == s // => true
+```
 
 ## Contextual defaults
 

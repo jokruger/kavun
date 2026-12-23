@@ -426,8 +426,9 @@ func TestModuleFailuresRaise(t *testing.T) {
 func TestJSONFailuresRaise(t *testing.T) {
 	cases := []struct{ name, src, kind, msg string }{
 		{"decode/truncated", `j := import("json"); j.decode("{")`, "json_decoding", "(json.decode) unexpected EOF at line 1, column 2"},
-		{"encode/octets", `j := import("json"); j.encode({a: [string(b"\xff")]})`, "json_encoding", ".a[0]: (string) text holding octets that are not symbols has no JSON form"},
-		{"encode/octets-key", `j := import("json"); j.encode({a: dict([[string(b"\xff"), 1]])})`, "json_encoding", ".a: (string) text holding octets that are not symbols has no JSON form"},
+		{"decode/empty", `j := import("json"); j.decode("  ")`, "json_decoding", "(json.decode) the input holds no JSON value"},
+		{"decode/lone surrogate", `j := import("json"); j.decode("[\"\\ud800\"]")`, "json_decoding", "(json.decode) invalid surrogate pair `\\ud800\"]` in string at line 1, column 3, within /0"},
+		{"encode/indent", `j := import("json"); j.encode([1], 256)`, "invalid_value", "(json.encode) indent 256 is past 255"},
 		{"encode/unsupported", `j := import("json"); j.encode(func(){})`, "json_encoding", "value type <compiled-function:anonymous@(main):1:31/0> does not support JSON encoding"},
 		{"encode/nested-path", `j := import("json"); j.encode({items: [{price: func(){}}]})`, "json_encoding", ".items[0].price: value type <compiled-function:price/0> does not support JSON encoding"},
 		{"encode/array-path", `j := import("json"); j.encode([1, [2, func(){}]])`, "json_encoding", "[1][1]: value type <compiled-function:anonymous@(main):1:39/0> does not support JSON encoding"},
@@ -1382,7 +1383,7 @@ func TestMemoryLimitModules(t *testing.T) {
 		{"json.decode strings", `out = import("json").decode("[" + "\"\"," * 150_000 + "0]")`, "", "(json.decode)"},
 		{"json.decode records", `out = import("json").decode("[" + "{\"a\":0}," * 60_000 + "0]")`, "", "(json.decode)"},
 		{"json.encode indent depth", `a := []; for i := 0; i < 1000; i++ { a = [a] }; out = import("json").encode(a, 10)`, "", "(json.encode)"},
-		{"json.encode indent width", `out = import("json").encode([1], 2_000_000)`, "", "(json.encode)"},
+		{"json.encode indent width", `out = import("json").encode([[1]] * 10_000, 255)`, "", "(json.encode)"},
 		{"json.encode shared", `s := "a" * 10_000; out = import("json").encode([s] * 1000)`, "", "(json.encode)"},
 		// a string alone: the encoder builds its quoted copy (a render would share it)
 		{"json.encode string", `s := "a" * 600_000; out = import("json").encode(s)`, "", "(json.encode)"},

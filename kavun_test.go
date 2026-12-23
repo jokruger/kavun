@@ -3598,10 +3598,10 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 				expectRun(t, c.src, nil, c.want)
 			})
 		}
-		// and, like a string, a payload holding octets that are not symbols has no JSON form: it raises
+		// and, like a string, a payload holding octets that are not symbols writes each as \udcXX and reads back
 		t.Run("json_octets", func(t *testing.T) {
-			expectError(t, `import("json").encode(error("a\xffb"))`, nil,
-				"json_encoding: (error) text holding octets that are not symbols has no JSON form")
+			expectRun(t, `out = import("json").encode(error("a\xffb")).string()`, nil, `{"error":"a\udcffb"}`)
+			expectRun(t, `json := import("json"); out = json.decode(json.encode(error("é\xff"))).error == string(b"\xc3\xa9\xff")`, nil, true)
 		})
 	})
 
@@ -5273,6 +5273,9 @@ func TestJSONDecode(t *testing.T) {
 			MAP{"a": ARR{true, false, "xé\n"}, "b": nil, "": MAP{}})
 		expectRun(t, j+`out = type_name(json.decode("{}"))`, nil, "record")
 		expectRun(t, j+`out = json.decode("\"\\ud83d\\ude00\"")`, nil, "\U0001F600") // a valid surrogate pair
+		// a lone \udc80–\udcff is the octet it stands for
+		expectRun(t, j+`out = json.decode("\"a\\udcffb\"") == string(b"a\xffb")`, nil, true)
+		expectRun(t, j+`out = json.decode("\"\\udcc3\\udca9\"")`, nil, "é")
 		expectRun(t, j+`out = json.decode(" \t\r\n[] \n")`, nil, ARR{})
 	})
 	t.Run("numbers", func(t *testing.T) {
@@ -5288,14 +5291,16 @@ func TestJSONDecode(t *testing.T) {
 	t.Run("one value", func(t *testing.T) {
 		expectError(t, j+`json.decode("1 2")`, nil, "json_decoding: (json.decode) invalid character '2' after top-level value at line 1, column 3\n")
 		expectError(t, j+`json.decode("{}x")`, nil, "json_decoding: (json.decode) invalid character 'x' after top-level value at line 1, column 3\n")
-		expectError(t, j+`json.decode("")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 1\n")
-		expectError(t, j+`json.decode(" \n  ")`, nil, "json_decoding: (json.decode) unexpected EOF at line 2, column 3\n")
+		expectError(t, j+`json.decode("")`, nil, "json_decoding: (json.decode) the input holds no JSON value\n")
+		expectError(t, j+`json.decode(" \n  ")`, nil, "json_decoding: (json.decode) the input holds no JSON value\n")
 		expectError(t, j+`json.decode("[1,")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 4\n")
+		expectError(t, j+`json.decode("{\"a\": \"x")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 9, within /a")
 	})
 	t.Run("BOM", func(t *testing.T) {
 		expectRun(t, j+`out = json.decode(b"\xef\xbb\xbf1")`, nil, 1)
 		expectRun(t, j+`out = json.decode("\ufeff {\"a\": 1}")`, nil, MAP{"a": 1}) // the same three octets, as text
-		expectError(t, j+`json.decode(b"\xef\xbb\xbf")`, nil, "json_decoding: (json.decode) unexpected EOF at line 1, column 2\n")
+		expectError(t, j+`json.decode(b"\xef\xbb\xbf")`, nil, "json_decoding: (json.decode) the input holds no JSON value\n")
+		expectError(t, j+`json.decode(b"\xef\xbb\xbf \n")`, nil, "json_decoding: (json.decode) the input holds no JSON value\n")
 		expectError(t, j+`json.decode(b"\xef\xbb\xbf\xef\xbb\xbf1")`, nil, "json_decoding: (json.decode) invalid character '\\ufeff' at start of value at line 1, column 2\n")
 		expectError(t, j+`json.decode(b"[\xef\xbb\xbf1]")`, nil, "json_decoding: (json.decode) invalid character '\\ufeff' at start of value at line 1, column 2, within /0")
 		expectError(t, j+`json.decode(b"1\xef\xbb\xbf")`, nil, "json_decoding: (json.decode) invalid character '\\ufeff' after top-level value at line 1, column 2\n")
@@ -5306,8 +5311,13 @@ func TestJSONDecode(t *testing.T) {
 		expectError(t, j+`json.decode(b"\"\xff\"")`, nil, "json_decoding: (json.decode) invalid UTF-8 at line 1, column 2\n")
 		expectError(t, j+`json.decode(b"{\"\xc3\": 1}")`, nil, "json_decoding: (json.decode) invalid UTF-8 at line 1, column 3\n")
 		expectError(t, j+`json.decode("\"\\ud800\"")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\ud800\"` in string at line 1, column 2\n")
-		expectError(t, j+`json.decode("\"\\udcff\"")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udcff\"` in string at line 1, column 2\n")
-		expectError(t, j+`json.decode("[\"ok\", \"\\udc80x\"]")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udc80x\"]` in string at line 1, column 9, within /1")
+		expectError(t, j+`json.decode("\"\\udc7f\"")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udc7f\"` in string at line 1, column 2\n")
+		expectError(t, j+`json.decode("[\"ok\", \"\\udc00x\"]")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udc00x\"]` in string at line 1, column 9, within /1")
+		expectError(t, j+`json.decode("{\"k\": \"\\udbff\\u0041\"}")`, nil, "json_decoding: (json.decode) invalid surrogate pair `\\udbff\\u0041` in string at line 1, column 8, within /k")
+		expectError(t, j+`json.decode(b"[\"\xffa\"]")`, nil, "json_decoding: (json.decode) invalid UTF-8 at line 1, column 3, within /0")
+		// two names that are the same octets are the same name; two octet escapes are two names
+		expectError(t, j+`json.decode("{\"\\udcc3\\udca9\": 1, \"é\": 2}")`, nil, "json_decoding: (json.decode) duplicate object member name \"é\" at line 1, column 21\n")
+		expectRun(t, j+`out = len(json.decode("{\"\\udcff\": 1, \"\\udcfe\": 2}"))`, nil, 2)
 	})
 	t.Run("message shape", func(t *testing.T) {
 		expectError(t, j+`json.decode("[1,\n  {\"x\": tru}]")`, nil, "json_decoding: (json.decode) invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x")
@@ -5365,17 +5375,23 @@ func TestJSONEncode(t *testing.T) {
 		expectError(t, j+`json.encode([1], "  a")`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got 'a'")
 		expectError(t, j+`json.encode([1], "\n")`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got '\\n'")
 		expectError(t, j+`json.encode([1], 'a')`, nil, "invalid_value: (json.encode) an indent holds only spaces and tabs, got 'a'")
-		expectError(t, j+`json.encode([1], 1 << 40)`, nil, "invalid_value: (json.encode) indent 1099511627776 is past the 4294967296 octet limit")
-		// JSON whose indentation alone would pass the octet limit: refused before the indent or the JSON is built
-		// (no memory limit here: a build would allocate gigabytes), recoverable
+		// an indent is 0…255 spaces, or at most 255 spaces and tabs
+		expectRun(t, j+`out = [json.encode([1], 255).len(), json.encode([1], " " * 255).len(), json.encode([1], "\t" * 255).len()]`, nil, ARR{260, 260, 260})
+		expectError(t, j+`json.encode([1], 256)`, nil, "invalid_value: (json.encode) indent 256 is past 255")
+		expectError(t, j+`json.encode([1], 1 << 40)`, nil, "invalid_value: (json.encode) indent 1099511627776 is past 255")
+		expectError(t, j+`json.encode([[1]], 1 << 31)`, nil, "invalid_value: (json.encode) indent 2147483648 is past 255")
+		expectError(t, j+`json.encode([1], " " * 256)`, nil, "invalid_value: (json.encode) an indent holds at most 255 characters")
+		expectError(t, j+`json.encode({a: [0] * 100_000}, "\t" * 50_000)`, nil, "invalid_value: (json.encode) an indent holds at most 255 characters")
+		expectError(t, j+`json.encode([1], "a" * 300)`, nil, "invalid_value: (json.encode) an indent holds at most 255 characters")
+		// JSON whose size would pass the octet limit with a legal indent (a shared body written per occurrence):
+		// refused before it is built (no memory limit here: a build would allocate gigabytes), recoverable
 		start := time.Now()
 		const past = "invalid_value: (json.encode) the result would be past the 4294967296 octet limit"
-		expectError(t, j+`json.encode([[1]], 1 << 31)`, nil, past)
-		expectError(t, j+`json.encode([1], 1 << 32)`, nil, past)
-		expectError(t, j+`json.encode([0] * 100_000, 100_000)`, nil, past)
-		expectError(t, j+`json.encode({a: [0] * 100_000}, "\t" * 50_000)`, nil, past)
-		expectRun(t, j+`try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
-out = try(func() { return json.encode([[1]], 1 << 31) }).kind()`, nil, "invalid_value")
+		const wide = `a := [0] * 100_000; w := [a] * 100_000; `
+		expectError(t, j+wide+`json.encode(w, 255)`, nil, past)
+		expectError(t, j+wide+`json.encode({k: w}, "\t" * 255)`, nil, past)
+		expectRun(t, j+wide+`try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = e } }(); result = f() }
+out = try(func() { return json.encode(w, 255) }).kind()`, nil, "invalid_value")
 		require.True(t, time.Since(start) < 5*time.Second, "refused before building: took %v", time.Since(start))
 		expectErrorHint(t, j+`json.encode([1], 2.5)`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got float", "")
 		expectErrorHint(t, j+`json.encode([1], 2.0)`, nil, "invalid_argument_type: (json.encode) argument indent expects type int | string, got float", "convert explicitly: int(f)")
@@ -5386,12 +5402,25 @@ out = try(func() { return json.encode([[1]], 1 << 31) }).kind()`, nil, "invalid_
 		expectError(t, j+`json.encode()`, nil, "wrong_num_arguments: (json.encode) expected (any value[, int | string indent]), got ()")
 	})
 	t.Run("refused", func(t *testing.T) {
-		expectError(t, j+`json.encode(string(b"\xff"))`, nil, "json_encoding: (string) text holding octets that are not symbols has no JSON form")
-		expectError(t, j+`json.encode(runes(string(b"\xff")))`, nil, "json_encoding: (runes) text holding octets that are not symbols has no JSON form")
-		expectError(t, j+`json.encode({items: [{price: string(b"\xff")}]}, 2)`, nil, "json_encoding: .items[0].price: (string) text holding octets that are not symbols has no JSON form")
-		// a key holding octets that are not symbols is refused at its object
-		expectError(t, j+`json.encode({a: dict([[string(b"\xff"), 1]])})`, nil, "json_encoding: .a: (string) text holding octets that are not symbols has no JSON form")
 		expectError(t, j+`json.encode({items: [{price: 1..3}]}, 2)`, nil, "json_encoding: .items[0].price: value type range does not support JSON encoding")
+	})
+	t.Run("octets", func(t *testing.T) {
+		// an octet that is not a symbol is written as \udcXX and read back as the octet: text round-trips exactly
+		expectRun(t, j+`out = json.encode(string(b"a\xffb")).string()`, nil, `"a\udcffb"`)
+		expectRun(t, j+`out = json.encode(runes(string(b"\xc3\xa9\xff"))).string()`, nil, `"é\udcff"`)
+		expectRun(t, j+`out = json.encode(runes([0xDCC3, 0xDCA9])).string()`, nil, `"\udcc3\udca9"`) // runes keep escapes apart
+		expectRun(t, j+`out = json.encode({items: [{price: string(b"\x80\n")}]}, 2).string()`, nil, "{\n  \"items\": [\n    {\n      \"price\": \"\\udc80\\n\"\n    }\n  ]\n}")
+		expectRun(t, j+`out = json.encode({a: dict([[string(b"k\xff"), 1]])}).string()`, nil, `{"a":{"k\udcff":1}}`)
+		expectRun(t, j+`type t = enum { a as "x\xff" }; out = json.encode([t.a]).string()`, nil, `["x\udcff"]`)
+		for _, src := range []string{
+			`string(b"a\xffb")`, `string(b"\xff\xfe")`, `string(b"é\xffü\x80")`, `string(b"\xe2\x82")`, `string(b"\xed\xa0\x80")`,
+			`string(runes([0x41, 0xDCFF, 0xE9]))`, `string(b"\x00\x1f\x7f\"\\\xc3")`,
+		} {
+			expectRun(t, j+`s := `+src+`; out = json.decode(json.encode(s)) == s && json.decode(json.encode(s, 2)) == s`, nil, true)
+			expectRun(t, j+`s := `+src+`; d := dict([[s, [s]]]); out = json.decode(json.encode(d)) == d.record()`, nil, true)
+			expectRun(t, j+`s := `+src+`; out = json.decode(json.encode(error(s))).error == s`, nil, true)
+		}
+		expectRun(t, j+`r := runes(string(b"a\xffé")); out = runes(json.decode(json.encode(r))) == r`, nil, true)
 	})
 	t.Run("removed", func(t *testing.T) {
 		expectError(t, j+`json.indent("[1]", "", "  ")`, nil, "module 'json' has no member 'indent'")
@@ -16441,18 +16470,11 @@ func TestUndecodableText(t *testing.T) {
 	expectRun(t, `out = ("x" + bytes([255])).bytes()`, nil, []byte{'x', 255})
 	expectRun(t, `out = bytes([97, 255, 98]).string().slice(1, 2).bytes()`, nil, []byte{255})
 
-	// the boundary OUT of the language is not total: JSON text is UTF-8 by definition. json.encode RAISES,
-	// like everything else that cannot answer a valid value
-	expectRun(t, `
-json := import("json")
-try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value().contains("not symbols")] } }(); result = f() }
-out = try(func(){ return json.encode(bytes([97, 255]).string()) })
-`, Opts().Skip2ndPass(), ARR{"json_encoding", true})
-	expectRun(t, `
-json := import("json")
-try := func(f) any result { defer func(){ e := recover(); if e != undefined { result = [e.kind(), e.value().contains("not symbols")] } }(); result = f() }
-out = try(func(){ return json.encode(bytes([97, 255]).runes()) })
-`, Opts().Skip2ndPass(), ARR{"json_encoding", true})
+	// the boundary OUT of the language is total too: JSON text is UTF-8, so an octet that is not a symbol goes as
+	// the JSON escape \udcXX of its octet escape, and json.decode reads it back as the octet
+	expectRun(t, `json := import("json"); out = json.encode(bytes([97, 255]).string()).string()`, nil, `"a\udcff"`)
+	expectRun(t, `json := import("json"); out = json.encode(bytes([97, 255]).runes()).string()`, nil, `"a\udcff"`)
+	expectRun(t, `json := import("json"); s := bytes([97, 255]).string(); out = json.decode(json.encode(s)).bytes()`, nil, []byte{97, 255})
 	expectRun(t, `json := import("json"); out = json.encode(bytes([97, 255])).string()`, nil, `"Yf8="`) // bytes go as base64
 	expectRun(t, `json := import("json"); out = json.encode("ok").string()`, nil, `"ok"`)
 
@@ -28457,9 +28479,6 @@ func TestMistakeCorpus(t *testing.T) {
 			"for m in [{a: 2}, dict({a: 2}), {c: undefined}, dict({c: undefined}), {a: 1, c: 3}] {\n\tfor d in [dict({a: 1}), {a: 1}] {\n\t\trequire(!sub(d, m), [d, m])\n\t}\n}\n" +
 			"require(sub({c: undefined}, {c: undefined}), \"present undefined\")", mistakeRuns, ""},
 		{"advice/in a function on a record", `f := v => true; x := f in {a: 1}`, errs.KindInvalidValue, ""},
-		{"advice/json of octets", `x := import("json").encode(b"\xff".string())`, errs.KindJSONEncoding, "encode its octets as bytes: json.encode(s.bytes())"},
-		{"advice/json of octets, nested", `x := import("json").encode({a: [u"a" + b"\xff".string()]})`, errs.KindJSONEncoding, "encode its octets as bytes: json.encode(s.bytes())"},
-		{"advice/followed: json of octets", `json := import("json"); s := b"\xff".string(); x := [json.encode(s.bytes()), json.encode(runes(s).bytes())]`, mistakeRuns, ""},
 		{"advice/allocate below the scale", `x := (1.005d).allocate(dict({a: 1}).values(), 1)`, errs.KindInvalidValue, "round the amount first: x.round(1, mode), for example x.round_half_even(1)"},
 		{"advice/Local zone", `x := time({year: 2026, month: 1, day: 1, zone: "Local"})`, errs.KindConversion, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},
 		{"advice/Local zone, member", `x := t"2026-01-01T00:00:00Z".in_zone("Local")`, errs.KindInvalidValue, `name the zone explicitly: "UTC", or an IANA name such as "Europe/Kyiv"`},

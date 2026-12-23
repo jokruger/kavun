@@ -355,8 +355,8 @@ func ChargeJSON(vm VM, name string, v Value) error {
 // ChargeJSONIndent charges, for the operation name, the estimated text of v's multiline JSON with indent octets per
 // level (EncodeJSONIndent): ChargeJSON's estimate, plus a line — a newline, depth × indent, a space after a name —
 // for every part and for every container's closing bracket. With or without a vm it refuses, with invalid_value, JSON
-// estimated past seq.MaxSequenceLen octets, as soon as the walk passes it — before the indent or the JSON is built (a
-// nil vm walks for this check only, charging nothing, polling no abort).
+// estimated past seq.MaxSequenceLen octets, as soon as the walk passes it — before the JSON is built (a nil vm walks
+// for this check only, charging nothing, polling no abort).
 func ChargeJSONIndent(vm VM, name string, v Value, indent int) error {
 	b := RenderBudget{vm: vm, name: name, json: true, lines: true, indent: int64(indent)}
 	if err := b.walk(v, 0); err != nil {

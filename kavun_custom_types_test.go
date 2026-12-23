@@ -266,6 +266,10 @@ func init() {
 				return []byte("\"\xff\""), nil
 			case 5:
 				return []byte(`3.0`), nil
+			case 7:
+				return []byte(`{"s":"a\udcffb","t":"\u0041\u00e9"}`), nil
+			case 8:
+				return []byte(`["\ud800"]`), nil
 			}
 			return nil, errs.NewNoJSONEncodingError(v.TypeName())
 		},
@@ -1164,7 +1168,9 @@ func TestEmbedderFreeConversions(t *testing.T) {
 }
 
 // json.encode writes a host type's EncodeJSON output as the hook answers it, checked as JSON and indented with the
-// rest; output that is no JSON value is refused as json_encoding naming the type and the path.
+// rest; output that is no JSON value, holds invalid UTF-8 or a lone surrogate escape other than an octet escape is
+// refused as json_encoding naming the type and the path. Duplicate names are the embedder's unchecked contract: they
+// pass as written. Value.EncodeJSON on a host value answers the hook's bytes as they are.
 func TestEmbedderTypeJSON(t *testing.T) {
 	t.Parallel()
 	hooked := func(n uint64) *testOpts { return Opts().Symbol("x", core.Value{Type: MyHooked, Data: n}).Skip2ndPass() }
@@ -1175,8 +1181,20 @@ func TestEmbedderTypeJSON(t *testing.T) {
 	expectRun(t, j+`out = json.encode(x, "\t").string()`, hooked(1), "{\n\t\"x\": [\n\t\t1,\n\t\t{\n\t\t\t\"y\": 2\n\t\t}\n\t],\n\t\"e\": {}\n}")
 	expectRun(t, j+`out = json.encode([x]).string()`, hooked(5), `[3.0]`)
 	expectError(t, j+`json.encode({a: [x]})`, hooked(2), "json_encoding: .a[0]: (hooked) its JSON is invalid: unexpected EOF")
-	expectError(t, j+`json.encode({a: [x]}, 2)`, hooked(3), `json_encoding: .a[0]: (hooked) its JSON is invalid: duplicate object member name "a"`)
+	expectRun(t, j+`out = json.encode({a: [x]}).string()`, hooked(3), `{"a":[{"a":1,"a":2}]}`)
+	expectRun(t, j+`out = json.encode({a: [x]}, 1).string()`, hooked(3), "{\n \"a\": [\n  {\n   \"a\": 1,\n   \"a\": 2\n  }\n ]\n}")
 	expectError(t, j+`json.encode(x)`, hooked(4), "json_encoding: (hooked) its JSON is invalid: invalid UTF-8")
+	expectError(t, j+`json.encode({k: x}, 2)`, hooked(4), "json_encoding: .k: (hooked) its JSON is invalid: invalid UTF-8")
+	// escapes as written: an octet escape passes and decodes as its octet; another lone surrogate is refused
+	expectRun(t, j+`out = json.encode(x).string()`, hooked(7), `{"s":"a\udcffb","t":"\u0041\u00e9"}`)
+	expectRun(t, j+`out = json.decode(json.encode(x)).s == string(b"a\xffb")`, hooked(7), true)
+	expectRun(t, j+`out = json.encode({k: x}, 2).string()`, hooked(7), "{\n  \"k\": {\n    \"s\": \"a\\udcffb\",\n    \"t\": \"\\u0041\\u00e9\"\n  }\n}")
+	expectError(t, j+`json.encode([x])`, hooked(8), "json_encoding: [0]: (hooked) its JSON is invalid: invalid surrogate pair `\\ud800\"]` in string")
+	for n, want := range map[uint64]string{3: `{"a":1,"a":2}`, 4: "\"\xff\"", 7: `{"s":"a\udcffb","t":"\u0041\u00e9"}`} {
+		b, err := core.Value{Type: MyHooked, Data: n}.EncodeJSON()
+		require.NoError(t, err)
+		require.Equal(t, want, string(b))
+	}
 	expectError(t, j+`json.encode([x])`, hooked(6), "json_encoding: [0]: value type hooked does not support JSON encoding")
 }
 

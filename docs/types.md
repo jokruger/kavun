@@ -276,7 +276,8 @@ and encodes straight back to that octet. Nothing raises, nothing becomes `U+FFFD
 script asks — on `bytes`, `string`, `runes` and `rune` alike, with the same answer for a value and for every
 conversion of it, since the conversions are lossless. In source, a `string` literal writes the octet
 (`"\xff"`) and a rune or runes literal writes the escape rune (`'\udcff'`, `u"\udcff"`) — the spelling the `v`
-render uses too, so a render reads back as its value.
+render uses too, so a render reads back as its value. JSON carries such text too: `json.encode` writes the
+escape as the JSON escape `\udcff` and `json.decode` reads it back as the octet.
 See [string: Undecodable octets](reference/types/string.md#undecodable-octets).
 
 ```go

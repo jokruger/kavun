@@ -3,7 +3,6 @@ package core
 import (
 	"bytes"
 	"encoding/gob"
-	"encoding/json/jsontext"
 	"fmt"
 	"slices"
 	"strconv"
@@ -537,12 +536,8 @@ func runesMatchArg(name string, a Value) ([]rune, bool, error) {
 
 // PURE by contract
 func runesTypeEncodeJSON(v Value) ([]byte, error) {
-	o := (*Runes)(v.Ptr)
-	// same boundary as string's: JSON text is UTF-8, so an escape has no representation here
-	if !text.RunesAreValid(o.Elements) {
-		return nil, textJSONRefusal(v.TypeName())
-	}
-	return jsontext.AppendQuote(nil, text.EncodeText(o.Elements))
+	// as string's: an octet escape is written as `\udcXX`, each rune on its own (adjacent escapes stay apart)
+	return text.AppendJSONRunes(nil, (*Runes)(v.Ptr).Elements), nil
 }
 
 // PURE by contract. The codec stores the runes themselves, not their text: as text, adjacent escapes whose octets

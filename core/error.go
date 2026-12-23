@@ -331,7 +331,7 @@ func errorEncodeJSON(e *jsonEncoder, v Value, depth int) error {
 		return err
 	}
 	// the payload's render (total: a non-string payload renders as its string form), encoded exactly as a string
-	// is — JSON escaping, and the same refusal of text holding octets that are not symbols
+	// is — JSON escaping, an octet that is not a symbol as `\udcXX`
 	s, err := errorPayloadText(v, "json.encode", depth)
 	if err != nil {
 		return err
@@ -339,10 +339,10 @@ func errorEncodeJSON(e *jsonEncoder, v Value, depth int) error {
 	if err := e.token(v, jsontext.BeginObject); err != nil {
 		return err
 	}
-	if err := e.text(v, "error", "error"); err != nil {
+	if err := e.text(v, "error"); err != nil {
 		return err
 	}
-	if err := e.text(v, "error", s); err != nil {
+	if err := e.text(v, s); err != nil {
 		return err
 	}
 	return e.token(v, jsontext.EndObject)

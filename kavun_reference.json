@@ -6274,12 +6274,12 @@
         },
         {
           "kind": "text",
-          "markdown": "\nSee [string: Undecodable octets](kavun:type/string#undecodable-octets) for the model, and note the one boundary that\nis **not** total: `json.encode` on text holding escapes raises, while `json.encode(b)` on the bytes\nthemselves is always fine (base64).\n\n## Contextual defaults\n\nThe text types share one default set — **whitespace ∪ NUL** — projected into each type's element domain. For\n`bytes` that is NUL plus **ASCII whitespace**: the fixed octet set\n`{0x00, ' ', '\\t', '\\n', '\\r', '\\v', '\\f'}` — all the whitespace a single octet can express. Deciding\nanything wider would require decoding, which octets never get: an NBSP's octets (`0xC2 0xA0`) are\n**content** here, not in the set. The default pad fill is the space octet.\n\n`trim()` / `trim_start()` / `trim_end()` strip the octets of the set; `split()` separates on runs of them. Every other\nmatch member requires its argument; a whitespace test is spelled with [`byte.is_space`](kavun:type/byte/is_space),\nwhich agrees with the set except on NUL.\n"
+          "markdown": "\nSee [string: Undecodable octets](kavun:type/string#undecodable-octets) for the model. `json.encode` writes text\nholding escapes with an escape as `\\udcXX` (read back by `json.decode`), and the bytes themselves as base64.\n\n## Contextual defaults\n\nThe text types share one default set — **whitespace ∪ NUL** — projected into each type's element domain. For\n`bytes` that is NUL plus **ASCII whitespace**: the fixed octet set\n`{0x00, ' ', '\\t', '\\n', '\\r', '\\v', '\\f'}` — all the whitespace a single octet can express. Deciding\nanything wider would require decoding, which octets never get: an NBSP's octets (`0xC2 0xA0`) are\n**content** here, not in the set. The default pad fill is the space octet.\n\n`trim()` / `trim_start()` / `trim_end()` strip the octets of the set; `split()` separates on runs of them. Every other\nmatch member requires its argument; a whitespace test is spelled with [`byte.is_space`](kavun:type/byte/is_space),\nwhich agrees with the set except on NUL.\n"
         },
         {
           "kind": "example",
           "code": "bytes(\"  hi \\t \").trim()            // => bytes([104, 105])\nbytes([0, 104, 0]).trim()           // => bytes([104]) — NUL is in the set\nbytes(\"\\u00a0x\\u00a0\").trim()       // => bytes([194, 160, 120, 194, 160]) — NBSP octets are content\nbytes(\"  a b \\t c \").split()        // => [bytes([97]), bytes([98]), bytes([99])]\nbytes(\" a b \").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98])\nbytes(\"42\").pad_start(5)            // => bytes([32, 32, 32, 52, 50]) — default fill = the space octet",
-          "line": 317
+          "line": 316
         },
         {
           "kind": "text",
@@ -6288,7 +6288,7 @@
         {
           "kind": "example",
           "code": "t := bytes(\"  hi  \")\nalias := t\nt.trim_in_place()               // => bytes([104, 105]) — returns the receiver\n// alias is now bytes([104, 105]) too\n\nfz := bytes(\"abc\").freeze()\nfz.push_in_place(b'x')          // Error: not_mutable: (push_in_place) type immutable-bytes is immutable\nfz.concat(b'd')                 // => bytes([97, 98, 99, 100]) — the copying form works on a frozen receiver",
-          "line": 332
+          "line": 331
         },
         {
           "kind": "text",
@@ -6297,7 +6297,7 @@
         {
           "kind": "example",
           "code": "s := bytes(\"dcba\")\nv := s.slice_view(0, 3)\nv.sort_in_place()\ns                               // => bytes([98, 99, 100, 97]) — through the view\nv.push_in_place(b'e')           // Error: not_resizable: (push_in_place) a view has a fixed length\nv.replace_in_place(\"b\", \"x\")    // Error: not_resizable — by member, whatever this call would do\nbytes(v).push_in_place(b'e')    // => bytes([98, 99, 100, 101]) — a new bytes",
-          "line": 349
+          "line": 348
         },
         {
           "kind": "text",
@@ -6306,7 +6306,7 @@
         {
           "kind": "example",
           "code": "bytes(\"abc\").count_if(func(i, c) { return i > 0 })            // => 2 — accepts two, not one\nbytes(\"abc\").index_if(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element\nbytes(\"abcd\").keep_if(\"bd\".contains)                         // => bytes([98, 100])",
-          "line": 396
+          "line": 395
         },
         {
           "kind": "text",
@@ -6315,12 +6315,12 @@
         {
           "kind": "example",
           "code": "k, v, ...payload := b\"KV\\x02data\"\nk                               // => byte(75)\npayload                         // => bytes([2, 100, 97, 116, 97])\ndata := b\"KV\\x02data\"\nmagic, ver, body := data.cut(2, 1)\nmagic                           // => bytes([75, 86])\nver                             // => bytes([2])\nbody                            // => bytes([100, 97, 116, 97])",
-          "line": 416
+          "line": 415
         }
       ],
       "pos": {
         "file": "core/bytes.go",
-        "line": 426
+        "line": 425
       },
       "members": [
         {
@@ -16644,7 +16644,7 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "The universal render. The default form renders the payload — whatever its type, exactly as `string()` does;\n`\"v\"` shows the constructor form. An f-string, `format(...)` and `json.encode` all go through this render, so\n`json.encode(e)` is `{\"error\": <the default render>}`, the render encoded exactly as a `string` is — escaped, and\nraising `json_encoding` when it holds octets that are not symbols.\n"
+              "markdown": "The universal render. The default form renders the payload — whatever its type, exactly as `string()` does;\n`\"v\"` shows the constructor form. An f-string, `format(...)` and `json.encode` all go through this render, so\n`json.encode(e)` is `{\"error\": <the default render>}`, the render encoded exactly as a `string` is — escaped, an\noctet that is not a symbol as `\\udcXX`.\n"
             },
             {
               "kind": "example",
@@ -28000,7 +28000,7 @@
         {
           "kind": "example",
           "code": "u\"héllo\".len()      // => 5\nu\"e\\u0301\".len()    // => 2 — e + combining acute: two code points, one on-screen glyph",
-          "line": 83
+          "line": 82
         },
         {
           "kind": "text",
@@ -28009,7 +28009,7 @@
         {
           "kind": "example",
           "code": "u\"abc\".first()      // => 'a'\nu\"bca\".min()        // => 'a'\nu\"\".first('?')      // => '?'\nu\"\".first()         // Error: not_found: (first) empty sequence\nu\"\".first(\"?\")      // Error: invalid_argument_type — the default is a rune, not text\nu\"ab\".first(len)    // Error: invalid_argument_type — the default is a rune, never a function",
-          "line": 93
+          "line": 92
         },
         {
           "kind": "text",
@@ -28018,7 +28018,7 @@
         {
           "kind": "example",
           "code": "u\"привіт\"           // Cyrillic\nu\"🚀\"               // any code point",
-          "line": 123
+          "line": 122
         },
         {
           "kind": "text",
@@ -28027,7 +28027,7 @@
         {
           "kind": "example",
           "code": "u\"\\xc3\\xa9\".len()           // => 1 — the octets of \"é\" read as the one symbol\nu\"\\xff\"                     // => u\"\\udcff\" — an octet that is not a symbol: its escape\nu\"\\udcc3\\udca9\".len()       // => 2 — two escapes, never joined into \"é\"\nu\"\\xc3\\udca9\".len()         // => 2 — the run before an escape is read alone",
-          "line": 134
+          "line": 133
         },
         {
           "kind": "text",
@@ -28036,7 +28036,7 @@
         {
           "kind": "example",
           "code": "type_name(u\"ab\")    // => \"immutable-runes\"\nl := u\"abc\"\nl[0] = 'X'          // Error: not_assignable: type immutable-runes does not support assignment ...\n\na := runes(u\"abc\")  // a constructor always builds a new, writable body\na[0] = 'X'\na                   // => u\"Xbc\" — the literal is untouched\na = u\"abc\".copy()  // the same thing, spelled as a copy",
-          "line": 149
+          "line": 148
         },
         {
           "kind": "text",
@@ -28045,7 +28045,7 @@
         {
           "kind": "example",
           "code": "runes(\"héllo\")                  // => u\"héllo\" — mutable\nrunes(42)                       // => u\"42\" — the number's text — NOT a 42-symbol buffer\nrunes(\"ab\", 2)                  // => u\"abab\" — the count form: runes(x).repeat(n)\nrunes('x', 3)                   // => u\"xxx\"\n(42).runes()                    // => u\"42\"\ntrue.runes()                    // => u\"true\"\nbytes([104, 105]).runes()       // => u\"hi\" — UTF-8 decode\nbytes([255]).runes()            // => u\"\\udcff\" — the octet's escape — never raises, never loses it",
-          "line": 164
+          "line": 163
         },
         {
           "kind": "text",
@@ -28054,7 +28054,7 @@
         {
           "kind": "example",
           "code": "u\"abc\"[-1]          // => 'c'\nu\"abc\"[?3]          // => undefined — the soft read answers a miss with undefined\nu\"abc\"[true]        // => 'b'\nu\"abc\"[\"1\"]         // Error: invalid_index_type — text is no position: write s[int(s)]\nu\"abc\"[1.0]         // Error: invalid_index_type\nu\"abcdef\"[1:5:2]    // => u\"bd\"\nu\"abc\"[::-1]        // => u\"cba\"\nu\"abc\"[1:9]         // Error: index_out_of_bounds\nu\"abc\"[1:?9]        // => u\"bc\"\nu\"abc\"[2:?1]        // => u\"\"",
-          "line": 186
+          "line": 185
         },
         {
           "kind": "text",
@@ -28063,7 +28063,7 @@
         {
           "kind": "example",
           "code": "u\"abc\"[2, 0]        // => ['c', 'a']\nu\"abc\"[0..2]        // => ['a', 'b']\nu\"abc\"[?[1, 9]]     // => ['b', undefined]\nu\"abc\"[0, 9]        // Error: index_out_of_bounds",
-          "line": 203
+          "line": 202
         },
         {
           "kind": "text",
@@ -28072,7 +28072,7 @@
         {
           "kind": "example",
           "code": "s := runes(\"abc\")\ns[2, 0] = \"xz\"\ns                       // => u\"zbx\"\ns[0..2] = u\"é!\"\ns                       // => u\"é!x\"",
-          "line": 215
+          "line": 214
         },
         {
           "kind": "text",
@@ -28081,7 +28081,7 @@
         {
           "kind": "example",
           "code": "u\"ab\" + \"cd\"            // => u\"abcd\" — runes receiver → runes\nu\"ab\" + bytes(\"cd\")     // => u\"abcd\" — decodes\nu\"ab\" + bytes([255])    // => u\"ab\\udcff\" — the octet is carried through as its escape\n\"ab\" + u\"cd\"            // => \"abcd\" — string receiver → string\n'a' + u\"bc\"             // => u\"abc\" — a scalar on the left takes the sequence's type\nu\"ab\" + 'é'             // => u\"abé\"\nu\"ab\" + b'A'            // => u\"abA\" — ASCII byte\nu\"ab\" + b'\\xff'         // => u\"ab\\udcff\" — a high octet: its escape, as + bytes([255]) adds it\nu\"ab\" + 99              // Error: invalid_binary_operator: immutable-runes + int\nu\"ab\".push(99)          // => u\"abc\" — one symbol by code point is the element member\nu\"ab\" + [1, 2]          // Error: invalid_binary_operator: immutable-runes + array\n\nu\"abcabc\" - \"bc\"        // Error: invalid_binary_operator: immutable-runes - string — hint: - is not defined on a collection: use remove\nu\"abcabc\".remove(\"bc\")  // => u\"aa\" — every occurrence\n\nu\"ab\" * 3               // => u\"ababab\" — the count form of repeat\n3 * u\"ab\"               // Error: invalid_binary_operator: int * immutable-runes   (no reflected direction)\n\nu\"ab\" == \"ab\"           // => true\nu\"ab\" == bytes(\"ab\")    // => true\nu\"ab\" < \"b\"             // => true\n\n'b' in u\"abc\"           // => true — element\n\"bc\" in u\"abc\"          // => true — run\nb'b' in u\"abc\"          // => true — a byte is an octet of text\n98 in u\"abc\"            // Error: invalid_argument_type — an int is no text: write rune(98) in s\ntrue in u\"abc\"          // Error: invalid_argument_type — not text content",
-          "line": 255
+          "line": 254
         },
         {
           "kind": "text",
@@ -28090,7 +28090,7 @@
         {
           "kind": "example",
           "code": "u\"abcd\".remove(\"ab\", \"abc\")     // => u\"d\" — the longer \"abc\" wins at the tie\nu\"abc\".contains('x', \"bc\")      // => true — a symbol is a run of one: a set mixes them",
-          "line": 314
+          "line": 313
         },
         {
           "kind": "text",
@@ -28099,7 +28099,7 @@
         {
           "kind": "example",
           "code": "u := bytes([0x61, 0xFF, 0x62]).runes()\nu.len()                         // => 3\nu[1].int()                      // => 56575 — the escape for 0xFF\nu.is_utf8()                     // => false\nu[1].byte()                     // => byte(255)\nu.bytes() == bytes([0x61, 0xFF, 0x62])   // => true",
-          "line": 325
+          "line": 324
         },
         {
           "kind": "text",
@@ -28108,7 +28108,7 @@
         {
           "kind": "example",
           "code": "u\"   hi \\t \".trim()         // => u\"hi\"\nu\"\\u00a0x\\u00a0\".trim()     // => u\"x\" — NBSP is Unicode whitespace — in the set here, content on bytes\nu\"  a b \\t c \".split()      // => [u\"a\", u\"b\", u\"c\"]\nu\" a b \".remove_if(func(r) { return r.is_space() })   // => u\"ab\"\nu\"42\".pad_start(5)          // => u\"   42\" — default fill = the space",
-          "line": 344
+          "line": 343
         },
         {
           "kind": "text",
@@ -28117,7 +28117,7 @@
         {
           "kind": "example",
           "code": "t := u\"  hi  \".copy()\nalias := t\nt.trim_in_place()               // => u\"hi\" — returns the receiver\n// alias is now u\"hi\" too\n\nfz := u\"abc\".freeze()\nfz.push_in_place('x')           // Error: not_mutable: (push_in_place) type immutable-runes is immutable\nfz.concat(\"d\")                  // => u\"abcd\" — the copying form works on a frozen receiver",
-          "line": 359
+          "line": 358
         },
         {
           "kind": "text",
@@ -28126,7 +28126,7 @@
         {
           "kind": "example",
           "code": "s := runes(\"dcba\")\nv := s.slice_view(0, 3)\nv.sort_in_place()\ns                               // => u\"bcda\" — through the view\nv.push_in_place('e')            // Error: not_resizable: (push_in_place) a view has a fixed length\nv.replace_in_place(\"b\", \"x\")    // Error: not_resizable — by member, whatever this call would do\nrunes(v).push_in_place('e')     // => u\"bcde\" — a new runes",
-          "line": 376
+          "line": 375
         },
         {
           "kind": "text",
@@ -28135,7 +28135,7 @@
         {
           "kind": "example",
           "code": "u\"abc\".count_if(func(i, c) { return i > 0 })           // => 2 — accepts two, not one\nu\"abc\".index_if(func(c, ...rest) { return c == 'b' }) // => 1 — accepts one: the element\nu\"abcd\".keep_if(\"bd\".contains)                        // => u\"bd\"",
-          "line": 409
+          "line": 408
         },
         {
           "kind": "text",
@@ -28144,12 +28144,12 @@
         {
           "kind": "example",
           "code": "a, ...rest := u\"abc\"\na                               // => 'a'\nrest                            // => u\"bc\"",
-          "line": 427
+          "line": 426
         }
       ],
       "pos": {
         "file": "core/runes.go",
-        "line": 432
+        "line": 431
       },
       "members": [
         {
@@ -32909,7 +32909,7 @@
         {
           "kind": "example",
           "code": "\"héllo\".len()        // => 5 — symbols, not bytes\n\"héllo\"[1]           // => 'é' — a rune\n\"héllo\"[1:3]         // => \"él\"\n\"abc\"[-1]            // => 'c' — negative indices count from the end\n\"abc\"[?5]            // => undefined — the soft read answers a miss with undefined\n\"кавун\".len()        // => 5\n\"héllo\"[0, 1, 4]     // => ['h', 'é', 'o'] — a key list answers an array of runes\n\"héllo\"[0..2]        // => ['h', 'é'] — so does a range of keys; the slice is \"héllo\"[0:2]\n\"abc\"[?[0, 5]]       // => ['a', undefined]\n\"abc\"[0, 5]          // Error: index_out_of_bounds",
-          "line": 63
+          "line": 62
         },
         {
           "kind": "text",
@@ -32918,7 +32918,7 @@
         {
           "kind": "example",
           "code": "\"🇺🇦\".len()          // => 2 — two regional indicators\n\"e\\u0301\".len()     // => 2 — é written as e + U+0301 (combining acute)",
-          "line": 80
+          "line": 79
         },
         {
           "kind": "text",
@@ -32927,7 +32927,7 @@
         {
           "kind": "example",
           "code": "s := \"abc\"\ns[0] = 'x'           // Error: not_assignable: type string does not support assignment\ns[0, 1] = \"xy\"       // Error: not_assignable — the multi-write writes nothing either",
-          "line": 98
+          "line": 97
         },
         {
           "kind": "text",
@@ -32936,7 +32936,7 @@
         {
           "kind": "example",
           "code": "\"abc\".first()        // => 'a'\n\"\".first()           // Error: not_found: (first) empty sequence\n\"\".first('?')        // => '?'\n\"\".first(undefined)  // => undefined\n\"banana\".min()       // => 'a'\n\"banana\".max()       // => 'n'\n\"\".first(\"?\")        // Error: invalid_argument_type — the default is a rune, not text\n\"ab\".first(len)      // Error: invalid_argument_type — the default is a rune, never a function",
-          "line": 125
+          "line": 124
         },
         {
           "kind": "text",
@@ -32945,7 +32945,7 @@
         {
           "kind": "example",
           "code": "s := \"hello\"\nesc := \"line1\\nline2 \\\"quoted\\\" \\u00a0\"   // escape sequences\nraw := r\"C:\\Users\\Bob \\d+\"                 // raw string: backslashes literal\nuni := u\"кавун\"                             // a runes literal — same text, runes type",
-          "line": 148
+          "line": 147
         },
         {
           "kind": "text",
@@ -32954,7 +32954,7 @@
         {
           "kind": "example",
           "code": "string()             // => \"\"\nstring(\"ab\", 2)      // => \"abab\" — the count form: string(x).repeat(n)\nstring('x', 3)       // => \"xxx\"\nstring(65, 2)        // => \"6565\" — the conversion first: string(65) is \"65\"",
-          "line": 158
+          "line": 157
         },
         {
           "kind": "text",
@@ -32963,7 +32963,7 @@
         {
           "kind": "example",
           "code": "\"ab\" + \"cd\"          // => \"abcd\"\n\"ab\" + u\"cd\"         // => \"abcd\" — string — the left operand decides\nu\"ab\" + \"cd\"         // => u\"abcd\" — runes on the left\n\"ab\" + bytes(\"cd\")   // => \"abcd\" — the bytes decode; the decode never fails\nb'a' + \"bc\"          // => \"abc\" — scalar left takes the sequence's type\n'é' + \"bc\"           // => \"ébc\"\n\"abc\" + b'\\xff'      // => \"abc\\xff\" — the octet, as + bytes([255]) adds it\n\"ab\" + 1             // Error: invalid_binary_operator: operators never take int — arithmetic keeps its reading\n\"ab\" + 1.5           // Error: invalid_binary_operator\n\"ab\" + true          // Error: invalid_binary_operator\n\"ab\" + [\"cd\"]        // Error: invalid_binary_operator: string + array — spread the pieces: \"ab\".concat(xs...)\n\"ab\".concat(\"cd\", 'e')   // => \"abcde\" — + spelled as a member: the same operands, several at once",
-          "line": 189
+          "line": 188
         },
         {
           "kind": "text",
@@ -32972,7 +32972,7 @@
         {
           "kind": "example",
           "code": "\"banana\" - \"na\"      // Error: invalid_binary_operator: string - string — hint: - is not defined on a collection: use remove\n\"banana\".remove(\"na\")    // => \"ba\" — every occurrence, leftmost non-overlapping",
-          "line": 207
+          "line": 206
         },
         {
           "kind": "text",
@@ -32981,7 +32981,7 @@
         {
           "kind": "example",
           "code": "\"-\" * 20             // => \"--------------------\" — the count form of repeat\n\"ab\" * true          // => \"ab\" — a bool is the count 0 / 1\n\"ab\" * 2.0           // Error: invalid_binary_operator: string * float — a float is no count, whole or not\n\"ab\" * \"2\"           // Error: invalid_binary_operator: string * string — nor is text: write s.repeat(int(n))\n\"ab\".repeat(int(\"2\"))    // => \"abab\"\n2 * \"ab\"             // Error: invalid_binary_operator: int * string   (no reflected direction)",
-          "line": 214
+          "line": 213
         },
         {
           "kind": "text",
@@ -32990,7 +32990,7 @@
         {
           "kind": "example",
           "code": "'a' in \"abc\"                       // => true\n\"bc\" in \"abc\"                      // => true\nb'a' in \"abc\"                      // => true — a byte is an octet of text\n97 in \"abc\"                        // Error: invalid_argument_type — an int is no text: write rune(97) in s\n1.5 in \"abc\"                       // Error: invalid_argument_type\n(func(c) { return true }) in \"abc\" // Error: invalid_value — the test spelling is contains_if(f)",
-          "line": 226
+          "line": 225
         },
         {
           "kind": "text",
@@ -32999,7 +32999,7 @@
         {
           "kind": "example",
           "code": "\"abc\" < \"abd\"        // => true\n\"b\" > \"aaaa\"         // => true",
-          "line": 237
+          "line": 236
         },
         {
           "kind": "text",
@@ -33008,7 +33008,7 @@
         {
           "kind": "example",
           "code": "\"abc\".trim(\"a\", u\"c\")   // => \"b\" — text of one symbol is the symbol\n\"abc\".trim(\"ab\")        // Error: invalid_value — one symbol per argument\n\"abc\".contains(97)      // Error: invalid_argument_type: (contains) argument x expects type string, got int\n\"ab\".push(\"c\")          // Error: invalid_argument_type — push adds one element: a rune",
-          "line": 278
+          "line": 277
         },
         {
           "kind": "text",
@@ -33017,7 +33017,7 @@
         {
           "kind": "example",
           "code": "\"abc\".contains('x', 'b')                       // => true — element set\n\"abc\".count_if(func(i, c) { return i > 0 })    // => 2 — accepts two, not one: gets (index, element)\n\"abcd\".remove(\"ab\", \"abc\")                     // => \"d\" — run set; at a tie the longest run wins\n\"banana\".remove(\"na\", 'b')                     // => \"a\" — a symbol is a run of one: a set mixes them\n\"abc\".remove(\"a\", func(c) { return true })     // Error: invalid_argument_type: a function is a test — remove_if\n\"abc\".remove([\"a\", \"b\"])                       // Error: invalid_argument_type: to pass several, spread it\n\"abc\".remove([\"a\", \"b\"]...)                    // => \"c\"",
-          "line": 293
+          "line": 292
         },
         {
           "kind": "text",
@@ -33026,7 +33026,7 @@
         {
           "kind": "example",
           "code": "b := bytes([0x61, 0xFF, 0x62])  // 'a', a stray octet, 'b'\ns := b.string()                 // no raise\ns.len()                         // => 3 — the octet is one symbol\ns[1].int()                      // => 56575 — U+DCFF, the escape for 0xFF\ns.bytes() == b                  // => true\ns.runes().bytes() == b          // => true — through runes and back, unchanged",
-          "line": 318
+          "line": 317
         },
         {
           "kind": "text",
@@ -33035,7 +33035,7 @@
         {
           "kind": "example",
           "code": "s := bytes([0x61, 0xFF, 0x62]).string()\ns.is_utf8()                     // => false — some symbol is an escape\n\"abc\".is_utf8()                 // => true\ns[1].is_utf8()                  // => false — this one\ns[1].byte()                     // => byte(255) — the escape converts back to its octet\ns.replace(s[1], '?')            // => \"a?b\"\ns.keep_if(c => c.is_utf8())    // => \"ab\"",
-          "line": 329
+          "line": 328
         },
         {
           "kind": "text",
@@ -33044,7 +33044,7 @@
         {
           "kind": "example",
           "code": "\"\\xff\"[0] == '\\udcff'          // => true\n\"\\xff\".runes() == u\"\\udcff\"     // => true\n\"\\xff\".runes().format(\"v\")      // => \"u\\\"\\\\udcff\\\"\"",
-          "line": 345
+          "line": 344
         },
         {
           "kind": "text",
@@ -33053,16 +33053,25 @@
         {
           "kind": "example",
           "code": "a := bytes([0xE2, 0x82]).string() // two escapes: the first two octets of \"₩\"\nb := bytes([0xA9]).string()       // one escape: its last octet\n(a + b).len()                     // => 1 — the octets meet and read \"₩\"\na + b == \"₩\"                      // => true\na.runes().concat(b).len()         // => 3 — runes keeps the three escapes",
-          "line": 363
+          "line": 362
         },
         {
           "kind": "text",
-          "markdown": "\n**The two places this is visible elsewhere.** A [`rune`](kavun:type/rune)'s domain is exactly what can be encoded\n— scalar values plus the 128 escapes — so `rune(0xDCFF)` exists while `rune(0xD800)` raises where it is written, and\nno conversion *out* of `rune`/`runes` can fail. And the boundary **out** of the language is not total: `json.encode`\nraises on text holding escapes, because JSON text is UTF-8 by definition. Encode the `bytes` instead (they go as\nbase64), or repair the text first.\n\n## Contextual defaults\n\nThe set of `trim()`, `trim_start()` and `trim_end()` (and their `_in_place` twins) and the separators of `split()`\ndefault to **whitespace ∪ NUL** — for `string`, NUL plus the Unicode `White_Space` class — and the fill of\n`pad_start`/`pad_end` (and their twins) defaults to the space. Every other member of the match family\nrequires its argument; a whitespace test is spelled with [`rune.is_space`](kavun:type/rune/is_space), which agrees\nwith the default set except on NUL.\n\nBeing the Unicode class, it includes the non-breaking space and every other Unicode space — not just ASCII\nwhitespace:\n"
+          "markdown": "\n**The two places this is visible elsewhere.** A [`rune`](kavun:type/rune)'s domain is exactly what can be encoded\n— scalar values plus the 128 escapes — so `rune(0xDCFF)` exists while `rune(0xD800)` raises where it is written, and\nno conversion *out* of `rune`/`runes` can fail. And JSON, whose text is UTF-8, carries an escape as the JSON\nescape of its code point, `\\udcXX`, which `json.decode` reads back as the octet — so text round-trips through\nJSON exactly (Python's way); a strict JSON reader elsewhere may refuse it.\n"
+        },
+        {
+          "kind": "example",
+          "code": "json := import(\"json\")\ns := bytes([0x61, 0xFF]).string()\njson.encode(s).string()          // => \"\\\"a\\\\udcff\\\"\"\njson.decode(json.encode(s)) == s // => true",
+          "line": 376
+        },
+        {
+          "kind": "text",
+          "markdown": "\n## Contextual defaults\n\nThe set of `trim()`, `trim_start()` and `trim_end()` (and their `_in_place` twins) and the separators of `split()`\ndefault to **whitespace ∪ NUL** — for `string`, NUL plus the Unicode `White_Space` class — and the fill of\n`pad_start`/`pad_end` (and their twins) defaults to the space. Every other member of the match family\nrequires its argument; a whitespace test is spelled with [`rune.is_space`](kavun:type/rune/is_space), which agrees\nwith the default set except on NUL.\n\nBeing the Unicode class, it includes the non-breaking space and every other Unicode space — not just ASCII\nwhitespace:\n"
         },
         {
           "kind": "example",
           "code": "\"\\u00a0x\".trim()     // => \"x\" — the NBSP is whitespace\n\"\\x00x\\x00\".trim()   // => \"x\" — NUL is in the default set\n\" a\\tb \".remove_if(func(c) { return c.is_space() })   // => \"ab\"",
-          "line": 388
+          "line": 394
         },
         {
           "kind": "text",
@@ -33071,7 +33080,7 @@
         {
           "kind": "example",
           "code": "\"abc\".count_if(func(i, c) { return i > 0 })            // => 2 — accepts two, not one\n\"abc\".index_if(func(c, ...rest) { return c == 'b' })  // => 1 — accepts one: the element\n\"abcd\".keep_if(\"bd\".contains)                         // => \"bd\"\n\"abc\".reduce(\"\", (s, c) => c + s)                      // => \"cba\"",
-          "line": 412
+          "line": 418
         },
         {
           "kind": "text",
@@ -33080,12 +33089,12 @@
         {
           "kind": "example",
           "code": "first, ...rest := \"hello\"\nfirst                           // => 'h'\nrest                            // => \"ello\"\ny, m, d := \"20261201\".cut_exact(4, 2, 2)\n[y, m, d]                       // => [\"2026\", \"12\", \"01\"]",
-          "line": 425
+          "line": 431
         }
       ],
       "pos": {
         "file": "core/string.go",
-        "line": 432
+        "line": 438
       },
       "members": [
         {
@@ -46583,16 +46592,16 @@
         {
           "kind": "example",
           "code": "json := import(\"json\")\njson.encode({\"a\": 1, \"b\": true})",
-          "line": 19
+          "line": 17
         },
         {
           "kind": "text",
-          "markdown": "\n`encode` writes compact JSON, or indented JSON when given an indent (`json.encode(v, 2)`); a `float` keeps a float\nspelling (`3.0`), so `decode(encode(x))` answers a float for a float and an int for an int. To re-indent JSON text,\ndecode it and encode it with an indent: `json.encode(json.decode(s), 2)` (names sorted, numbers respelled).\n\n**Failures.** `decode` raises kind `json_decoding` on malformed input. `decode` is strict: it reads\nexactly one value and raises on anything else — empty input, data after the value, a duplicate object member\nname, invalid UTF-8, an invalid surrogate escape (`\"\\ud800\"`, `\"\\udcff\"`), input nested deeper than 10 000 arrays\nand objects. Its message names the place: `(json.decode) <reason> at line L, column C, within <JSON pointer>` —\nthe column counted in characters, the pointer (RFC 6901) to the value being read, left out at the top level:\n`(json.decode) invalid character '}' in literal true (expecting 'e') at line 2, column 12, within /1/x`.\n`decode` reads a number without a fraction or exponent as `int` and any other as `float`, and raises\n`json_decoding` when it does not fit — an integer outside int64 (`(json.decode) number 9223372036854775808 is out\nof int range at line 1, column 1`) or a float that would be ±Inf (`1e999`); it never wraps or clamps. A host\npassing JSON it decoded itself (`json.Number` through `kavun.ValueOf`) gets the same rule —\n[embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values). `encode` raises\nkind `json_encoding` on a value with no JSON representation, naming the path to it once — `.items[0].price: value\ntype <compiled-function:price/0> does not support JSON encoding` — and on text holding octets that are not symbols (JSON is\nUTF-8 by definition; encode such text as `bytes`, which goes as base64)."
+          "markdown": "\n`encode` writes compact JSON, or indented JSON when given an indent (`json.encode(v, 2)`); a `float` keeps a float\nspelling (`3.0`), so `decode(encode(x))` answers a float for a float and an int for an int. To re-indent JSON text,\ndecode it and encode it with an indent: `json.encode(json.decode(s), 2)` (names sorted, numbers respelled).\n\n**Text round-trips.** JSON text is UTF-8; a Kavun string may hold octets that are not symbols\n([string: Undecodable octets](kavun:type/string#undecodable-octets)). `encode` writes each such octet as the JSON\nescape of its octet escape, `\\udcXX` (`\"a\\udcffb\"` for the octets `61 FF 62`), and `decode` reads a lone\n`\\udc80`–`\\udcff` back as that octet — Python's way, so `decode(encode(s)) == s` for every string. A strict reader\nelsewhere may refuse such JSON; encode the octets as `bytes` (base64) when it must read them.\n\n**Failures.** `decode` raises kind `json_decoding` on malformed input. `decode` is strict: it reads\nexactly one value and raises on anything else — input holding no value, data after the value, a duplicate object\nmember name, invalid UTF-8, a lone surrogate escape other than `\\udc80`–`\\udcff` (`\"\\ud800\"`, `\"\\udc7f\"`), input\nnested deeper than 10 000 arrays and objects. Its message names the place: `(json.decode) <reason> at line L,\ncolumn C, within <JSON pointer>` — the column counted in characters, the pointer (RFC 6901) to the value being\nread, left out at the top level: `(json.decode) invalid character '}' in literal true (expecting 'e') at line 2,\ncolumn 12, within /1/x`; input holding no value at all (empty, whitespace, a byte order mark) reads\n`(json.decode) the input holds no JSON value`.\n`decode` reads a number without a fraction or exponent as `int` and any other as `float`, and raises\n`json_decoding` when it does not fit — an integer outside int64 (`(json.decode) number 9223372036854775808 is out\nof int range at line 1, column 1`) or a float that would be ±Inf (`1e999`); it never wraps or clamps. A host\npassing JSON it decoded itself (`json.Number` through `kavun.ValueOf`) gets the same rule —\n[embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values). `encode` raises\nkind `json_encoding` on a value with no JSON representation, naming the path to it once — `.items[0].price: value\ntype <compiled-function:price/0> does not support JSON encoding`."
         }
       ],
       "pos": {
         "file": "stdlib/json/module.go",
-        "line": 42
+        "line": 47
       },
       "functions": [
         {
@@ -46623,12 +46632,12 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "`null` is `undefined`, `true` / `false` a `bool`, a string a `string`, a number an `int` (no fraction or exponent)\nor a `float` (`-0` is `0`, `1.0` is `1.0`), an array an `array`, an object a `record`.\n\nThe text holds exactly one JSON value, with optional whitespace around it; one UTF-8 byte order mark at the very\nstart is skipped (anywhere else it is invalid). Duplicate object member names, invalid UTF-8 and invalid\nsurrogate escapes raise `json_decoding`, worded with the place:\n"
+              "markdown": "`null` is `undefined`, `true` / `false` a `bool`, a string a `string`, a number an `int` (no fraction or exponent)\nor a `float` (`-0` is `0`, `1.0` is `1.0`), an array an `array`, an object a `record`.\n\nThe text holds exactly one JSON value, with optional whitespace around it; one UTF-8 byte order mark at the very\nstart is skipped (anywhere else it is invalid). A lone escape `\\udc80`–`\\udcff` is the octet it stands for\n(`\"\\udcff\"` is the octet FF, what `encode` writes for it); a valid surrogate pair is its symbol. Input holding no\nvalue, duplicate object member names, invalid UTF-8 and every other lone surrogate escape raise `json_decoding`,\nworded with the place:\n"
             },
             {
               "kind": "example",
-              "code": "json := import(\"json\")\njson.decode(b\"\\xef\\xbb\\xbf{\\\"a\\\": [1, 2.5, null]}\")   // => {\"a\": [1, 2.5, undefined]}\njson.decode(\"{\\\"a\\\": 1, \\\"a\\\": 2}\")    // Error: json_decoding\njson.decode(\"1 2\")                      // Error: json_decoding\njson.decode(\"\")                         // Error: json_decoding",
-              "line": 54
+              "code": "json := import(\"json\")\njson.decode(b\"\\xef\\xbb\\xbf{\\\"a\\\": [1, 2.5, null]}\")   // => {\"a\": [1, 2.5, undefined]}\njson.decode(\"\\\"a\\\\udcffb\\\"\") == bytes([0x61, 0xFF, 0x62]).string()   // => true\njson.decode(\"{\\\"a\\\": 1, \\\"a\\\": 2}\")    // Error: json_decoding\njson.decode(\"\\\"\\\\ud800\\\"\")              // Error: json_decoding\njson.decode(\"1 2\")                      // Error: json_decoding\njson.decode(\"\")                         // Error: json_decoding",
+              "line": 61
             },
             {
               "kind": "text",
@@ -46637,7 +46646,7 @@
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 65
+            "line": 74
           }
         },
         {
@@ -46673,26 +46682,26 @@
           "doc": [
             {
               "kind": "text",
-              "markdown": "Compact JSON has no spaces. With `indent` the JSON is multiline: one array element or object member per line, a\nspace after each name, an empty array or object as `[]` / `{}`. An `int` n ≥ 0 indents n spaces per level, a\n`string` of spaces and tabs is the indent of one level; `0` and `\"\"` put each part on its own line unindented.\nA negative int or a string holding any other character raises `invalid_value`.\n"
+              "markdown": "Compact JSON has no spaces. With `indent` the JSON is multiline: one array element or object member per line, a\nspace after each name, an empty array or object as `[]` / `{}`. An `int` from 0 to 255 indents that many spaces\nper level, a `string` of at most 255 spaces and tabs is the indent of one level; `0` and `\"\"` put each part on its\nown line unindented. Any other int or string raises `invalid_value`.\n"
             },
             {
               "kind": "example",
-              "code": "json := import(\"json\")\njson.encode({b: [1, 2.0], a: \"x\"}).string()    // => \"{\\\"a\\\":\\\"x\\\",\\\"b\\\":[1,2.0]}\"\njson.encode({b: [1, {}], a: []}, 2).string()    // => \"{\\n  \\\"a\\\": [],\\n  \\\"b\\\": [\\n    1,\\n    {}\\n  ]\\n}\"\njson.encode([1, 2], \"\\t\").string()              // => \"[\\n\\t1,\\n\\t2\\n]\"\njson.encode([1, 2], 0).string()                 // => \"[\\n1,\\n2\\n]\"\njson.encode([1], -1)                            // Error: invalid_value\njson.encode([1], \"--\")                          // Error: invalid_value",
-              "line": 104
+              "code": "json := import(\"json\")\njson.encode({b: [1, 2.0], a: \"x\"}).string()    // => \"{\\\"a\\\":\\\"x\\\",\\\"b\\\":[1,2.0]}\"\njson.encode({b: [1, {}], a: []}, 2).string()    // => \"{\\n  \\\"a\\\": [],\\n  \\\"b\\\": [\\n    1,\\n    {}\\n  ]\\n}\"\njson.encode([1, 2], \"\\t\").string()              // => \"[\\n\\t1,\\n\\t2\\n]\"\njson.encode([1, 2], 0).string()                 // => \"[\\n1,\\n2\\n]\"\njson.encode([1], 255).len()                     // => 260\njson.encode([1], -1)                            // Error: invalid_value\njson.encode([1], 256)                           // Error: invalid_value\njson.encode([1], \"--\")                          // Error: invalid_value",
+              "line": 113
             },
             {
               "kind": "text",
-              "markdown": "\n| Kavun value | JSON |\n| --- | --- |\n| `undefined` | `null` |\n| `bool` | `true` / `false` |\n| `int`, `byte`, `rune` | a number |\n| `float` | a number that reads back as a float: a whole value gets `.0` (`3.0`, `-0.0`), and an exponent below 1e-6 and from 1e21 (`1e-7`, `1e+21`); NaN and ±Inf raise |\n| `decimal` | a string, its exact text |\n| `string`, `runes` | a string |\n| `bytes` | a base64 string |\n| `time`, `date`, `uuid`, `regex`, an enum element | a string: RFC 3339, the ISO date, the canonical form, the pattern, the name |\n| `array` | an array |\n| `record`, `dict` | an object, its names sorted |\n| `error` | `{\"error\": <its payload's text>}` |\n| a host type | what its `EncodeJSON` hook answers, checked as JSON and indented with the rest |\n\nThe same value always encodes to the same octets: object names are sorted. Strings are escaped as JSON requires\nand no further — no HTML escaping, U+2028 and U+2029 as they are. A `range`, a function and every other value\nwithout a JSON form raise `json_encoding`, naming the path to it; so does a host type's hook answering text that\nis no JSON value.\n"
+              "markdown": "\n| Kavun value | JSON |\n| --- | --- |\n| `undefined` | `null` |\n| `bool` | `true` / `false` |\n| `int`, `byte`, `rune` | a number |\n| `float` | a number that reads back as a float: a whole value gets `.0` (`3.0`, `-0.0`), and an exponent below 1e-6 and from 1e21 (`1e-7`, `1e+21`); NaN and ±Inf raise |\n| `decimal` | a string, its exact text |\n| `string`, `runes` | a string; an octet that is not a symbol as `\\udcXX` |\n| `bytes` | a base64 string |\n| `time`, `date`, `uuid`, `regex`, an enum element | a string: RFC 3339, the ISO date, the canonical form, the pattern, the name |\n| `array` | an array |\n| `record`, `dict` | an object, its names sorted |\n| `error` | `{\"error\": <its payload's text>}` |\n| a host type | what its `EncodeJSON` hook answers, checked as JSON and indented with the rest |\n\nThe same value always encodes to the same octets: object names are sorted. Strings are escaped as JSON requires\nand no further — no HTML escaping, U+2028 and U+2029 as they are — and an octet that is not a symbol is written as\n`\\udcXX`, in values, names and an error's text alike, so `decode` gives the text back. A `range`, a function and\nevery other value without a JSON form raise `json_encoding`, naming the path to it; so does a host type's hook\nanswering text that is no JSON value.\n"
             },
             {
               "kind": "example",
-              "code": "json := import(\"json\")\njson.encode([3.0, -0.0, 1e20, 1e21, 0.5]).string()   // => \"[3.0,-0.0,100000000000000000000.0,1e+21,0.5]\"\njson.decode(json.encode(3.0))                         // => 3.0\njson.encode({items: [{price: 1..3}]})                 // Error: json_encoding",
-              "line": 134
+              "code": "json := import(\"json\")\njson.encode([3.0, -0.0, 1e20, 1e21, 0.5]).string()   // => \"[3.0,-0.0,100000000000000000000.0,1e+21,0.5]\"\njson.decode(json.encode(3.0))                         // => 3.0\ns := bytes([0x61, 0xFF]).string()\njson.encode({s: s}).string()                          // => \"{\\\"s\\\":\\\"a\\\\udcff\\\"}\"\njson.decode(json.encode([s]))[0] == s                 // => true\njson.encode({items: [{price: 1..3}]})                 // Error: json_encoding",
+              "line": 146
             }
           ],
           "pos": {
             "file": "stdlib/json/module.go",
-            "line": 140
+            "line": 155
           }
         }
       ],

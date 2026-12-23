@@ -426,7 +426,8 @@ and review.
 
 **Rule.** Every conversion among `byte`, `bytes`, `string` and `runes` is total and lossless: an octet no decoder
 reads as a symbol becomes its own escape rune (U+DC80–U+DCFF) and encodes back to that octet. Nothing raises and
-nothing becomes U+FFFD; the one partial boundary is `json.encode` on text holding escapes.
+nothing becomes U+FFFD — at the JSON boundary too: `json.encode` writes an escape as the JSON escape `\udcXX` and
+`json.decode` reads that escape back as the octet.
 
 **Check.** Does the new text path go through the codec, and does a round trip give back the octets it started with?
 

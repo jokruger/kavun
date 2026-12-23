@@ -229,6 +229,13 @@ of an operation over a value (`core.MaxNestingDepth`), and `MaxSequenceLen` as a
   `seq.MaxSequenceLen` (2³²). Only with a measured need. (Not for array / bytes / runes / dict: they are
   reference-typed — `_in_place` changes the length through a shared body — and the body carries the walk's
   mark / backing / view flags.)
+- **T244** · `json.encode`'s memory estimate ignores escaping — the charge before the build counts a string at
+  its length + 2, but a control character or an invalid octet expands six-fold (`\u0001`, `\udcff`), and the
+  output buffer transiently holds up to ~3× the result (doubling, final copy). Under `MaxMemory` the run can
+  briefly hold more than it was charged before the exact charge after the build refuses it; without a limit
+  nothing changes. Fix when needed: an exact running charge — the escaped length of each string before it is
+  written, through `core.Growth`, and the buffer's capacity rather than its length (one extra pass per string,
+  measure first).
 - **T039** · Expression-only compile mode — no loops, no declarations: the CEL-style "auditable, terminates"
   argument on demand; with T035, cost is bounded by the data size.
 - **T040** · Audit: are the VM limits enforced (globals count, etc.), and can a script still crash the VM by

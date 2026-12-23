@@ -102,8 +102,14 @@ func TestDecode(t *testing.T) {
 	testDecodeError(t, `{"a":1,"a":2}`)
 	testDecodeError(t, "\"\xff\"")
 	testDecodeError(t, `"\ud800"`)
-	testDecodeError(t, `"\udcff"`)
-	testDecodeError(t, `"\udc80\udc80"`)
+	testDecodeError(t, `"\udc7f"`)
+	testDecodeError(t, `"\udc00"`)
+	testDecodeError(t, `"\udbff\u0041"`)
+	testDecodeError(t, `"\ud800\udc80x\udfff"`)
+	testDecodeError(t, `{"\ud800": 1}`)
+	testDecodeError(t, "{\"\xff\": 1}")
+	testDecodeError(t, `{"\udcff":1,"\udcff":2}`)
+	testDecodeError(t, `{"\udcc3\udca9":1,"é":2}`) // the same octets: the same name
 }
 
 // TestDecodeMessages pins the text of Decode's errors: `<reason> at line L, column C[, within <pointer>]`, the
@@ -117,8 +123,22 @@ func TestDecodeMessages(t *testing.T) {
 		{`{"a":1,"a":2}`, `duplicate object member name "a" at line 1, column 8`},
 		{`{"é":{"ü":1,"ü":2}}`, `duplicate object member name "ü" at line 1, column 13, within /é`},
 		{`{"a/b~":[1, x]}`, `invalid character 'x' at start of value at line 1, column 13, within /a~1b~0/1`},
-		{``, `unexpected EOF at line 1, column 1`},
-		{"\n\n", `unexpected EOF at line 3, column 1`},
+		{``, `the input holds no JSON value`},
+		{"\n\n", `the input holds no JSON value`},
+		{"\xef\xbb\xbf \t", `the input holds no JSON value`},
+		{"[1,\n", `unexpected EOF at line 2, column 1`},
+		{"{\"a\":1,\"a\":[2]}", `duplicate object member name "a" at line 1, column 8`},
+		{"{\"a\":1,\"a\":x}", `invalid character 'x' at start of value at line 1, column 12, within /a`}, // the value is read first
+		{"{\"\\udcff\":1,\"\\udcff\":2}", `duplicate object member name "\xff" at line 1, column 13`},
+		{"[\"ok\", \"a\xffb\"]", `invalid UTF-8 at line 1, column 10, within /1`},
+		{"{\"k\": {\"a\xc3\": 1}}", `invalid UTF-8 at line 1, column 10, within /k`},
+		{"\"é\\n\xff\"", `invalid UTF-8 at line 1, column 5`},
+		{`"\ud800"`, "invalid surrogate pair `\\ud800\"` in string at line 1, column 2"},
+		{`["é", "x\udc7f"]`, "invalid surrogate pair `\\udc7f\"]` in string at line 1, column 9, within /1"},
+		{`{"a": "\udc00\udc80"}`, "invalid surrogate pair `\\udc00\\udc80` in string at line 1, column 8, within /a"},
+		{`{"\udbff\u0041": 1}`, "invalid surrogate pair `\\udbff\\u0041` in string at line 1, column 3"},
+		{`"\ud83d\ude00\ud83d"`, "invalid surrogate pair `\\ud83d\"` in string at line 1, column 14"},
+		{`"\q"`, "invalid escape sequence `\\q` in string at line 1, column 2"},
 		{`9223372036854775808`, `number 9223372036854775808 is out of int range at line 1, column 1`},
 		{`{"n": [1e400]}`, `number 1e400 is out of float range at line 1, column 8, within /n/0`},
 		{strings.Repeat("[", 10_001), `nesting deeper than 10000 levels at line 1, column 10001, within ` +
@@ -151,6 +171,11 @@ func TestDecodeAccepts(t *testing.T) {
 		{`1E2`, 100.0},
 		{`-123456789012345678`, int64(-123456789012345678)},
 		{`"\ud83d\ude00 \u00e9\t"`, "\U0001F600 é\t"},
+		{`"a\udcffb"`, "a\xffb"},                                                        // an octet escape is its octet
+		{`"é\udcff\udc80ü"`, "é\xff\x80ü"},                                              // beside valid multibyte text
+		{`"\udcc3\udca9"`, "é"},                                                         // octets that make a symbol read as it
+		{`"\ud800\udc80"`, "\U00010080"},                                                // a pair takes precedence
+		{`{"\udcff":1,"\udcfe":2}`, map[string]any{"\xff": int64(1), "\xfe": int64(2)}}, // distinct octets, distinct names
 		{`{"a":{"a":1},"b":[{"a":2}]}`, map[string]any{"a": map[string]any{"a": int64(1)}, "b": []any{map[string]any{"a": int64(2)}}}},
 	} {
 		v, err := json.Decode([]byte(c.in))

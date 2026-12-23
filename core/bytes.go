@@ -297,9 +297,8 @@ func NewBytesValue(b []byte, immutable bool) Value {
 // b.is_utf8()                     // => false — 0xFF decodes to an escape, not a symbol
 // ```
 //
-// See [string: Undecodable octets](kavun:type/string#undecodable-octets) for the model, and note the one boundary that
-// is **not** total: `json.encode` on text holding escapes raises, while `json.encode(b)` on the bytes
-// themselves is always fine (base64).
+// See [string: Undecodable octets](kavun:type/string#undecodable-octets) for the model. `json.encode` writes text
+// holding escapes with an escape as `\udcXX` (read back by `json.decode`), and the bytes themselves as base64.
 //
 // ## Contextual defaults
 //

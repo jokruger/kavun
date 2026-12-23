@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json/jsontext"
 	"fmt"
 	"regexp"
 	"regexp/syntax"
@@ -12,6 +11,7 @@ import (
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
 	"github.com/jokruger/kavun/fspec"
+	"github.com/jokruger/kavun/internal/text"
 )
 
 // regex is a compiled regular expression (RE2 syntax, Go's regexp). It is a heap scalar: Ptr points to a Regex,
@@ -375,11 +375,7 @@ func regexTypeFormat(v Value, sp fspec.FormatSpec) (string, error) {
 // The source as a JSON string: a source compiled, so it is valid UTF-8.
 // PURE by contract
 func regexTypeEncodeJSON(v Value) ([]byte, error) {
-	b, err := jsontext.AppendQuote(nil, RegexOf(v).String())
-	if err != nil {
-		return nil, textJSONRefusal(v.TypeName())
-	}
-	return b, nil
+	return text.AppendJSONText(nil, RegexOf(v).String()), nil
 }
 
 // The source's octets.

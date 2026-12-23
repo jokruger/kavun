@@ -248,12 +248,20 @@ hook's to bound — count your own levels, or refuse a value that holds your ins
 
 ### JSON output
 
-`json.encode` writes what your `EncodeJSON` hook answers as it is, checked as JSON: output that is no single JSON
-value, holds a duplicate object member name or invalid UTF-8 raises `json_encoding`, naming your type and the path to
-the value (`.a[0]: (hooked) its JSON is invalid: unexpected EOF`). When the script asks for an indent, your output is
-re-indented with the rest, so the hook need not indent (any JSON whitespace it writes is fine). The hook's signature is the same for
-every caller: `Value.EncodeJSON()` on a value of your type answers your hook's bytes as they are, while on a builtin
-container holding one it checks them as `json.encode` does.
+`json.encode` writes what your `EncodeJSON` hook answers as it is, escapes included, checked as JSON: output that is
+no single JSON value, holds invalid UTF-8 or a lone surrogate escape raises `json_encoding`, naming your type and the
+path to the value (`.a[0]: (hooked) its JSON is invalid: unexpected EOF`). The one lone surrogate escape accepted is
+`\udc80`–`\udcff`, the escape `json.encode` writes for an octet that is not a symbol (what `Value.EncodeJSON()`
+answers for such a `string` your hook encodes) and `json.decode` reads back as that octet. When the script asks for an
+indent, your output is re-indented with the rest, so the hook need not indent (any JSON whitespace it writes is fine).
+
+**Duplicate names are your contract.** An object in your output holds each member name once: `json.encode` does not
+check it (a dict's or record's names are unique by construction, and checking every host object would slow every
+encode), so output such as `{"a":1,"a":2}` is written as it stands — and `json.decode` refuses it when it reads it
+back.
+
+The hook's signature is the same for every caller: `Value.EncodeJSON()` on a value of your type answers your hook's
+bytes as written, unchecked, while on a builtin container holding one it checks them as `json.encode` does.
 
 ### A hook must never panic
 

@@ -446,7 +446,7 @@ func dictEncodeJSON(e *jsonEncoder, v Value, depth int) error {
 		return err
 	}
 	for _, key := range o.sortedKeys() {
-		if err := e.text(v, "string", key); err != nil { // a key holding octets that are not symbols
+		if err := e.text(v, key); err != nil {
 			return err
 		}
 		if err := e.value(o.Elements[key], depth+1); err != nil {

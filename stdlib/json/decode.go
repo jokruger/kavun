@@ -13,6 +13,7 @@ import (
 
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/text"
 )
 
 // utf8BOM is the byte order mark json.decode skips once at the start of its input (RFC 8259 §8.1 lets a parser
@@ -20,10 +21,12 @@ import (
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // Decode parses the one JSON value in data and answers it as a Kavun value: null → undefined, true / false → bool,
-// a string → string, a number → int (no fraction or exponent, fits int64) or float, an array → array, an object →
-// record. data holds exactly one value, with optional whitespace around it and one optional leading UTF-8 BOM;
-// duplicate object names, invalid UTF-8, invalid surrogate escapes and nesting deeper than core.MaxNestingDepth
-// are errors. An error's text is `<reason> at line L, column C[, within <JSON pointer>]` (column in characters).
+// a string → string (a lone `\udc80`–`\udcff` escape is the octet it stands for), a number → int (no fraction or
+// exponent, fits int64) or float, an array → array, an object → record. data holds exactly one value, with
+// optional whitespace around it and one optional leading UTF-8 BOM; no value at all, duplicate object names,
+// invalid UTF-8, other lone surrogate escapes and nesting deeper than core.MaxNestingDepth are errors. An error's
+// text is `<reason> at line L, column C[, within <JSON pointer>]` (column in characters), or `the input holds no
+// JSON value` when there is none.
 func Decode(data []byte) (res core.Value, err error) {
 	return decode(nil, data)
 }
@@ -33,9 +36,11 @@ func Decode(data []byte) (res core.Value, err error) {
 // build far more than its size (`[[],[],…]`, `["",…]`: an element per two or three octets) is refused at the step
 // that would pass the budget. A charge's refusal (the fatal memory_limit) is answered unchanged.
 //
-// The token reader is jsontext.Decoder (strict by default: duplicate names and invalid UTF-8 refused, 10 000
-// levels); the token → core.Value loop, the number rule, the charge, the one-value check and the error text are
-// ours. A panic inside is contained here and reported as a fatal internal error rather than crossing into the host.
+// The token reader is jsontext.Decoder (syntax, 10 000 levels), reading with invalid UTF-8 and duplicate names
+// allowed: it would mangle an octet escape (`\udcff`) to U+FFFD or refuse it, so the strings' UTF-8, their
+// unescaping (text.AppendJSONUnquote) and the duplicate names are checked here. The token → core.Value loop, the
+// number rule, the charge, the one-value check and the error text are ours. A panic inside is contained here and
+// reported as a fatal internal error rather than crossing into the host.
 func decode(vm core.VM, data []byte) (res core.Value, err error) {
 	d := decoderPool.Get().(*decodeState)
 	defer func() {
@@ -51,10 +56,13 @@ func decode(vm core.VM, data []byte) (res core.Value, err error) {
 		d.base = len(utf8BOM)
 	}
 	d.in = *bytes.NewBuffer(data[d.base:]) // jsontext parses a bytes.Buffer in place, without copying
-	d.dec.Reset(&d.in)
+	d.dec.Reset(&d.in, jsontext.AllowInvalidUTF8(true), jsontext.AllowDuplicateNames(true))
 
 	if d.dec.PeekKind() == jsontext.KindInvalid {
-		_, err := d.dec.ReadToken() // the peek's error: io.EOF when nothing but whitespace is there
+		if isBlank(data[d.base:]) {
+			return core.Undefined, &decodeError{msg: "the input holds no JSON value"}
+		}
+		_, err := d.dec.ReadToken() // the peek's error
 		if err == nil {
 			err = errors.New("JSON reader answered a token where no value starts")
 		}
@@ -122,7 +130,7 @@ func (d *decodeState) value() (core.Value, error) {
 		if err := d.charge(core.StringFootprint(len(raw))); err != nil { // the quoted text bounds its octets
 			return core.Undefined, err
 		}
-		s, err := d.unquote(raw)
+		s, err := d.unquote(raw, false)
 		if err != nil {
 			return core.Undefined, err
 		}
@@ -135,7 +143,7 @@ func (d *decodeState) value() (core.Value, error) {
 		}
 		v, err := numberBytes(raw)
 		if err != nil {
-			return core.Undefined, d.errorAt(err.Error(), d.base+int(d.dec.InputOffset())-len(raw), string(d.dec.StackPointer()))
+			return core.Undefined, d.errorAt(err.Error(), d.rawOffset(raw), string(d.dec.StackPointer()))
 		}
 		return v, nil
 
@@ -223,22 +231,29 @@ func (d *decodeState) object() (core.Value, error) {
 			}
 			return core.Undefined, err
 		}
-		raw, err := d.dec.ReadValue() // the reader refuses a duplicate name here
+		raw, err := d.dec.ReadValue()
 		if err != nil {
 			return core.Undefined, err
 		}
 		if err := d.charge(core.MapEntrySize + int64(len(raw))); err != nil { // the quoted key bounds its octets
 			return core.Undefined, err
 		}
-		key, err := d.unquote(raw)
+		key, err := d.unquote(raw, true)
 		if err != nil {
 			return core.Undefined, err
 		}
+		at := d.rawOffset(raw)
 		v, err := d.value()
 		if err != nil {
 			return core.Undefined, err
 		}
+		// a duplicate name leaves the map's size as it was: found without a second lookup (the member's value is read
+		// first, so an error inside it is reported before the duplicate)
+		n := len(m)
 		m[key] = v
+		if len(m) == n {
+			return core.Undefined, d.errorAt("duplicate object member name "+strconv.Quote(key), at, string(d.dec.StackPointer().Parent()))
+		}
 	}
 }
 
@@ -254,19 +269,59 @@ func (d *decodeState) nest() error {
 	return nil
 }
 
-// unquote answers the text of raw, a string the reader has validated (UTF-8 and escapes checked): without a
-// backslash its octets as they stand, else unescaped through the scratch buffer.
-func (d *decodeState) unquote(raw []byte) (string, error) {
+// unquote answers the text of raw, the string just read (an object member's name when name is set), whose syntax
+// the reader has checked but not its UTF-8 or its surrogate escapes: without a backslash its octets as they stand
+// once they are valid UTF-8, else unescaped through the scratch buffer (text.AppendJSONUnquote: a lone
+// `\udc80`–`\udcff` is its octet). A raw octet that starts no UTF-8 sequence, or an escape that is no character,
+// is refused at its place.
+func (d *decodeState) unquote(raw []byte, name bool) (string, error) {
 	inner := raw[1 : len(raw)-1]
 	if bytes.IndexByte(inner, '\\') < 0 {
-		return string(inner), nil
+		if utf8.Valid(inner) {
+			return string(inner), nil
+		}
+		_, at, _ := text.AppendJSONUnquote(nil, inner) // finds the octet: no backslash, so nothing is appended
+		return "", d.stringError(raw, name, at, true)
 	}
-	b, err := jsontext.AppendUnquote(d.unq[:0], raw)
+	b, at, badUTF8 := text.AppendJSONUnquote(d.unq[:0], inner)
 	d.unq = b
-	if err != nil {
-		return "", err
+	if at >= 0 {
+		return "", d.stringError(raw, name, at, badUTF8)
 	}
 	return string(b), nil
+}
+
+// stringError is the refusal of the string raw just read (a name when name is set) at offset at of its inside:
+// invalid UTF-8, or the escape there. Positioned at that octet or backslash, within the value's pointer (a name's
+// object's).
+func (d *decodeState) stringError(raw []byte, name bool, at int, badUTF8 bool) error {
+	offset := d.rawOffset(raw) + 1 + at
+	reason := "invalid UTF-8"
+	if !badUTF8 {
+		reason = text.JSONEscapeReason(d.orig[offset:])
+	}
+	p := d.dec.StackPointer()
+	if name {
+		p = p.Parent()
+	}
+	return d.errorAt(reason, offset, string(p))
+}
+
+// rawOffset answers the offset in the original input of raw, the value just read.
+func (d *decodeState) rawOffset(raw []byte) int {
+	return d.base + int(d.dec.InputOffset()) - len(raw)
+}
+
+// isBlank reports whether b holds JSON whitespace only (nothing at all included).
+func isBlank(b []byte) bool {
+	for _, c := range b {
+		switch c {
+		case ' ', '\t', '\r', '\n':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // nextOffset answers the offset in the original input of the next value's first octet (the reader has peeked
@@ -310,16 +365,11 @@ func (d *decodeState) translate(err error) error {
 		}
 		return err
 	}
-	pointer := serr.JSONPointer
 	reason := "syntax error"
 	if serr.Err != nil {
 		reason = strings.TrimPrefix(serr.Err.Error(), "jsontext: ")
-		if serr.Err == jsontext.ErrDuplicateName { // the name in the reason, the object in the pointer
-			reason += " " + strconv.Quote(pointer.LastToken())
-			pointer = pointer.Parent()
-		}
 	}
-	return d.errorAt(reason, d.base+int(serr.ByteOffset), string(pointer))
+	return d.errorAt(reason, d.base+int(serr.ByteOffset), string(serr.JSONPointer))
 }
 
 // errorAt answers reason located at offset in the original input, within the JSON pointer (none at top level).

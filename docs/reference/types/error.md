@@ -315,8 +315,8 @@ Render the value per the [format mini-language](../../format_mini_language.md).
 
 The universal render. The default form renders the payload — whatever its type, exactly as `string()` does;
 `"v"` shows the constructor form. An f-string, `format(...)` and `json.encode` all go through this render, so
-`json.encode(e)` is `{"error": <the default render>}`, the render encoded exactly as a `string` is — escaped, and
-raising `json_encoding` when it holds octets that are not symbols.
+`json.encode(e)` is `{"error": <the default render>}`, the render encoded exactly as a `string` is — escaped, an
+octet that is not a symbol as `\udcXX`.
 
 ```go
 error("boom").format()      // => "boom"

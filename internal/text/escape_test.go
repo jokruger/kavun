@@ -1,6 +1,8 @@
 package text_test
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	"math/rand"
 	"slices"
 	"testing"
@@ -74,4 +76,57 @@ func TestAppendFormsAgree(t *testing.T) {
 		}
 	}
 	require.True(t, text.DecodeText("") != nil, "DecodeText answers an empty, non-nil slice")
+}
+
+// TestJSONText pins the JSON spelling of text: every character as jsontext writes it (byte for byte, on valid text
+// with an octet escape added so the own escaper runs), an octet that is not a symbol as `\udcXX`, and the reading
+// back (AppendJSONUnquote) giving the original octets; JSONTextLen is the written length.
+func TestJSONText(t *testing.T) {
+	var all []byte
+	for c := range 0x80 {
+		all = append(all, byte(c))
+	}
+	valid := []string{"", "a", string(all), "é<>&\u2028\u2029\ufffd😀", "\x7f\x00\x1f\"\\/"}
+	for _, s := range valid {
+		want, err := jsontext.AppendQuote(nil, s)
+		require.NoError(t, err)
+		require.True(t, bytes.Equal(want, text.AppendJSONText(nil, s)), "%q", s)
+		// the own escaper: the same octets around an octet escape
+		got := text.AppendJSONText(nil, s+"\xff")
+		require.True(t, bytes.Equal(append(want[:len(want)-1:len(want)-1], `\udcff"`...), got), "%q: %s", s, got)
+		require.True(t, bytes.Equal(got, text.AppendJSONRunes(nil, text.DecodeText(s+"\xff"))), "%q runes", s)
+		require.Equal(t, int64(len(got)), text.JSONTextLen(s+"\xff"))
+	}
+	for _, s := range []string{"\xff", "a\x80b", "é\xff\x80ü", "\xc3", "\xe2\x82", "\xed\xa0\x80", "\xc3\xa9\xa9\n"} {
+		q := text.AppendJSONText(nil, s)
+		require.True(t, jsontext.Value(q).IsValid(jsontext.AllowInvalidUTF8(true)), "%q: %s", s, q)
+		require.Equal(t, int64(len(q)), text.JSONTextLen(s))
+		back, at, _ := text.AppendJSONUnquote(nil, q[1:len(q)-1])
+		require.Equal(t, -1, at)
+		require.Equal(t, s, string(back))
+		at, _ = text.CheckJSONText(q)
+		require.Equal(t, -1, at)
+	}
+	require.Equal(t, `"\udcff"`, string(text.AppendJSONText(nil, "\xff")))
+	// runes keep adjacent escapes apart: the escapes of é's octets are not é
+	require.Equal(t, `"\udcc3\udca9é"`, string(text.AppendJSONRunes(nil, []rune{0xDCC3, 0xDCA9, 'é'})))
+	// refused: a raw octet, a lone surrogate other than an octet escape, a high surrogate without its low one
+	for _, c := range []struct {
+		in  string
+		at  int
+		bad bool
+	}{{"a\xffb", 1, true}, {`x\ud800`, 1, false}, {`\udc7f`, 0, false}, {`\udc00`, 0, false}, {`\udbff\u0041`, 0, false}, {`\udbff\udc80`, -1, false}} {
+		_, at, bad := text.AppendJSONUnquote(nil, []byte(c.in))
+		require.Equal(t, c.at, at, c.in)
+		require.Equal(t, c.bad, bad, c.in)
+		at, bad = text.CheckJSONText([]byte(`["` + c.in + `"]`))
+		if c.at >= 0 {
+			require.Equal(t, c.at+2, at, c.in)
+		} else {
+			require.Equal(t, -1, at, c.in)
+		}
+		require.Equal(t, c.bad, bad, c.in)
+	}
+	require.Equal(t, "invalid surrogate pair `\\ud800\"]` in string", text.JSONEscapeReason([]byte(`\ud800"]`)))
+	require.Equal(t, "invalid escape sequence `\\udc0` in string", text.JSONEscapeReason([]byte(`\udc0`)))
 }

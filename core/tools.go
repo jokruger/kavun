@@ -609,14 +609,6 @@ func mapAnsweredSequence(name string) error {
 	return e
 }
 
-// textJSONRefusal is the refusal of text (string, runes) holding octets that are not symbols at the JSON boundary:
-// JSON text is UTF-8, so an octet escape has nowhere to go (json_encoding).
-func textJSONRefusal(typeName string) error {
-	e := errs.NewJSONEncodingError("(" + typeName + ") text holding octets that are not symbols has no JSON form")
-	e.Hint = func() string { return "encode its octets as bytes: json.encode(s.bytes())" }
-	return e
-}
-
 // fillRunHint is the hint of a run given as the fill of pad_start / pad_end (oneSymbol, oneOctet).
 const fillRunHint = "a run fill hides a truncation rule: build the run and concat it"
 
