@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T243**
+Next free ID: **T245**
 
 ## 1. Diagnostics and hints
 
@@ -64,10 +64,6 @@ Places where a mistaken script silently lands in another valid reading instead o
   the code-point distance), while `'a' + byte(1)` raises (`rune + rune`); read as an offset, as an int is
   (`'a' + 1` → `'b'`), both would answer a rune. A byte has both links (one to int, one to text), so `rune ± byte`
   can be read either way. Decide which reading it takes, or refuse both and name the conversion.
-- **T186** · `fs.file.read(buffer)` with a `string` or an `array` — the buffer is a bytes-compatible parameter,
-  so the text or the array of octets is converted into a temporary `bytes`, filled and dropped: the call answers
-  the count and the script never sees the data. Decide: a `bytes` buffer only (the rest refused, the hint naming
-  `bytes(…)`), or a read that answers the data.
 
 ## 3. Tooling and authoring loop
 
@@ -281,7 +277,8 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   as `parse_time(layout)` reads a layout); `int(s)` stays strict decimal (no `0x` / `0o` / `0b`, no underscores),
   since a conversion reads data, never literal syntax. Pairs with T054's formatting side.
 - **T055** · Numeric members — a completeness review across `int` / `float` / `decimal`. Decided: no `int.sqrt()`
-  (`10.sqrt()` could mean 3 or 3.16…; `n.float().sqrt()` says which).
+  (`10.sqrt()` could mean 3 or 3.16…; `n.float().sqrt()` says which). Include a hint for `8d.cbrt()` →
+  `nth_root_round(3, n, mode)`.
 - **T056** · `time` / `date` predicates — `is_weekend()`, `is_weekday()` (`weekday()` answers a
   `calendar.weekday`), `is_holiday(cal)` given a holiday calendar (T150).
 - **T057** · Week-based directives in time / date parse layouts (`%G %V %u %w %C`) — refused on input today.
