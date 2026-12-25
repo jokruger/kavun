@@ -611,7 +611,8 @@ xs := ["x", "nan"]
 "banana".contains(xs...)     // => true — the caller spreads
 "banana".contains(xs)        // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
 " a ".any(func(c) { return !c.is_space() })   // => true — the test form
-"ab".contains()              // Error: wrong_num_arguments
+str := "ab"
+str.contains()               // Error: wrong_num_arguments
 "".contains(func(c) { return c == 'a' })   // Error: invalid_argument_type — the test form is contains_if
 ```
 
@@ -666,7 +667,8 @@ The argument is required — the length is [`len`](#len). A function raises: the
 ```go
 "banana".count("na")         // => 2
 " a b ".count_if(func(c) { return !c.is_space() })   // => 2 — the test form
-"ab".count()                 // Error: wrong_num_arguments
+s := "ab"
+s.count()                    // Error: wrong_num_arguments
 ```
 
 <a id="count_if"></a>
@@ -909,7 +911,8 @@ whether the match is there, test membership with `x in s`. The position is a sym
 "xy" in "banana"             // => false — the membership test
 "héllo".index('l')           // => 2 — symbol offset, usable with s[i]
 "  ab".index_if(func(c) { return !c.is_space() })   // => 2 — the test form
-"ab".index()                 // Error: wrong_num_arguments
+str := "ab"
+str.index()                  // Error: wrong_num_arguments
 "".index(func(c) { return c == 'b' })   // Error: invalid_argument_type — the test form is index_if
 ```
 
@@ -1236,7 +1239,8 @@ every occurrence. The argument is required. A function raises: the test form is 
 "banana".remove("na")        // => "ba"
 "banana".keep('a', 'n')      // => "anana"
 " a b ".remove_if(func(c) { return c.is_space() })   // => "ab" — the test form
-" a b ".remove()             // Error: wrong_num_arguments
+s := " a b "
+s.remove()                   // Error: wrong_num_arguments
 ```
 
 <a id="remove_if"></a>
@@ -1517,7 +1521,8 @@ least one separator is required. A function raises: the test form is [`split_onc
 k, _, v := "port".split_once("=")
 v ?= "80"
 [k, v]                         // => ["port", "80"]
-"kv".split_once()              // Error: wrong_num_arguments
+s := "kv"
+s.split_once()                 // Error: wrong_num_arguments
 ```
 
 <a id="split_once_if"></a>

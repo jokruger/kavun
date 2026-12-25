@@ -1778,7 +1778,7 @@ func TestCompileErrorKindSites(t *testing.T) {
 	t.Parallel()
 	passed := map[string]string{
 		"kind":    "checkTypeExpr: unknown_type for an unknown name, else invalid_type_expression",
-		"e.Kind":  "a store the compiler proves refused: the run-time refusal's own kind (storeError, staticStore)",
+		"e.Kind":  "a store the compiler proves refused: the run-time refusal's own kind (provedError, staticStore)",
 		"re.Kind": "staticRestStore: the run-time refusal of a typed rest (invalid_type)",
 		"f.kind":  "a module file a mount refuses: io (cannot be read) or module_ambiguous (two mounts)",
 	}

@@ -474,6 +474,9 @@ func expectError(t *testing.T, input string, opts *testOpts, expected string) {
 	_, _, err := traceCompileRun(program, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization, false)
 	trace := traceOf(t, input, opts.symbols, opts.mountedSources, opts.customBuiltinModules, opts.optimization)
 	require.Error(t, err, "\n%s", trace)
+	if holdsAtCompile(err, expected) {
+		return
+	}
 	require.True(t, strings.Contains(err.Error(), expected), "expected error string: %s, got: %s\n%s", expected, err.Error(), trace)
 	// a pin ending in a trace line must match the whole line: "at test:1:1 in f" is a substring of "at test:1:11 in f",
 	// and of "at test:1:1 in f2"
@@ -482,6 +485,31 @@ func expectError(t *testing.T, input string, opts *testOpts, expected string) {
 		require.True(t, strings.HasSuffix(s, expected) || strings.Contains(s, expected+"\n"), "expected error string: %s, got: %s\n%s", expected, s, trace)
 	}
 }
+
+// holdsAtCompile reports whether err is the compiler's refusal of a call's argument count (P-37: a certain callee) and
+// expected pins that refusal as the run raises it: "wrong_num_arguments", with the message or a part of it, the
+// argument types of "got (string, int)" read as their count. So a row about a member's count holds whether the row's
+// receiver is of a known type or not; the run-time check itself is held for every native by TestMemberArity.
+func holdsAtCompile(err error, expected string) bool {
+	var ce *compiler.CompilerError
+	if !errors.As(err, &ce) || ce.Kind != errs.KindWrongNumArguments {
+		return false
+	}
+	if m := gotTypes.FindStringSubmatchIndex(expected); m != nil {
+		n := 0
+		if types := expected[m[2]:m[3]]; types != "" {
+			n = strings.Count(types, ",") + 1
+		}
+		noun := " arguments"
+		if n == 1 {
+			noun = " argument"
+		}
+		expected = expected[:m[0]] + "got " + strconv.Itoa(n) + noun
+	}
+	return strings.Contains(ce.Kind+": "+ce.Err.Error(), expected)
+}
+
+var gotTypes = regexp.MustCompile(`got \(([^()]*)\)$`)
 
 var trailingPos = regexp.MustCompile(`:\d+:\d+( in \S+( \(deferred\))?)?$`)
 
@@ -5771,7 +5799,7 @@ func TestFin(t *testing.T) {
 		{`fin.payment(0.05d, 12, 1000, 0, fin.timing("Arrears"), 2, h)`, `conversion: cannot convert string to fin.timing: no element named "Arrears"`},
 		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears, 2, "half_even")`, "invalid_argument_type: (fin.payment) argument mode expects type rounding, got string"},
 		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears, 20, h)`, "scale must be between 0 and 19"},
-		{`fin.payment(0.05d, 12, 1000, 0, fin.timing.arrears)`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode), got (decimal, int, int, int, fin.timing)"},
+		{`p := fin.payment; p(0.05d, 12, 1000, 0, fin.timing.arrears)`, "wrong_num_arguments: (fin.payment) expected (decimal rate, int n, decimal pv, decimal fv, fin.timing timing, int scale, rounding mode), got (decimal, int, int, int, fin.timing)"},
 		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {guess: 0.1d}, 10, h)`, `unknown solver key "guess"`},
 		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {hi: -2}, 10, h)`, "solver hi must be greater than lo"},
 		{`fin.rate(60, -483.32d, 25000, 0, fin.timing.arrears, {max_iter: 0}, 10, h)`, "solver max_iter must be positive"},
@@ -11307,6 +11335,92 @@ func TestOrderDeclaredTypes(t *testing.T) {
 		accepted(t, `int x = 1; any y = 2; out = x < y`, true)
 		accepted(t, `array xs = [1]; out = xs[0] < 2`, true)
 	})
+}
+
+// TestCallCountDeclared pins the compile-time check of a call's argument count: a builtin, a builtin module's function
+// and a native member of an operand whose one type is known refuse a count they never accept at every optimization
+// level, with the hint the run-time refusal gives. Any other callee, and a call that spreads, is counted when it runs.
+func TestCallCountDeclared(t *testing.T) {
+	t.Parallel()
+	refused := func(src, msg, hint, pos string) {
+		t.Helper()
+		expectCompileRefused(t, src, msg, hint, pos)
+	}
+	// atRunTime compiles src at O0 to O3 and raises wrong_num_arguments when it runs
+	atRunTime := func(src, msg string) {
+		t.Helper()
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			require.NoError(t, err, src)
+		}
+		expectError(t, src, nil, "wrong_num_arguments: "+msg)
+	}
+
+	// a builtin, a gap of its count set and an upper bound included
+	refused(`x := 1; out := len()`, "(len) expected (string | runes | bytes | array | dict | record | range x), got 0 arguments", "", "1:16")
+	refused(`out := (len)([1], 2)`, "(len) expected (string | runes | bytes | array | dict | record | range x), got 2 arguments", "", "")
+	refused(`f := func() { if false { min() } }`, "(min) expected (string | runes | bytes | array | range xs) | (any a, any b, any ...rest), got 0 arguments", "", "")
+	refused(`defer len()`, "(len) expected (string | runes | bytes | array | dict | record | range x), got 0 arguments", "", "")
+	// the default of a free conversion: the member form's
+	refused(`x := "5"; out := int(x, 0)`, "(int) expected ([any x]), got 2 arguments", "the default belongs to the member form: x.int(0)", "")
+	refused(`out := int([1], 0)`, "(int) expected ([any x]), got 2 arguments", "", "")
+	// a builtin module's function, by the module's name or its import
+	refused(`math := import("math"); out := math.hypot(1)`, "(math.hypot) expected (float p, float q), got 1 argument", "", "1:37")
+	refused(`out := import("math").hypot(1, 2, 3)`, "(math.hypot) expected (float p, float q), got 3 arguments", "", "")
+	refused(`math := import("math"); defer math.hypot(1)`, "(math.hypot) expected (float p, float q), got 1 argument", "", "")
+	// a member of a known type
+	refused(`out := "abc".pad_start()`, "(pad_start) expected (int n, string fill = ' '), got 0 arguments", "", "1:14")
+	refused(`string s = "abc"; defer s.pad_start()`, "(pad_start) expected (int n, string fill = ' '), got 0 arguments", "", "")
+	refused(`f := func(date d) { return d.month(1) }`, "(month) expected (), got 1 argument", "", "")
+	refused(`type status = enum { a, b }; out := status.a.string(1, 2)`, "(string) expected ([string ?default]), got 2 arguments", "", "")
+	refused(`array xs = [2, 1]; out := xs.sort(x => -x)`, "(sort) expected (), got 1 argument", "a function goes to sort_by", "")
+	refused(`array xs = [2, 1]; out := xs.sort((a, b) => a < b)`, "(sort) expected (), got 1 argument", "a comparator goes to sort_with, as (a, b) => a < b", "")
+	refused(`array xs = [[2], [1]]; out := xs.sort(len)`, "(sort) expected (), got 1 argument", "a function goes to sort_by", "")
+	refused(`array xs = [2, 1]; out := xs.sort(true)`, "(sort) expected (), got 1 argument", "for descending order, use rsort", "")
+	refused(`array xs = [2, 1]; out := xs.sort(false)`, "(sort) expected (), got 1 argument", "", "")
+
+	// the compiler's refusal and the run's carry the same hint, on a receiver (or an argument) of a known type and not
+	for _, c := range []struct{ recv, call, hint string }{
+		{`[3, 1]`, `sort(true)`, "for descending order, use rsort"},
+		{`[3, 1]`, `sort(false)`, ""},
+		{`[3, 1]`, `sort(1)`, ""},
+		{`[3, 1]`, `sort(true, true)`, ""},
+		{`range(0, 3)`, `sort(true)`, "for descending order, use rsort"},
+		{`bytes("ba")`, `sort_in_place(true)`, "for descending order, use rsort_in_place"},
+		{`[3, 1]`, `sort(x => -x)`, "a function goes to sort_by"},
+		{`[3, 1]`, `sort(func(...a) { return a[0] })`, "a function goes to sort_by"},
+		{`[3, 1]`, `sort(func(x, y = 1) { return x })`, "a function goes to sort_by"},
+		{`[3, 1]`, `sort(func() { return 1 })`, ""},
+		{`[3, 1]`, `sort(func(a, b, c) { return 1 })`, ""},
+		{`[[3], [1]]`, `sort(len)`, "a function goes to sort_by"},
+		{`[3, 1]`, `rsort((a, b) => a > b)`, "a comparator goes to sort_with, as (a, b) => a > b"},
+		{`"cab"`, `sort((a, b) => a < b)`, ""},
+		{`[1]`, `index(x => x, 1, 2)`, "a function goes to index_if"},
+		{`[1]`, `index(1, x => x, 2)`, ""},
+		{`[1]`, `dedup_in_place(x => x)`, "a function goes to dedup_by_in_place"},
+	} {
+		got, h := mistakeOutcome(t, "x := "+c.recv+"."+c.call, compiler.O0())
+		require.Equal(t, mistakeCompile, got, "%s.%s", c.recv, c.call)
+		require.Equal(t, c.hint, h, "%s.%s, refused by the compiler", c.recv, c.call)
+		got, h = mistakeOutcome(t, "r := "+c.recv+"\nx := r."+c.call, compiler.O0())
+		require.Equal(t, errs.KindWrongNumArguments, got, "%s.%s", c.recv, c.call)
+		require.Equal(t, c.hint, h, "%s.%s, refused by the run", c.recv, c.call)
+	}
+
+	// the count or the callee is not known
+	atRunTime(`xs := []; out = min(xs...)`, "(min) expected (string | runes | bytes | array | range xs) | (any a, any b, any ...rest), got ()")
+	atRunTime(`x := "abc"; out = x.pad_start()`, "(pad_start) expected (int n, string fill = ' '), got ()")
+	atRunTime(`math := import("math"); f := math.hypot; out = f(1)`, "(math.hypot) expected (float p, float q), got (int)")
+	atRunTime(`f := func(a, b) { return a + b }; out = f(1)`, "(f) expected (a, b), got (int)")
+	atRunTime(`string | array v = "abc"; out = v.len(1)`, "(len) expected (), got (int)")
+	// a shadowed builtin is another function, a record's member its own
+	expectRun(t, `len := func() { return 7 }; out = len()`, nil, 7)
+	expectRun(t, `record r = {len: func(a, b) { return a + b }}; out = r.len(1, 2)`, nil, 3)
+	// every accepted count
+	expectRun(t, `out = [range(), range(0..2), range(1, 3), range(1, 9, 2)].len()`, nil, 4)
+	expectRun(t, `string s = "a"; out = [s.pad_start(2), s.pad_start(2, "-")]`, nil, ARR{" a", "-a"})
 }
 
 // TestTypeTest pins the type test `x is T` (docs/language.md § The type test): exact — no widening, an enum by
@@ -19374,9 +19488,9 @@ func TestRuntimeError(t *testing.T) {
 		// raised before the deferred call has a frame: a script function's wrong count, a native's, a member's
 		expectError(t, "f := func(a, b) { return a }\nh := func() { defer f(1) }\nh()", nil,
 			"Runtime Error: wrong_num_arguments: (f) expected (a, b), got (int)\n\tat test:2:15 in h (deferred)\n\tat test:3:2 in test")
-		expectError(t, "defer len()\nx := 1", nil,
-			"Runtime Error: wrong_num_arguments: (len) expected (string | runes | bytes | array | dict | record | range x), got ()\n\tat test:1:1 in test (deferred)")
-		expectError(t, "h := func() {\n\tdefer \"a\".pad_start()\n}\nh()", nil,
+		expectError(t, "f := len\ndefer f()\nx := 1", nil,
+			"Runtime Error: wrong_num_arguments: (len) expected (string | runes | bytes | array | dict | record | range x), got ()\n\tat test:2:1 in test (deferred)")
+		expectError(t, "h := func(s) {\n\tdefer s.pad_start()\n}\nh(\"a\")", nil,
 			"Runtime Error: wrong_num_arguments: (pad_start) expected (int n, string fill = ' '), got ()\n\tat test:2:2 in h (deferred)\n\tat test:4:2 in test")
 
 		// a callback raised inside a deferred closure, and inside a deferred member call
@@ -24216,7 +24330,8 @@ norm = func(v) {
 			t.Parallel()
 			var want core.Value
 			for i, r := range receivers {
-				src := strings.NewReplacer("X", r.x, "R", r.run).Replace(code)
+				// [x][0]: a receiver of no known type, so a wrong count is the run's to refuse
+				src := strings.NewReplacer("X", "["+r.x+"][0]", "R", r.run).Replace(code)
 				got := run(t, src)
 				if i == 0 {
 					want = got
@@ -25204,7 +25319,8 @@ func TestArgCountErrorNames(t *testing.T) {
 func TestArgCountSingleSource(t *testing.T) {
 	t.Parallel()
 	allowed := map[string]bool{
-		"core/arg_count.go:ArgCountError": true, // the checker; the VM's script paths reach it via CompiledFunction.ArgCountError
+		"core/arg_count.go:ArgCountError":    true, // the checker; the VM's script paths reach it via CompiledFunction.ArgCountError
+		"core/arg_count.go:staticCountError": true, // the same refusal proved by the compiler, whose arguments have no values
 	}
 	kindAllowed := map[string]bool{
 		"core/arg_count.go": true,
@@ -29083,59 +29199,59 @@ var situationalMistakes = []struct {
 	{"situational/conversion of undefined, free", `x := int(undefined)`, errs.KindConversion, "the member form takes a default: x.int(0)"},
 	{"situational/conversion of undefined, member", `x := undefined.float()`, errs.KindConversion, "the member form takes a default: x.float(0.0)"},
 	{"situational/conversion that does not exist", `x := int(bytes("1"))`, errs.KindConversion, ""},
-	{"situational/free conversion with a default", `x := int("x", 0)`, errs.KindWrongNumArguments, "the default belongs to the member form: x.int(0)"},
-	{"situational/free float with a default", `x := float("x", 0.0)`, errs.KindWrongNumArguments, "the default belongs to the member form: x.float(0.0)"},
-	{"situational/free conversion with a default, no member", `x := int(bytes("x"), 0)`, errs.KindWrongNumArguments, ""},
+	{"situational/free conversion with a default", `x := int("x", 0)`, mistakeCompile, "the default belongs to the member form: x.int(0)"},
+	{"situational/free float with a default", `x := float("x", 0.0)`, mistakeCompile, "the default belongs to the member form: x.float(0.0)"},
+	{"situational/free conversion with a default, no member", `x := int(bytes("x"), 0)`, mistakeCompile, ""},
 
 	// sort / sort_in_place given one bool (a reverse flag): the descending twin, where the type has it
-	{"situational/sort(true)", `x := [3, 1].sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
-	{"situational/sort(true) on a string", `x := "ba".sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
-	{"situational/sort(false) on a string", `x := "ba".sort(false)`, errs.KindWrongNumArguments, ""},
-	{"situational/sort(false)", `x := [3, 1].sort(false)`, errs.KindWrongNumArguments, ""},
-	{"situational/sort(flag), the flag true at run time", "flag := 1 > 0\nx := [3, 1].sort(flag)", errs.KindWrongNumArguments, "for descending order, use rsort"},
-	{"situational/sort(flag), the flag false at run time", "flag := 1 < 0\nx := [3, 1].sort(flag)", errs.KindWrongNumArguments, ""},
-	{"situational/sort(true) on a range", `x := range(0, 3).sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
-	{"situational/sort(true) on runes", `x := runes("ba").sort(true)`, errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort(true)", `x := [3, 1].sort(true)`, mistakeCompile, "for descending order, use rsort"},
+	{"situational/sort(true) on a string", `x := "ba".sort(true)`, mistakeCompile, "for descending order, use rsort"},
+	{"situational/sort(false) on a string", `x := "ba".sort(false)`, mistakeCompile, ""},
+	{"situational/sort(false)", `x := [3, 1].sort(false)`, mistakeCompile, ""},
+	{"situational/sort(flag), the flag true at run time", "flag := 1 > 0\nxs := [3, 1]\nx := xs.sort(flag)", errs.KindWrongNumArguments, "for descending order, use rsort"},
+	{"situational/sort(flag), the flag false at run time", "flag := 1 < 0\nxs := [3, 1]\nx := xs.sort(flag)", errs.KindWrongNumArguments, ""},
+	{"situational/sort(true) on a range", `x := range(0, 3).sort(true)`, mistakeCompile, "for descending order, use rsort"},
+	{"situational/sort(true) on runes", `x := runes("ba").sort(true)`, mistakeCompile, "for descending order, use rsort"},
 	{"situational/sort_in_place(true)", `a := [3, 1]; a.sort_in_place(true)`, errs.KindWrongNumArguments, "for descending order, use rsort_in_place"},
 	{"situational/sort_in_place(true) on bytes", `a := bytes("ba"); a.sort_in_place(true)`, errs.KindWrongNumArguments, "for descending order, use rsort_in_place"},
 	{"situational/sort_in_place(false) on bytes", `a := bytes("ba"); a.sort_in_place(false)`, errs.KindWrongNumArguments, ""},
 	{"situational/sort_in_place(false)", `a := [3, 1]; a.sort_in_place(false)`, errs.KindWrongNumArguments, ""},
-	{"situational/sort(1)", `x := [3, 1].sort(1)`, errs.KindWrongNumArguments, ""},
-	{"situational/sort(true, false)", `x := [3, 1].sort(true, false)`, errs.KindWrongNumArguments, ""},
-	{"situational/rsort(true)", `x := [3, 1].rsort(true)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(1)", `x := [3, 1].sort(1)`, mistakeCompile, ""},
+	{"situational/sort(true, false)", `x := [3, 1].sort(true, false)`, mistakeCompile, ""},
+	{"situational/rsort(true)", `x := [3, 1].rsort(true)`, mistakeCompile, ""},
 
 	// a wrong count where an argument is a function: the function form
-	{"situational/sort(key)", `x := [3, 1].sort(x => -x)`, errs.KindWrongNumArguments, "a function goes to sort_by"},
-	{"situational/sort(key), a variadic function", `x := [3, 1].sort(func(...a) { return a[0] })`, errs.KindWrongNumArguments, "a function goes to sort_by"},
-	{"situational/sort(key), a builtin", `x := [[3], [1, 2]].sort(len)`, errs.KindWrongNumArguments, "a function goes to sort_by"},
-	{"situational/sort, a function of no argument", `x := [3, 1].sort(func() { return 1 })`, errs.KindWrongNumArguments, ""},
-	{"situational/sort, a function of three arguments", `x := [3, 1].sort(func(a, b, c) { return 1 })`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(key)", `x := [3, 1].sort(x => -x)`, mistakeCompile, "a function goes to sort_by"},
+	{"situational/sort(key), a variadic function", `x := [3, 1].sort(func(...a) { return a[0] })`, mistakeCompile, "a function goes to sort_by"},
+	{"situational/sort(key), a builtin", `x := [[3], [1, 2]].sort(len)`, mistakeCompile, "a function goes to sort_by"},
+	{"situational/sort, a function of no argument", `x := [3, 1].sort(func() { return 1 })`, mistakeCompile, ""},
+	{"situational/sort, a function of three arguments", `x := [3, 1].sort(func(a, b, c) { return 1 })`, mistakeCompile, ""},
 	// a function that needs two arguments is a comparator: sort_with (a _by member would call it with (index, element))
-	{"situational/sort(comparator)", `x := [3, 1, 2].sort((a, b) => a - b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a < b"},
-	{"situational/sort(comparator), variadic past two", `x := [3, 1, 2].sort(func(a, b, ...c) { return a < b })`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a < b"},
-	{"situational/rsort(comparator)", `x := [3, 1, 2].rsort((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a > b"},
+	{"situational/sort(comparator)", `x := [3, 1, 2].sort((a, b) => a - b)`, mistakeCompile, "a comparator goes to sort_with, as (a, b) => a < b"},
+	{"situational/sort(comparator), variadic past two", `x := [3, 1, 2].sort(func(a, b, ...c) { return a < b })`, mistakeCompile, "a comparator goes to sort_with, as (a, b) => a < b"},
+	{"situational/rsort(comparator)", `x := [3, 1, 2].rsort((a, b) => a < b)`, mistakeCompile, "a comparator goes to sort_with, as (a, b) => a > b"},
 	{"situational/sort_in_place(comparator)", `a := [3, 1, 2]; a.sort_in_place((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with_in_place, as (a, b) => a < b"},
 	{"situational/rsort_in_place(comparator)", `a := [3, 1, 2]; a.rsort_in_place((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with_in_place, as (a, b) => a > b"},
-	{"situational/sort(comparator) on a frozen array", `x := [3, 1, 2].freeze().sort((a, b) => a < b)`, errs.KindWrongNumArguments, "a comparator goes to sort_with, as (a, b) => a < b"},
-	{"situational/sort(comparator) on a string", `x := "cab".sort((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
-	{"situational/rsort(comparator) on runes", `x := runes("cab").rsort((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(comparator) on a frozen array", `x := [3, 1, 2].freeze().sort((a, b) => a < b)`, mistakeCompile, "a comparator goes to sort_with, as (a, b) => a < b"},
+	{"situational/sort(comparator) on a string", `x := "cab".sort((a, b) => a < b)`, mistakeCompile, ""},
+	{"situational/rsort(comparator) on runes", `x := runes("cab").rsort((a, b) => a < b)`, mistakeCompile, ""},
 	{"situational/sort_in_place(comparator) on bytes", `a := bytes("cab"); a.sort_in_place((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
-	{"situational/sort(comparator) on a range", `x := range(0, 3).sort((a, b) => a < b)`, errs.KindWrongNumArguments, ""},
-	{"situational/unique, a two-argument function", `x := [3, 1].unique((a, b) => a == b)`, errs.KindWrongNumArguments, ""},
+	{"situational/sort(comparator) on a range", `x := range(0, 3).sort((a, b) => a < b)`, mistakeCompile, ""},
+	{"situational/unique, a two-argument function", `x := [3, 1].unique((a, b) => a == b)`, mistakeCompile, ""},
 	{"situational/dedup_in_place, a two-argument function", `a := [3, 1]; a.dedup_in_place((a, b) => a == b)`, errs.KindWrongNumArguments, ""},
-	{"situational/index, a two-argument function among more", `x := [1].index((i, x) => x, 1, 2)`, errs.KindWrongNumArguments, ""},
-	{"situational/rsort(key)", `x := [3, 1].rsort(x => -x)`, errs.KindWrongNumArguments, "a function goes to rsort_by"},
-	{"situational/index with a function among more", `x := [1].index(x => x, 1, 2)`, errs.KindWrongNumArguments, "a function goes to index_if"},
-	{"situational/a wrong count, no function", `x := [3, 1].sort(1)`, errs.KindWrongNumArguments, ""},
-	{"situational/a wrong count, no twin", `x := "ba".sort(x => x)`, errs.KindWrongNumArguments, ""},
-	{"situational/a wrong count, too many", `x := [1].len(1)`, errs.KindWrongNumArguments, ""},
-	{"situational/sort_in_place(key)", `x := [3, 1].sort_in_place(x => -x)`, errs.KindWrongNumArguments, "a function goes to sort_by_in_place"},
-	{"situational/rsort_in_place(key)", `x := [3, 1].rsort_in_place(x => -x)`, errs.KindWrongNumArguments, "a function goes to rsort_by_in_place"},
-	{"situational/unique_in_place(key)", `x := [3, 1].unique_in_place(x => x)`, errs.KindWrongNumArguments, "a function goes to unique_by_in_place"},
-	{"situational/dedup_in_place(key)", `x := [3, 1].dedup_in_place(x => x)`, errs.KindWrongNumArguments, "a function goes to dedup_by_in_place"},
-	{"situational/replace_in_place(test)", `x := runes("ab").replace_in_place(c => true)`, errs.KindWrongNumArguments, "a function goes to replace_if_in_place"},
-	{"situational/a function not first", `x := [1].first(1, x => x)`, errs.KindWrongNumArguments, ""},
-	{"situational/a function not first, index", `x := [1].index(1, x => x, 2)`, errs.KindWrongNumArguments, ""},
+	{"situational/index, a two-argument function among more", `x := [1].index((i, x) => x, 1, 2)`, mistakeCompile, ""},
+	{"situational/rsort(key)", `x := [3, 1].rsort(x => -x)`, mistakeCompile, "a function goes to rsort_by"},
+	{"situational/index with a function among more", `x := [1].index(x => x, 1, 2)`, mistakeCompile, "a function goes to index_if"},
+	{"situational/a wrong count, no function", `x := [3, 1].sort(1)`, mistakeCompile, ""},
+	{"situational/a wrong count, no twin", `x := "ba".sort(x => x)`, mistakeCompile, ""},
+	{"situational/a wrong count, too many", `x := [1].len(1)`, mistakeCompile, ""},
+	{"situational/sort_in_place(key)", `x := [3, 1].sort_in_place(x => -x)`, mistakeCompile, "a function goes to sort_by_in_place"},
+	{"situational/rsort_in_place(key)", `x := [3, 1].rsort_in_place(x => -x)`, mistakeCompile, "a function goes to rsort_by_in_place"},
+	{"situational/unique_in_place(key)", `x := [3, 1].unique_in_place(x => x)`, mistakeCompile, "a function goes to unique_by_in_place"},
+	{"situational/dedup_in_place(key)", `x := [3, 1].dedup_in_place(x => x)`, mistakeCompile, "a function goes to dedup_by_in_place"},
+	{"situational/replace_in_place(test)", `x := runes("ab").replace_in_place(c => true)`, mistakeCompile, "a function goes to replace_if_in_place"},
+	{"situational/a function not first", `x := [1].first(1, x => x)`, mistakeCompile, ""},
+	{"situational/a function not first, index", `x := [1].index(1, x => x, 2)`, mistakeCompile, ""},
 
 	// a callback slot given a non-function or a function of neither form
 	{"situational/callback not a function", `x := [1].map(5)`, errs.KindInvalidArgumentType, "pass a function, for example x => …"},
@@ -29243,7 +29359,7 @@ var situationalMistakes = []struct {
 	{"situational/min of two", `x := min(2, 1)`, mistakeRuns, ""},
 	{"situational/min of one array", `x := min([2, 1])`, mistakeRuns, ""},
 	{"situational/a script min, a lone spread", "min := func(...a) { return 0 }\nxs := []\nx := min(xs...)", mistakeRuns, ""},
-	{"situational/no spread, no argument", `x := min()`, errs.KindWrongNumArguments, ""},
+	{"situational/no spread, no argument", `x := min()`, mistakeCompile, ""},
 
 	// a destructuring count: a soft position or a rest
 	{"situational/unpack too few", "f := func() { return [1] }\na, b := f()", errs.KindUnpackCount, "mark an optional position ?y, or collect the rest with ...rest"},

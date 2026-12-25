@@ -1224,10 +1224,16 @@ func functionArgOf(v Value) functionArg {
 	if !IsFunctionValue(v) {
 		return notAFunction
 	}
-	if _, ok := CallbackForm(v, 1, 1); ok {
+	return functionArgPair(v.Arity(), v.IsVariadic())
+}
+
+// functionArgPair is functionArgOf of a function of the pair (arity, variadic).
+func functionArgPair(arity int, variadic bool) functionArg {
+	accepts := func(k int) bool { return k == arity || variadic && k > arity } // as CallbackForm
+	switch {
+	case accepts(1):
 		return elementFunction
-	}
-	if _, ok := CallbackForm(v, 2, 2); ok {
+	case accepts(2):
 		return pairFunction
 	}
 	return otherFunction

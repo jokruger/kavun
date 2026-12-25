@@ -32,7 +32,7 @@ amount, a total, a decision, and the fault surfaces far from its cause. A raise 
 the fallback at the call site, where a reader sees it.
 
 ```go
-"12x".int(-1)           // -1 — the member form's default; int("12x", -1) raises wrong_num_arguments
+"12x".int(-1)           // -1 — the member form's default; int("12x", -1) does not compile (P-37)
 [1, 2].index(5)         // raises not_found — a selection's miss; [1, 2].index(5, -1) is -1
 [1, 2].remove(5)        // [1, 2] — a transformation is total
 "abc".split_once("=")   // ["abc", undefined, undefined] — a structured answer marks its absent parts
@@ -238,7 +238,7 @@ for it would be a guess each reader makes differently.
 ```go
 "  ab  ".trim()                         // "ab"
 [undefined, 0, 1, undefined].trim()     // [0, 1] — zeros are data
-[1, 2].count()                          // raises wrong_num_arguments
+[1, 2].count()                          // compile error (P-37): count needs its argument
 [1, 0, 2].count_if(is_true)             // 2
 ```
 
@@ -1111,3 +1111,33 @@ copy(f).draw_int(100)               // 59 — a copy at f's state, mutable
 **Pinned by.** `TestRandGenerator`, `TestFsFileType`, `TestExecTypes` (`stdlib/stdlib_test.go`: every changing member
 refused on a frozen value, reads answered); host types by docs
 ([extending_types.md](extending_types.md#a-frozen-value-changes-nothing)) and review.
+
+## P-37 A call the declarations already refuse is a compile error
+
+**Rule.** A call whose callee is certain and which passes a count of arguments that callee never accepts is a compile
+error, `wrong_num_arguments`. The callee is certain when the call names a builtin function (`len()`), a function of a
+builtin module (`math.hypot(1)`), or a native member of an operand whose one type the compiler knows (P-33's knowledge:
+`"ab".pad_start()`, `date d; d.month(1)`). Everything else is counted when it runs, as before: a script function, a
+function held in a variable, a member of an operand of unknown type, of several types or that may be `undefined`, a soft
+call `x.?name()`, and a call that spreads its last argument. The check reads the source as written: the same at every
+optimization level, also in code that never runs, and in a `defer`.
+
+The relation is the run-time one: the count set of the declared parameter list, held to the bodies. An embedder's own
+function or member may accept more than its template says, so only what the dispatcher itself refuses is refused early:
+a count below the required parameters, or other than a fixed list's. The refusal carries the hint the run would give.
+
+**Check.** Could the call answer in any run? Does the compiler's refusal say what the run's would, with the same hint?
+
+**Why.** Such a call can only raise, and in a branch no test reaches it raises in production. The declaration has
+always been there to read; reading it early costs a correct script nothing.
+
+```go
+math := import("math")
+math.hypot(1)               // compile error: (math.hypot) expected (float p, float q), got 1 argument
+[3, 1].sort(x => -x)        // compile error; hint: a function goes to sort_by
+xs := [3, 1]
+xs.sort(1)                  // raises wrong_num_arguments — xs is untyped: run time decides
+```
+
+**Pinned by.** `TestCallCountDeclared` (the refusals, the hints beside the run's, what stays a run-time answer, every
+level), `TestMemberArity` (every native's body against its declared counts), `TestEmbedderModuleCount`.

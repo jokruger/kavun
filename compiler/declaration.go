@@ -625,7 +625,7 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 						}
 					}
 				}
-				return false, c.storeError(node, serr)
+				return false, c.provedError(node, serr)
 			}
 			return false, nil
 		}
@@ -634,7 +634,7 @@ func (c *Compiler) staticStore(ts core.TypeSet, site core.StoreSite, e ast.Expre
 	// a source of known enum types the slot lists none of: `rounding r = st.up`, `int n = rounding.up`
 	if st, ok := c.staticType(e); ok && core.EnumStoreRefused(ts, st) {
 		if c.checksLiterals() {
-			return false, c.storeError(node, core.EnumStoreError(site, ts, st, receiverText(e)))
+			return false, c.provedError(node, core.EnumStoreError(site, ts, st, receiverText(e)))
 		}
 		return false, nil
 	}
@@ -708,7 +708,7 @@ func (c *Compiler) staticRestStore(sym *Symbol, e ast.Expression, node ast.Node)
 		for _, x := range arr.Elements {
 			if v, ok := c.constantValue(x); ok {
 				if _, err := sym.Type.Store(v, symbolSite(sym)); err != nil {
-					return c.storeError(node, err)
+					return c.provedError(node, err)
 				}
 			}
 		}
@@ -730,8 +730,9 @@ func (c *Compiler) staticRestStore(sym *Symbol, e ast.Expression, node ast.Node)
 	return c.errorf(re.Kind, node, "%s", re.Message)
 }
 
-// storeError is the compile error of a store the compiler proved refused: the run-time refusal's message and hint.
-func (c *Compiler) storeError(node ast.Node, err error) error {
+// provedError is the compile error of a store or a call the compiler proved refused: the run-time refusal's message
+// and hint.
+func (c *Compiler) provedError(node ast.Node, err error) error {
 	if e, ok := err.(*errs.Error); ok {
 		h := ""
 		if e.Hint != nil {
@@ -1127,6 +1128,97 @@ func (c *Compiler) staticType(e ast.Expression) (core.TypeSet, bool) {
 		return core.NewTypeSetOf(a.Soft || b.Soft, append(slices.Clip(a.Members), b.Members...)...), true
 	}
 	return core.TypeSet{}, false
+}
+
+// checkCallCount refuses a call of a certain callee with a count of arguments it never accepts, which could only raise
+// wrong_num_arguments: a builtin called by its name (`len()`), a function of a builtin module (`math.hypot(1)`) and a
+// native member of an operand whose one type is known (`string s; s.pad_start()`, staticType). callee is the call's
+// Func, or nil for the member call recv.name(args). A call that spreads its last argument, a receiver that may be
+// undefined or of several types, a member called by name only and any other callee are counted when the call runs.
+// Reported only by a compile of the AST as written (checksLiterals). The refusal and its hint are the run-time ones
+// (core.StaticMemberCountError), at the name called.
+func (c *Compiler) checkCallCount(callee, recv ast.Expression, at ast.Node, name string, args []ast.Expression, spread bool) error {
+	if spread || !c.checksLiterals() {
+		return nil
+	}
+	first := func() core.KnownArg { return c.knownArg(args) }
+	var err error
+	if callee != nil {
+		id, ok := unparen(callee).(*expression.Identifier)
+		if !ok {
+			return nil
+		}
+		sym, _, ok := c.symbolTable.Lookup(id.Name)
+		if !ok || sym.Scope != ScopeBuiltin {
+			return nil
+		}
+		fn, ok := vm.BuiltinFunctions[id.Name]
+		if !ok || fn.Data >= uint64(len(core.BuiltinFunctions)) || core.BuiltinFunctions[fn.Data] == nil {
+			return nil
+		}
+		at = id
+		err = core.StaticBuiltinCountError(core.BuiltinFunctions[fn.Data], len(args), first)
+	} else {
+		m, ok := c.memberOwner(recv)
+		if !ok {
+			return nil
+		}
+		err = core.StaticMemberCountError(m, member.Lookup(name), len(args), first)
+	}
+	if err == nil {
+		return nil
+	}
+	return c.provedError(at, err)
+}
+
+// memberOwner answers the type whose table a member call on recv certainly reads: the module's, for a builtin module;
+// the operand's, when its one type is known (staticType) and it is never undefined.
+func (c *Compiler) memberOwner(recv ast.Expression) (core.TypeMember, bool) {
+	if key, _, ok := c.moduleOf(recv); ok {
+		def, ok := core.LookupModule(key)
+		if !ok || c.moduleByKey(key) != nil {
+			return core.TypeMember{}, false // a source module
+		}
+		return core.TypeMember{IDs: core.TypeIDsOf(def.Type)}, true
+	}
+	ts, ok := c.staticType(recv)
+	if !ok || ts.Any || ts.Soft || len(ts.Members) != 1 || ts.Members[0].Module || len(ts.Members[0].IDs.IDs()) != 1 {
+		return core.TypeMember{}, false
+	}
+	return ts.Members[0], true
+}
+
+// knownArg answers what is known of the first of args before the call runs (core.KnownArg): a function written in
+// place or a builtin named, the constant true, its one type.
+func (c *Compiler) knownArg(args []ast.Expression) (k core.KnownArg) {
+	if len(args) == 0 {
+		return k
+	}
+	switch a := unparen(args[0]).(type) {
+	case *expression.Function:
+		if sig, err := parameterSignature(a.Type.Params); err == nil {
+			k.Function, k.Sig = true, sig
+		}
+		return k
+	case *expression.Identifier:
+		if sym, _, ok := c.symbolTable.Lookup(a.Name); ok && sym.Scope == ScopeBuiltin {
+			if fn, ok := vm.BuiltinFunctions[a.Name]; ok {
+				if info, ok := fn.FuncInfo(); ok {
+					k.Function, k.Sig = true, info.Sig
+				}
+			}
+			return k
+		}
+	}
+	if v, ok := c.constantValue(args[0]); ok {
+		k.True = v.Type == value.Bool && v.Data != 0
+	}
+	if ts, ok := c.staticType(args[0]); ok && !ts.Any && !ts.Soft && len(ts.Members) == 1 && !ts.Members[0].Module {
+		if ids := ts.Members[0].IDs.IDs(); len(ids) == 1 {
+			k.Type, k.TypeKnown = ids[0], true
+		}
+	}
+	return k
 }
 
 // builtinResultType answers the declared result of a call of a builtin function by its name (not shadowed): the

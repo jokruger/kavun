@@ -487,7 +487,7 @@ min("cab")               // => 'a'
 min([])                  // Error: not_found
 min(5)                   // Error: invalid_argument_type
 min([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing
-min()                    // Error: wrong_num_arguments
+min([]...)               // Error: wrong_num_arguments — nothing to compare (`min()` does not compile)
 ```
 
 <a id="parse_rounding"></a>

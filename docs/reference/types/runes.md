@@ -648,7 +648,8 @@ u"abc".contains('x', 'b')                       // => true — set: ∈ {'x','b'
 u"abcd".contains("xy", "cd")                    // => true — run set
 u"abc".contains(['x', 'b']...)                  // => true — the caller spreads
 u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
-u"ab".contains()                                // Error: wrong_num_arguments
+rs := u"ab"
+rs.contains()                                   // Error: wrong_num_arguments
 u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type — the test form is contains_if
 ```
 
@@ -703,7 +704,8 @@ The argument is required — the length is [`len`](#len). A function raises: the
 u"banana".count('a')                            // => 3
 u"banana".count("an")                           // => 2 — non-overlapping
 u"banana".count('a', 'b')                       // => 4 — set
-u"banana".count()                               // Error: wrong_num_arguments
+s := u"banana"
+s.count()                                       // Error: wrong_num_arguments
 ```
 
 <a id="count_if"></a>
@@ -923,7 +925,8 @@ u"héllo".index("llo")           // => 2
 u"abc".index('z')               // Error: not_found
 u"abc".index('z', -1)           // => -1 — only if you ask for it
 u"héllo".index_last('l')        // => 3
-u"héllo".index()                // Error: wrong_num_arguments
+s := u"héllo"
+s.index()                       // Error: wrong_num_arguments
 ```
 
 <a id="index_if"></a>
@@ -1275,7 +1278,8 @@ u"banana".keep('a')                           // => u"aaa"
 u"banana".remove("an")                          // => u"ba"
 u"banana".remove('a', 'b')                      // => u"nn"
 u" a b ".remove_if(func(r) { return r.is_space() })   // => u"ab" — the test form
-u" a b ".remove()                               // Error: wrong_num_arguments
+s := u" a b "
+s.remove()                                      // Error: wrong_num_arguments
 ```
 
 <a id="remove_if"></a>
@@ -1602,7 +1606,8 @@ u"k=v=w".split_once("=")        // => [u"k", u"=", u"v=w"]
 u"k=".split_once("=")           // => [u"k", u"=", u""]
 u"kv".split_once("=")           // => [u"kv", undefined, undefined] — a miss
 u"a::b".split_once(":", "::")   // => [u"a", u"::", u"b"] — the longest separator at the cut
-u"kv".split_once()              // Error: wrong_num_arguments
+s := u"kv"
+s.split_once()                  // Error: wrong_num_arguments
 ```
 
 <a id="split_once_if"></a>

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jokruger/kavun"
+	"github.com/jokruger/kavun/compiler"
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/member"
 	"github.com/jokruger/kavun/core/value"
@@ -200,6 +201,22 @@ func compileGranted(src string, bindings ...string) (*kavun.Compiled, error) {
 	s := kavun.NewScript([]byte(src), bindings...)
 	s.AllowAllModules()
 	return s.Compile()
+}
+
+// requireCountRefused pins that the compiler refuses the argument count of src's call (a module function called by
+// name, a member of a known type), and that the call through a variable, fn(args), is refused by the run.
+func requireCountRefused(t *testing.T, fn, args string) {
+	t.Helper()
+	_, err := compileGranted(fn + "(" + args + ")")
+	var ce *compiler.CompilerError
+	require.True(t, errors.As(err, &ce), "%s(%s): expected a compile error, got %T: %v", fn, args, err, err)
+	require.Equal(t, errs.KindWrongNumArguments, ce.Kind)
+	c, err := compileGranted("f := " + fn + "; f(" + args + ")")
+	require.NoError(t, err)
+	var re *kavun.RuntimeError
+	err = c.Run(newGrantedVM())
+	require.True(t, errors.As(err, &re), "%s(%s): expected a RuntimeError, got %T: %v", fn, args, err, err)
+	require.Equal(t, errs.KindWrongNumArguments, re.Kind)
 }
 
 func newGrantedVM() *vm.VM {
@@ -660,11 +677,10 @@ func TestOSEnv(t *testing.T) {
 		_, err = run(src)
 		requireKind(err, "invalid_argument_type")
 	}
-	for _, src := range []string{`import("os").get_env()`, `import("os").get_env("A", "b", "c")`,
-		`import("os").has_env()`, `import("os").has_env("A", "b")`} {
-		_, err = run(src)
-		requireKind(err, "wrong_num_arguments")
-	}
+	requireCountRefused(t, `import("os").get_env`, ``)
+	requireCountRefused(t, `import("os").get_env`, `"A", "b", "c"`)
+	requireCountRefused(t, `import("os").has_env`, ``)
+	requireCountRefused(t, `import("os").has_env`, `"A", "b"`)
 }
 
 func TestClock(t *testing.T) {
@@ -998,10 +1014,8 @@ func TestIO(t *testing.T) {
 
 	_, _, err = run(`import("io").read(-1)`, "")
 	requireKind(err, "invalid_value")
-	for _, src := range []string{`import("io").read_line(1, 2)`, `import("io").read(1, 2)`} {
-		_, _, err = run(src, "")
-		requireKind(err, "wrong_num_arguments")
-	}
+	requireCountRefused(t, `import("io").read_line`, `1, 2`)
+	requireCountRefused(t, `import("io").read`, `1, 2`)
 }
 
 // path is path TEXT over the host's separator; pure, so granted by default.
@@ -1237,10 +1251,8 @@ func TestExecGetProcess(t *testing.T) {
 	}
 	_, err = run(`import("exec").get_process([1], undefined)`)
 	requireKind(err, "invalid_argument_type")
-	for _, src := range []string{`import("exec").get_process()`, `import("exec").get_process(1, 2, 3)`} {
-		_, err = run(src)
-		requireKind(err, "wrong_num_arguments")
-	}
+	requireCountRefused(t, `import("exec").get_process`, ``)
+	requireCountRefused(t, `import("exec").get_process`, `1, 2, 3`)
 }
 
 // rand.generator: a seeded sequence is pinned (it depends only on PCG-DXSM, a specified algorithm, and Kavun's own
@@ -1300,8 +1312,9 @@ out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, tru
 	expect(t, `g := import("rand").generator(5); m := import("math"); out = g.draw_int(m.min_int, m.max_int) is int`, true)
 	expect(t, `g := import("rand").generator(5); out = [g.draw_norm() is float, g.draw_exp() >= 0]`, []any{true, true})
 
+	requireCountRefused(t, `import("rand").generator`, ``)
+	requireCountRefused(t, `[1, 2].shuffle`, ``)
 	for _, c := range []struct{ src, msg string }{
-		{`import("rand").generator()`, "wrong_num_arguments"},
 		{`import("rand").generator(1.5)`, "argument seed expects type int, got float"},
 		{`import("rand").generator(1).draw_int(5, 5)`, "(rand.generator.draw_int) the range [5, 5) is empty"},
 		{`import("rand").generator(1).draw_int(0)`, "(rand.generator.draw_int) the range [0, 0) is empty"},
@@ -1311,7 +1324,6 @@ out = [b, a == b, a.sort() == [1, 2, 3, 4, 5]]`, []any{[]any{3, 5, 4, 1, 2}, tru
 		{`import("rand").generator(1).perm(3)`, "invalid_method"},
 		{`import("rand").generator(1).norm_float()`, "invalid_method"},
 		{`import("rand").generator(1).exp_float()`, "invalid_method"},
-		{`[1, 2].shuffle()`, "wrong_num_arguments"},
 		{`[1, 2].shuffle(5)`, "(shuffle) argument g expects type rand.generator, got int"},
 		{`[1].freeze().shuffle_in_place(import("rand").generator(1))`, "(shuffle_in_place) type immutable-array is immutable"},
 	} {

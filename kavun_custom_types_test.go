@@ -1226,6 +1226,9 @@ func TestEmbedderModule(t *testing.T) {
 	require.NoError(t, b.Register())
 
 	expectRun(t, `m := import("embedder_mod"); out = [m.scaled(21), m.label]`, nil, ARR{42, "embedder"})
+	// a count the dispatcher refuses is refused by the compiler
+	expectError(t, `m := import("embedder_mod"); m.scaled()`, nil, "wrong_num_arguments: (embedder_mod.scaled) expected (x), got ()")
+	expectCompileRefused(t, `m := import("embedder_mod"); m.scaled()`, "(embedder_mod.scaled) expected (x), got 0 arguments", "", "")
 	expectError(t, `m := import("embedder_mod"); m.nope`, nil, "module 'embedder_mod' has no member 'nope'") // a compile error
 	expectError(t, `m := import("embedder_mod"); out = type_name(m)`, Opts().Optimize(compiler.O0()), "module 'm' used outside a read")
 	// what a host sees of the module value: one singleton, rendered by the amended String hook
@@ -1236,6 +1239,21 @@ func TestEmbedderModule(t *testing.T) {
 	require.True(t, first.String() == second.String() && strings.HasPrefix(first.String(), "embedder_mod@"), first.String())
 	require.True(t, slices.Contains(core.ModuleNames(), "embedder_mod"))
 	require.True(t, slices.Contains(core.PureModuleNames(), "embedder_mod"))
+}
+
+// An embedder's body may accept more than its template says: the compiler refuses only what the dispatcher does.
+func TestEmbedderModuleCount(t *testing.T) {
+	// not parallel: registers (resetRegistry)
+	resetRegistry(t)
+	require.NoError(t, core.NewModule(230, "embedder_count", true).
+		PureFn(memberScaled, 0, "(x[, y])", func(_ core.VM, args []core.Value) (core.Value, error) {
+			return core.IntValue(int64(len(args))), nil
+		}).Register())
+	expectRun(t, `m := import("embedder_count"); out = [m.scaled(1), m.scaled(1, 2, 3)]`, nil, ARR{1, 3})
+	expectCompileRefused(t, `m := import("embedder_count"); m.scaled()`, "(embedder_count.scaled) expected (x[, y]), got 0 arguments", "", "")
+	// the same for a host type's member
+	expectCompileRefused(t, `f := func(tabled v) { return v.scaled() }`, "(scaled) expected (x), got 0 arguments", "", "")
+	expectError(t, `f := func(tabled v) { return v.array(1, 2, 3) }; f(1)`, nil, "invalid_argument_type")
 }
 
 // A module converts to nothing — an embedder module included: a function named like a conversion with the conversion

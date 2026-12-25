@@ -411,7 +411,8 @@ func bytesMax(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 // bytes("abc").contains(98)           // Error: invalid_argument_type — hint: convert the octet: byte(n)
 // bytes("abc").contains([b'x', b'b']...)   // => true — the caller spreads
 // bytes("abc").contains([b'x', b'b'])      // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
-// bytes("ab").contains()              // Error: wrong_num_arguments
+// bs := bytes("ab")
+// bs.contains()                       // Error: wrong_num_arguments
 // bytes("").contains(func(x) { return x > b'b' })   // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
@@ -503,7 +504,8 @@ func bytesContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 // ```go
 // bytes("banana").count(b'a')         // => 3
 // bytes(" a b ").count_if(func(b) { return !b.is_space() })   // => 2 — the test form
-// bytes("ab").count()                 // Error: wrong_num_arguments
+// bs := bytes("ab")
+// bs.count()                          // Error: wrong_num_arguments
 // ```
 //
 //kavun:member count pure func(bytes x, bytes ...more) int
@@ -592,7 +594,8 @@ func bytesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // bytes("banana").keep(b'a')        // => bytes([97, 97, 97])
 // bytes("banana").remove("an")        // => bytes([98, 97])
 // bytes(" a b ").remove_if(func(b) { return b.is_space() })   // => bytes([97, 98]) — the test form
-// bytes(" a b ").remove()             // Error: wrong_num_arguments
+// bs := bytes(" a b ")
+// bs.remove()                         // Error: wrong_num_arguments
 // ```
 //
 //kavun:member remove pure func(bytes x, bytes ...more) bytes
@@ -953,7 +956,8 @@ func bytesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // bytes("abc").index(b'z')            // Error: not_found
 // bytes("abc").index(b'z', -1)        // => -1 — only if you ask for it
 // b'z' in bytes("abc")                // => false — the membership test
-// bytes("abc").index()                // Error: wrong_num_arguments
+// bs := bytes("abc")
+// bs.index()                          // Error: wrong_num_arguments
 // ```
 //
 //kavun:member index pure func(bytes x[, int ?default]) int ?index
@@ -1774,7 +1778,8 @@ func bytesSplitLines(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // bytes("k=v=w").split_once("=")       // => [bytes([107]), bytes([61]), bytes([118, 61, 119])]
 // bytes("k=").split_once(b'=')         // => [bytes([107]), bytes([61]), bytes([])]
 // bytes("kv").split_once("=")          // => [bytes([107, 118]), undefined, undefined] — a miss
-// bytes("kv").split_once()             // Error: wrong_num_arguments
+// bs := bytes("kv")
+// bs.split_once()                      // Error: wrong_num_arguments
 // ```
 //
 //kavun:member split_once pure func(bytes sep, bytes ...more) bytes head, bytes ?separator, bytes ?tail

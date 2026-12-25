@@ -332,7 +332,8 @@ t"2026-04-30T10:00:00Z".add_months(1, clamp)   // => time("2026-05-30T10:00:00Z"
 t"2026-04-30T10:00:00Z".add_months(1, keep)    // => time("2026-05-31T10:00:00Z") — month end stays month end
 t"2023-02-28T00:00:00Z".add_years(1, keep)     // => time("2024-02-29T00:00:00Z")
 t"2026-12-31T23:59:59Z".add_days(1)            // => time("2027-01-01T23:59:59Z")
-t"2026-01-31T10:00:00Z".add_months(1)          // Error: wrong_num_arguments — state the rule
+at := t"2026-01-31T10:00:00Z"
+at.add_months(1)                               // Error: wrong_num_arguments — state the rule
 ```
 
 The kept wall clock follows the one-instant rule: landing in a daylight-saving gap or overlap **raises**.

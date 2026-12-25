@@ -398,7 +398,7 @@ func TestComputeMaxStack_Compile_Exact(t *testing.T) {
 		// --- Method calls ---
 		{
 			"method call with 3 args",
-			`a := [1].slice(0, 1, 1)`,
+			`a := [1].push(0, 1, 1)`,
 			// receiver + 3 args = 4
 			4,
 			nil,

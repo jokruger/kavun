@@ -361,7 +361,7 @@ const lenTypes = "string | runes | bytes | array | dict | record | range"
 // min([])                  // Error: not_found
 // min(5)                   // Error: invalid_argument_type
 // min([[3, 1]]...)         // => [3, 1] — a spread: one value, compared with nothing
-// min()                    // Error: wrong_num_arguments
+// min([]...)               // Error: wrong_num_arguments — nothing to compare (`min()` does not compile)
 // ```
 //
 //kavun:builtin min slot=43 pure func(string | runes | bytes | array | range xs) | func(any a, any b, any ...rest) any

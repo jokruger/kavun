@@ -205,7 +205,8 @@ d"2026-04-30".add_months(1, clamp)    // => date("2026-05-30")
 d"2026-04-30".add_months(1, keep)     // => date("2026-05-31")
 d"2024-02-29".add_years(1, clamp)     // => date("2025-02-28")
 d"2023-02-28".add_years(1, keep)      // => date("2024-02-29")
-d"2026-01-31".add_months(1)           // Error: wrong_num_arguments — state the rule
+day := d"2026-01-31"
+day.add_months(1)                     // Error: wrong_num_arguments — state the rule
 d"2026-01-31".add_months(1, "clamp")  // Error: invalid_argument_type — an element, not its name
 ```
 

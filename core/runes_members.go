@@ -556,7 +556,8 @@ func runesUpper(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // u"abcd".contains("xy", "cd")                    // => true — run set
 // u"abc".contains(['x', 'b']...)                  // => true — the caller spreads
 // u"abc".contains(['x', 'b'])                     // Error: invalid_argument_type — hint: to pass several, spread it: s.contains(xs...)
-// u"ab".contains()                                // Error: wrong_num_arguments
+// rs := u"ab"
+// rs.contains()                                   // Error: wrong_num_arguments
 // u"".contains(func(r) { return r > 'b' })        // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
@@ -648,7 +649,8 @@ func runesContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 // u"banana".count('a')                            // => 3
 // u"banana".count("an")                           // => 2 — non-overlapping
 // u"banana".count('a', 'b')                       // => 4 — set
-// u"banana".count()                               // Error: wrong_num_arguments
+// s := u"banana"
+// s.count()                                       // Error: wrong_num_arguments
 // ```
 //
 //kavun:member count pure func(runes x, runes ...more) int
@@ -725,7 +727,8 @@ func runesKeepInPlace(_ VM, v Value, _ member.ID, args []Value) (Value, error) {
 // u"banana".remove("an")                          // => u"ba"
 // u"banana".remove('a', 'b')                      // => u"nn"
 // u" a b ".remove_if(func(r) { return r.is_space() })   // => u"ab" — the test form
-// u" a b ".remove()                               // Error: wrong_num_arguments
+// s := u" a b "
+// s.remove()                                      // Error: wrong_num_arguments
 // ```
 //
 //kavun:member remove pure func(runes x, runes ...more) runes
@@ -1104,7 +1107,8 @@ func runesForEach(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // u"abc".index('z')               // Error: not_found
 // u"abc".index('z', -1)           // => -1 — only if you ask for it
 // u"héllo".index_last('l')        // => 3
-// u"héllo".index()                // Error: wrong_num_arguments
+// s := u"héllo"
+// s.index()                       // Error: wrong_num_arguments
 // ```
 //
 //kavun:member index pure func(runes x[, int ?default]) int ?index
@@ -2032,7 +2036,8 @@ func runesSplitLines(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // u"k=".split_once("=")           // => [u"k", u"=", u""]
 // u"kv".split_once("=")           // => [u"kv", undefined, undefined] — a miss
 // u"a::b".split_once(":", "::")   // => [u"a", u"::", u"b"] — the longest separator at the cut
-// u"kv".split_once()              // Error: wrong_num_arguments
+// s := u"kv"
+// s.split_once()                  // Error: wrong_num_arguments
 // ```
 //
 //kavun:member split_once pure func(runes sep, runes ...more) runes head, runes ?separator, runes ?tail

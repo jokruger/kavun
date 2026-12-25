@@ -132,7 +132,7 @@ func (c *Compiler) checkEnum(sc *aliasScope, i int) error {
 				}
 				stored, err := vt.Store(v, core.StoreSite{Form: core.StoreVariable, Name: s.Name + "." + id})
 				if err != nil {
-					return c.storeError(el.Value, err)
+					return c.provedError(el.Value, err)
 				}
 				v = stored
 			}

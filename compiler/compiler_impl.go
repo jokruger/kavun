@@ -306,6 +306,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 		if enumSym != nil && fn != "array" {
 			return c.enumBuiltinError(node, fn, enumSym)
 		}
+		if err := c.checkCallCount(node.Func, nil, nil, "", node.Args, node.Ellipsis.IsValid()); err != nil {
+			return err // len(): a count the builtin never accepts
+		}
 		enumArg := enumSym != nil
 		if n := len(node.Args); !enumArg && node.Ellipsis.IsValid() && n > 0 {
 			if sym := c.enumNamed(unparen(node.Args[n-1])); sym != nil {
@@ -351,6 +354,9 @@ func (c *Compiler) compileExpression(node ast.Expression, name string, read, asV
 			// any other member (status.string(), status.value(), …) means something array(status) does not answer
 			asks := node.MethodName == "len" || node.MethodName == "format"
 			return c.enumValueError(unparen(node.Object), sym, asks)
+		}
+		if err := c.checkCallCount(nil, node.Object, &expression.Identifier{Name: node.MethodName, NamePos: node.MethodPos}, node.MethodName, node.Args, node.Ellipsis.IsValid()); err != nil {
+			return err // math.hypot(1), "a".pad_start()
 		}
 		c.moduleRead = true // m.f(…): a call of a module's export
 		if err = c.CompileNode(node.Object); err != nil {
@@ -1987,6 +1993,9 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 		if err := c.worldNameCallError(call.Func); err != nil { // defer print("x"), print bound to io.print
 			return err
 		}
+		if err := c.checkCallCount(call.Func, nil, nil, "", call.Args, call.Ellipsis.IsValid()); err != nil {
+			return err
+		}
 		if err = c.CompileNode(call.Func); err != nil {
 			return err
 		}
@@ -2031,6 +2040,9 @@ func (c *Compiler) compileDeferStmt(node *statement.Defer) (err error) {
 		}
 		if err := c.checkModuleRead(&expression.Identifier{Name: call.MethodName, NamePos: call.MethodPos}, call.Object, call.MethodName, false, true, ""); err != nil {
 			return err // defer m.fooo(): a name the module does not export
+		}
+		if err := c.checkCallCount(nil, call.Object, &expression.Identifier{Name: call.MethodName, NamePos: call.MethodPos}, call.MethodName, call.Args, call.Ellipsis.IsValid()); err != nil {
+			return err
 		}
 		c.moduleRead = true // defer m.f(): a deferred call of a module's export
 		if err = c.CompileNode(call.Object); err != nil {

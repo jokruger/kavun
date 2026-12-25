@@ -1117,7 +1117,9 @@ The template is also the **count check**: every call through the table checks th
 the function runs — exactly the arity for a fixed template, at least the arity for a variadic one — and raises
 `wrong_num_arguments` quoting it (`(scaled) expected (n), got (int, int)`). The function indexes its fixed
 arguments unguarded; one whose template names an optional tail (`"(n[, mode])"`) or a gap bounds it itself and
-refuses with `return core.Undefined, core.ErrArgCount`, which the dispatcher reports the same way. So
+refuses with `return core.Undefined, core.ErrArgCount`, which the dispatcher reports the same way. A script calling
+a function of your module by its name, or a member of a value it declared with your type, gets the dispatcher's
+refusal as a compile error; a count only the body refuses is refused when the call runs. So
 `Method.Fn`, `BuiltinFunction.Func` and `BuiltinClosure.Func` assume the dispatcher's floor check: Go code invoking an
 entry calls `Value.CallMember`, `Method.Call`, `BuiltinFunction.Call` or `BuiltinClosure.Call`, never the body
 directly — a body called with fewer arguments indexes past them. A hook with no

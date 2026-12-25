@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T248**
+Next free ID: **T249**
 
 ## 1. Diagnostics and hints
 
@@ -400,6 +400,12 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   `(x + 1) == "a"` is refused too). A probe of all 15 binary operators over 20 builtin types (2026-12-25) found no
   cell whose refusal or result type depends on the value: 412 of 6000 accepted, 216 of them not order. Not probed:
   `in` (the `Contains` hook), unary operators, the compound assignments, module-owned types.
+- **T248** · Compile-time argument-count check for calls of script functions — P-37 refuses a wrong count for a
+  builtin, a builtin module's function and a member of a known type; `f := func(a, b) { … }; f(1)` and a source
+  module's exported function (`geo.area()`) still raise only when they run. The callee is certain only when the name
+  is never assigned again, closures and code further down included, so it needs a scan of the name's whole scope
+  before the first call is compiled; an exported function never changes (P-35) and may need none. The message and
+  the kind are P-37's (`core.ArgCountError` beside `core.StaticMemberCountError`).
 - **T189** · *(type declarations)* Host types declaring their own widenings — a host type's slot accepts only
   that type; a descriptor hook could let `money` accept `decimal` / `int`. Held to P-26: a source type is accepted
   only when every one of its values has exactly one counterpart.
@@ -596,9 +602,6 @@ Proposed while reorganising, where an existing group has an evident gap. None di
   unreachable code, shadowed name, constant condition, a bound member in condition position (the forgotten
   call, provable statically), `&&` / `||` mixing a comparison with a non-bool operand (`100 * (x > 0 || 0.2)`
   answers `100`: `||` answers a bool, and it meets arithmetic).
-- **T155** · *(derived, T020)* compile-time argument-count check for calls whose callee is certain (a builtin,
-  a module function — every name read through a module is resolved at compile time, yet `math.hypot(1)` still
-  raises only when it runs — a never-reassigned script function).
 - **T157** · *(derived, T045 / T046 / T032)* one "world provider" interface — clock, random / `os.uuid_*`,
   environment, tzdata behind one host-supplied object, of which record / replay is an implementation.
 - **T158** · *(derived, benchmarks T097–T100)* missing tasks — text formatting (f-strings, `format`), the

@@ -446,7 +446,8 @@ The argument is required. A function is a test, not a value: it raises, and [`co
 range(1, 10, 2).contains(5)      // => true
 range(1, 10, 2).contains(4)      // => false — not on the progression
 range(1, 10, 2).contains(4, 5)   // => true — set reading: any of them
-range(0, 3).contains()           // Error: wrong_num_arguments
+rg := range(0, 3)
+rg.contains()                    // Error: wrong_num_arguments
 range(1, 10).contains([2, 3])    // Error: invalid_argument_type — hint: to pass several, spread it: r.contains(xs...)
 xs := [2, 3]
 range(1, 10).contains(xs...)      // => true
@@ -513,7 +514,8 @@ test form is [`count_if`](#count_if).
 range(1, 10).count(3)                            // => 1
 range(1, 10).count(1, 3)                         // => 2 — the set reading
 range(0, 5).count_if(func(x) { return x != 0 })  // => 4 — the test form
-range(0, 5).count()                              // Error: wrong_num_arguments
+r := range(0, 5)
+r.count()                                        // Error: wrong_num_arguments
 ```
 
 <a id="count_if"></a>
@@ -648,7 +650,8 @@ range(1, 4).index(2)                             // => 1
 range(1, 4).index(9)                             // Error: not_found
 range(1, 4).index(9, -1)                         // => -1 — only because you asked for it
 range(0, 3).index_if(func(x) { return x != 0 })  // => 1 — the test form
-range(0, 3).index()                              // Error: wrong_num_arguments
+r := range(0, 3)
+r.index()                                        // Error: wrong_num_arguments
 ```
 
 <a id="index_if"></a>

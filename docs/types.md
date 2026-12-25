@@ -172,7 +172,10 @@ type_name(func() { return 1 })           // "function" — uniformly for all fou
 A call with a count the callable does not accept raises `wrong_num_arguments`: a builtin or member quotes its
 parameter list (`(join) expected ([sep]), got (string, string)`), and so does a script function, by its name and
 as its header is written (`(f) expected (a, b), got (int)`, `(g) expected (a, ...rest), got ()`). The `got` part
-lists the types of the arguments passed, never their values.
+lists the types of the arguments passed, never their values. Where the callee is certain — a builtin, a builtin
+module's function, a member of an operand whose one type is known — the wrong count is a compile error of the same
+kind, whose `got` part is the count: `(math.hypot) expected (float p, float q), got 1 argument`
+([language.md § Errors](language.md#errors-and-diagnostics)).
 
 A function is not data, so it has **no equality and no truth value**. As an operand of `==` / `!=` it raises
 `invalid_binary_operator` — except beside `undefined`, the presence test — and a function literal written as such
@@ -425,7 +428,7 @@ gives the call another meaning. The default is a value — a set, a fill — nev
 | the fill of `pad_start(n)` / `pad_end(n)` (+ `_in_place`) | the space | `undefined` |
 
 Every other member of the match family requires its argument — `count()`, `keep()`, `index()`, `contains()`
-raise `wrong_num_arguments`; a test is spelled with the `_if` form (`xs.count_if(is_true)`,
+are refused with `wrong_num_arguments`; a test is spelled with the `_if` form (`xs.count_if(is_true)`,
 `s.remove_if(c => c.is_space())`). Optional arguments outside the match family — `join([sep])`,
 `first([default])`, … — are not defaults of this kind.
 
@@ -437,7 +440,7 @@ raise `wrong_num_arguments`; a test is spelled with the `_if` form (`xs.count_if
 "7".pad_start(3, '0')                    // "007"
 "7".pad_end(3)                           // "7  "
 [1].pad_end(3)                           // [1, undefined, undefined]
-[1, 2].count()                           // raises wrong_num_arguments
+[1, 2].count()                           // compile error: wrong_num_arguments (raised by the run on an untyped xs)
 ```
 
 ## Implicit conversion: the widening table
@@ -524,7 +527,7 @@ answer the same value or raise the same error. A type without the member has no 
 raises — a module-owned type as much as a builtin one — except where the free form is the only spelling: `record`,
 and an embedder type's own hooks (see
 [extending_types.md](extending_types.md)). The default slot is the member's alone
-(`int("12x", -1)` raises `wrong_num_arguments`). Every conversion member has the same `([default])` interface on
+(`int("12x", -1)` is a compile error, `wrong_num_arguments`). Every conversion member has the same `([default])` interface on
 every type, so code holding a value of unknown type can call it without a type check; a total conversion takes the
 default and never uses it. Text → `time` / `date` reads the canonical grammar both ways — `s.time([default])` ≡
 `time(s)` — and reading under a **layout** is its own member, `s.parse_time(layout[, default])` /

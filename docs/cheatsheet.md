@@ -525,7 +525,7 @@ Common runtime error kinds (from `e.kind()` / error messages, full list in [lang
 | Kind | Means |
 | ---- | ----- |
 | `invalid_binary_operator` | operator not supported for the given types |
-| `wrong_num_arguments` | call arg count doesn't match the function |
+| `wrong_num_arguments` | call arg count doesn't match the function; a compile error for a builtin, a builtin module's function or a member of a known type (`len()`, `math.hypot(1)`, `"a".pad_start()`) |
 | `not_callable` | tried to call a non-function value |
 | `unresolved reference` | variable not declared |
 | `'x' is not declared` | `=`, `?=`, `+=`, `++` on a name no scope declares (compile error) — declare it: `x := …` |

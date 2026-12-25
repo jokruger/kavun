@@ -2737,6 +2737,12 @@ frame is shown, at the call that entered the next one — a deferred call's at i
 
   The `got` part lists the types of the arguments passed, never their values: `got ()` for none, and past eight
   the count of the others (`got (int, int, int, int, int, int, int, int, …, 492 more)`).
+
+  When the callee is certain, the wrong count is a compile error instead, and the `got` part is the count: a builtin
+  called by its name (`len()`), a builtin module's function (`math.hypot(1)`: `(math.hypot) expected (float p, float q),
+  got 1 argument`), a member of an operand whose one type is known (`"ab".pad_start()`, `date d; d.month(1)`). A script
+  function, a function held in a variable, a member of an untyped operand, a soft call and a call that spreads its last
+  argument (`min(xs...)`) are counted when they run.
 - `not_callable: type T is not callable` - tried to call a non-function value
 - `unresolved reference 'x'` - variable not declared
 - `'x' is not declared` - `=`, `?=`, a compound assignment or `++`/`--` on a name no scope declares (a compile

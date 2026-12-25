@@ -171,7 +171,8 @@ func arraySplice(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // xs := [2, 3]
 // [1, 2, 3, 2, 3].remove(xs...)              // => [1] — the caller spreads
 // [1, 0, undefined, "", 2].remove_if(func(x) { return !is_true(x) })   // => [1, 2] — the test form
-// [1, 2].remove()                            // Error: wrong_num_arguments
+// ys := [1, 2]
+// ys.remove()                                // Error: wrong_num_arguments
 // [].remove(func(x) { return x > 1 })        // Error: invalid_argument_type — the test form is remove_if
 // ```
 //
@@ -192,7 +193,8 @@ func arrayRemove(vm VM, v Value, _ member.ID, args []Value) (Value, error) {
 // [1, 2, 1, 3].keep(1, 3)      // => [1, 1, 3]
 // [[1], 2, [1]].keep([1])      // => [[1], [1]] — an array is one element
 // [0, 1, "", "a"].keep_if(is_true)   // => [1, "a"] — the test form
-// [1, 2].keep()                // Error: wrong_num_arguments
+// xs := [1, 2]
+// xs.keep()                    // Error: wrong_num_arguments
 // ```
 //
 //kavun:member keep pure func(any x, any ...more) array
@@ -251,7 +253,8 @@ func arrayKeepIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // [1, 2, 3, 4].separate(2, 4)                 // => [[2, 4], [1, 3]]
 // [[1], 2, [1]].separate([1])                 // => [[[1], [1]], [2]] — an array is one element
 // [].separate(1)                              // => [[], []]
-// [1].separate()                              // Error: wrong_num_arguments
+// xs := [1]
+// xs.separate()                               // Error: wrong_num_arguments
 // [1].separate(func(x) { return x > 0 })      // Error: invalid_argument_type — the test form is separate_if
 // ```
 //
@@ -292,7 +295,8 @@ func arraySeparateIf(vm VM, v Value, id member.ID, args []Value) (Value, error) 
 // [1, 2].contains(1, [2])            // => true — 1 occurs
 // [1, 2, 3].contains(range(2, 4))    // => false — a range is one element too
 // [0, undefined, 1].any(is_true)     // => true — the test form
-// [1, 2].contains()                  // Error: wrong_num_arguments
+// xs := [1, 2]
+// xs.contains()                      // Error: wrong_num_arguments
 // [].contains(func(x) { return x })  // Error: invalid_argument_type — the test form is contains_if
 // ```
 //
@@ -380,7 +384,8 @@ func arrayContainsOnlyIf(vm VM, v Value, id member.ID, args []Value) (Value, err
 // [1, 2, 1, 3].count(1, 3)           // => 3 — a set
 // [[1, 2], 1, [1, 2]].count([1, 2])  // => 2 — an array is one element
 // [1, 0, undefined, "", 2].count_if(is_true)   // => 2 — the test form
-// [1, 2].count()                     // Error: wrong_num_arguments
+// xs := [1, 2]
+// xs.count()                         // Error: wrong_num_arguments
 // ```
 //
 //kavun:member count pure func(any x, any ...more) int
@@ -444,7 +449,8 @@ func arrayCountIf(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // ["", 0, "x"].any(is_true)                   // => true
 // [].any(is_true)                             // => false
 // [1, 2].any(2)                               // Error: invalid_argument_type — the value form is contains
-// [1, 2].any()                                // Error: wrong_num_arguments
+// xs := [1, 2]
+// xs.any()                                    // Error: wrong_num_arguments
 // ```
 //
 //kavun:member any pure func(function pred) bool
@@ -498,7 +504,8 @@ func arrayNone(vm VM, v Value, id member.ID, args []Value) (Value, error) {
 // 9 in [1, 2]                    // => false — the membership test
 // [[1, 2], [3, 4]].index([3, 4]) // => 1 — an array is one element
 // [0, undefined, "", 7, 0].index_if(is_true)   // => 3 — the test form
-// [1, 2].index()                 // Error: wrong_num_arguments
+// xs := [1, 2]
+// xs.index()                     // Error: wrong_num_arguments
 // [].index(func(x) { return x > 1 })   // Error: invalid_argument_type — the test form is index_if
 // ```
 //

@@ -802,8 +802,9 @@ dict({a: 1, b: 2, c: 3}).remove("a", "c")        // => dict({"b": 2})
 dict({a: 1}).remove("zz")                        // => dict({"a": 1}) — absent, no-op
 dict({a: 1, b: 2, c: 3}).keep("a", "c")        // => dict({"a": 1, "c": 3})
 
-dict({a: 1}).keep()      // Error: wrong_num_arguments
-dict({a: 1}).remove()      // Error: wrong_num_arguments
+d := dict({a: 1})
+d.keep()                 // Error: wrong_num_arguments
+d.remove()                 // Error: wrong_num_arguments
 ```
 
 The `_in_place` twins mutate the receiver and return it; on a frozen dict they raise `not_mutable`.
