@@ -275,14 +275,13 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
   JSON). `json.decode` covers the structured reading today.
 - **T052** · `quote()` / `unquote()` on string / runes — the escape grammar is the decision (Go's, Kavun's
   literal syntax, JSON's).
-- **T053** · `bytes.hex()` / `bytes.base64()` members.
 - **T054** · Arbitrary-radix integer formatting (base 32 / 36) — a format-spec tail or an `int` member, not a
   module function.
 - **T203** · Reading integer text in another base — an explicit reader on the text types (`s.parse_int(base)`-style,
   as `parse_time(layout)` reads a layout); `int(s)` stays strict decimal (no `0x` / `0o` / `0b`, no underscores),
   since a conversion reads data, never literal syntax. Pairs with T054's formatting side.
-- **T055** · Numeric members, the remaining half — `int.pow()` / `int.sqrt()` (float and decimal have them), a
-  completeness review across `int` / `float` / `decimal`, and the `math` module's positive shape.
+- **T055** · Numeric members — a completeness review across `int` / `float` / `decimal`. Decided: no `int.sqrt()`
+  (`10.sqrt()` could mean 3 or 3.16…; `n.float().sqrt()` says which).
 - **T056** · `time` / `date` predicates — `is_weekend()`, `is_weekday()` (`weekday()` answers a
   `calendar.weekday`), `is_holiday(cal)` given a holiday calendar (T150).
 - **T057** · Week-based directives in time / date parse layouts (`%G %V %u %w %C`) — refused on input today.
@@ -582,9 +581,6 @@ Proposed while reorganising, where an existing group has an evident gap. None di
   `stddev()`, `min_max()` — exact on decimals.
 - **T148** · *(derived, T051 / T052)* one `parse_value()` — "parse a Kavun literal" for any type — instead of a
   `parse_<type>` member per type; shares its grammar decision with `quote` / `unquote`.
-- **T149** · *(derived, T053)* the decoding direction — text → `bytes` from hex / base64 as members too, or
-  neither: settle against the module-map rule "no module function duplicating a type member" (`hex`, `base64`
-  modules exist).
 - **T150** · *(derived, T056 / T094)* a business calendar — `is_holiday(cal)` presupposes a holiday-calendar value:
   `is_business_day(cal)`, `add_business_days(n, cal)`, `next_business_day(cal)`, business-day rolling rules;
   none exists today. Its home is the `calendar` module (its enums: month, weekday, frequency, month_step).

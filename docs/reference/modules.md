@@ -12,7 +12,7 @@
 | [hex](modules/hex.md) | importable by default | Hexadecimal encoding and decoding of bytes. |
 | [io](modules/io.md) | needs a grant | The script's console: print, write and read on the VM's standard streams. |
 | [json](modules/json.md) | importable by default | JSON encoding and decoding of Kavun values. |
-| [math](modules/math.md) | importable by default | Constants, trigonometry and the special functions. |
+| [math](modules/math.md) | importable by default | Constants, trigonometry, the special functions and floating-point tools. |
 | [os](modules/os.md) | needs a grant | The process and its environment: arguments, exit, environment variables, identity, the working directory. |
 | [path](modules/path.md) | importable by default | Path TEXT with the host's separator — joining, splitting, cleaning. |
 | [rand](modules/rand.md) | importable by default | Pseudo-random numbers as a value. |

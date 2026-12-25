@@ -8,7 +8,7 @@ import (
 	"github.com/jokruger/kavun/errs"
 )
 
-// Constants, trigonometry and the special functions.
+// Constants, trigonometry, the special functions and floating-point tools.
 //
 // A numeric operation that `decimal` has is a **float member** instead — `x.sqrt()`, `x.pow(y)`, `x.exp()`, `x.ln()`,
 // `x.log2()`, `x.log10()`, `x.round(n, mode)` and its twins, `x.copy_sign(y)`, `x.quo_rem(y)`, … (see
@@ -27,12 +27,13 @@ import (
 //
 // The constants are the numeric constants [`pi`](#pi), [`e`](#e), [`phi`](#phi), their square roots and the
 // logarithms [`ln2`](#ln2), [`log2e`](#log2e), [`ln10`](#ln10), [`log10e`](#log10e); the float bounds
-// [`max_float64`](#max_float64), [`smallest_nonzero_float64`](#smallest_nonzero_float64) and their 32-bit pair; and
-// the integer bounds, [`max_int64`](#max_int64) / [`min_int64`](#min_int64) down to the 8-bit pair.
+// [`max_float64`](#max_float64), [`smallest_nonzero_float64`](#smallest_nonzero_float64) and their 32-bit pair; the
+// float sentinels [`inf`](#inf), [`neg_inf`](#neg_inf) and [`nan`](#nan); and the integer bounds,
+// [`max_int64`](#max_int64) / [`min_int64`](#min_int64) down to the 8-bit pair.
 //
 // **Arguments.** A `float` parameter (`x`, `frac`) takes a `float`, an `int` exactly representable as a float
 // (|n| ≤ 2^53), a `byte` or a `bool`; a `decimal` raises — write `x.float()`, the conversion is lossy — and so does
-// text (`float(s)`). An `int` parameter (`n`, `exp`, `sign`) takes an `int`, a `byte` or a `bool`; a `float`, a
+// text (`float(s)`). An `int` parameter (`n`, `exp`) takes an `int`, a `byte` or a `bool`; a `float`, a
 // `decimal` and text raise whatever their value. See [the parameter decides the
 // role](kavun:doc/stdlib#the-parameter-decides-the-role).
 //
@@ -44,8 +45,8 @@ import (
 // math.sin(1.5d)         // Error: invalid_argument_type
 // math.sin(1.5d.float()) // => 0.9974949866040544
 // math.sin(1 << 60)      // Error: invalid_value
-// math.pow10(2)          // => 100.0
-// math.pow10(2.0)        // Error: invalid_argument_type
+// math.ldexp(1.0, 3)     // => 8.0
+// math.ldexp(1.0, 3.0)   // Error: invalid_argument_type
 // ```
 //
 // **Failures.** An argument the parameter does not read raises kind `invalid_argument_type`; an `int` past 2^53 for
@@ -53,17 +54,15 @@ import (
 // result that would be NaN or ±Inf raises `invalid_value` naming the function — whatever the cause, an argument
 // outside the domain, an overflow or a NaN/±Inf argument — exactly as the [`float`](kavun:type/float) members and
 // operators do; there is no trailing default. An underflow to zero is a valid result, and so is a finite result from
-// a ±Inf argument (`math.atan(math.inf(1))` is π/2). [`nan()`](#nan) and
-// [`inf(sign)`](#inf) construct the sentinels on purpose and answer them.
+// a ±Inf argument (`math.atan(math.inf)` is π/2).
 //
 // ```go
 // math := import("math")
 // math.acos(2.0)        // Error: invalid_value
 // math.atanh(1.0)       // Error: invalid_value
-// math.exp2(2000.0)     // Error: invalid_value
-// math.sin(math.inf(1)) // Error: invalid_value
-// math.exp2(-2000.0)    // => 0.0
-// math.inf(1).is_inf()  // => true
+// math.cosh(1000.0)     // Error: invalid_value
+// math.sin(math.inf)    // Error: invalid_value
+// math.ldexp(1.0, -2000) // => 0.0
 // ```
 //
 //kavun:module math id=value.ModuleMath pure
@@ -193,6 +192,45 @@ var constMaxFloat64 = core.FloatValue(math.MaxFloat64)
 //kavun:const float smallest_nonzero_float64
 var constSmallestNonzeroFloat64 = core.FloatValue(math.SmallestNonzeroFloat64)
 
+// Positive infinity, the value of `float("inf")`: above every other `float`.
+//
+// ```go
+// math := import("math")
+// math.inf == float("inf")          // => true
+// math.inf > math.max_float64       // => true
+// ```
+//
+//kavun:const float inf
+var constInf = core.FloatValue(math.Inf(1))
+
+// Negative infinity, the value of `float("-inf")`: below every other `float` but NaN.
+//
+// `-math.inf` raises, as every arithmetic whose result is infinite does.
+//
+// ```go
+// math := import("math")
+// math.neg_inf == float("-inf")     // => true
+// math.neg_inf < -math.max_float64  // => true
+// -math.inf                         // Error: invalid_value
+// ```
+//
+//kavun:const float neg_inf
+var constNegInf = core.FloatValue(math.Inf(-1))
+
+// NaN, "not a number", the value of `float("nan")`.
+//
+// It equals itself and orders below every other `float` (see
+// [total-order comparisons](kavun:type/float#total-order-comparisons)).
+//
+// ```go
+// math := import("math")
+// math.nan.is_nan()                 // => true
+// math.nan == math.nan              // => true
+// ```
+//
+//kavun:const float nan
+var constNaN = core.FloatValue(math.NaN())
+
 // Answer `frac * 2**exp`.
 //
 // `frac` is a `float` and `exp` is an `int`.
@@ -292,33 +330,6 @@ func mathIlogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
 		return core.Undefined, err
 	}
 	return core.IntValue(int64(math.Ilogb(f1))), nil
-}
-
-// Answer 10 to the power `n`.
-//
-// `n` is an `int`.
-//
-//kavun:fn pow10 slot=6 pure func(int n) float
-func mathPow10(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, err := core.IntArg("math.pow10", "n", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatResult("math.pow10", math.Pow10(int(i1)))
-}
-
-// Answer positive infinity for `sign >= 0`, negative infinity otherwise.
-//
-// `sign` is an `int`. It constructs the sentinel on purpose, like `float("inf")` — it is not a computation, so the
-// NaN/±Inf result check does not apply.
-//
-//kavun:fn inf slot=0 pure func(int sign) float
-func mathInf(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	i1, err := core.IntArg("math.inf", "sign", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatValue(math.Inf(int(i1))), nil
 }
 
 // Answer the arc cosine of `x`.
@@ -470,19 +481,6 @@ func mathErfc(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.FloatResult("math.erfc", math.Erfc(f1))
 }
 
-// Answer 2 to the power `x`.
-//
-// `x` is a `float`.
-//
-//kavun:fn exp2 slot=3 pure func(float x) float
-func mathExp2(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.exp2", "x", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatResult("math.exp2", math.Exp2(f1))
-}
-
 // Answer `e**x - 1`, precise for small `x`.
 //
 // `x` is a `float`.
@@ -546,19 +544,6 @@ func mathLog1p(vm core.VM, args []core.Value) (ret core.Value, err error) {
 		return core.Undefined, err
 	}
 	return core.FloatResult("math.log1p", math.Log1p(f1))
-}
-
-// Answer the binary exponent of `x`, as a `float`.
-//
-// `x` is a `float`.
-//
-//kavun:fn logb slot=12 pure func(float x) float
-func mathLogb(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.logb", "x", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatResult("math.logb", math.Logb(f1))
 }
 
 // Answer the sine of `x`.
@@ -656,23 +641,6 @@ func mathAtan2(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.FloatResult("math.atan2", math.Atan2(f1, f2))
 }
 
-// Answer the positive difference `max(x - y, 0)`.
-//
-// `x` and `y` are `float`s.
-//
-//kavun:fn dim slot=8 pure func(float x, float y) float
-func mathDim(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.dim", "x", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	f2, err := core.FloatArg("math.dim", "y", args[1])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatResult("math.dim", math.Dim(f1, f2))
-}
-
 // Answer `sqrt(p*p + q*q)`.
 //
 // `p` and `q` are `float`s.
@@ -690,23 +658,6 @@ func mathHypot(vm core.VM, args []core.Value) (ret core.Value, err error) {
 	return core.FloatResult("math.hypot", math.Hypot(f1, f2))
 }
 
-// Answer the next representable float after `x` toward `y`.
-//
-// `x` and `y` are `float`s.
-//
-//kavun:fn next_after slot=10 pure func(float x, float y) float
-func mathNextafter(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.next_after", "x", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	f2, err := core.FloatArg("math.next_after", "y", args[1])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatResult("math.next_after", math.Nextafter(f1, f2))
-}
-
 // Answer the IEEE 754 remainder of `x / y`.
 //
 // `x` and `y` are `float`s.
@@ -722,14 +673,4 @@ func mathRemainder(vm core.VM, args []core.Value) (ret core.Value, err error) {
 		return core.Undefined, err
 	}
 	return core.FloatResult("math.remainder", math.Remainder(f1, f2))
-}
-
-// Answer a NaN value.
-//
-// It constructs the sentinel on purpose, like `float("nan")` — it is not a computation, so the NaN/±Inf result check
-// does not apply.
-//
-//kavun:fn nan slot=1 pure func() float
-func mathNaN(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	return core.FloatValue(math.NaN()), nil
 }

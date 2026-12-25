@@ -751,7 +751,7 @@ func TestSignedCompile(t *testing.T) {
 		require.NoError(t, PrintInfo(&out, bytes.NewReader(data), signer))
 		return out.String()
 	}
-	core := "core version:  20.0 (this engine: 20.0)\nhost version:  0.0 (this process: 0.0)\n"
+	core := "core version:  21.0 (this engine: 21.0)\nhost version:  0.0 (this process: 0.0)\n"
 	rest := "imports:       math\nbindings:      (none)\n"
 	require.Equal(t, core+"signed:        yes (not checked: no key)\n"+rest, info(signedData, nil))
 	require.Equal(t, core+"signed:        yes, signature valid\n"+rest, info(signedData, key))
@@ -1850,7 +1850,7 @@ func TestDocLookup(t *testing.T) {
 	require.True(t, strings.HasPrefix(out, "# module/math\n"), out[:100])
 	require.True(t, strings.Contains(out, "**Pure** — importable by default.") && strings.Contains(out, "\n## Functions\n") &&
 		strings.Contains(out, "\n## Constants\n") && strings.Contains(out, "\n### `float pi`\n"), "math's page")
-	require.True(t, strings.Contains(out, "\n## Constants\n\n- `float e`\n- `float ln10`\n"), "math's constants index")
+	require.True(t, strings.Contains(out, "\n## Constants\n\n- `float e`\n- `float inf`\n- `float ln10`\n"), "math's constants index")
 
 	// a plain name that names a builtin, a type or a module: those in full, then the other entries of that name in
 	// one line; a name naming none of them: every entry in full, no such line

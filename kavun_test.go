@@ -2313,6 +2313,30 @@ func TestByte(t *testing.T) {
 
 func TestInteger(t *testing.T) {
 	t.Parallel()
+	t.Run("pow", func(t *testing.T) {
+		expectRun(t, `out = [2.pow(10), 2.pow(62), (-2).pow(63), (-3).pow(3), 3.pow(39), 7.pow(1), 7.pow(0), 0.pow(0), 0.pow(5), 7.pow(true), 2.pow(byte(3))]`, nil,
+			ARR{1024, int64(1) << 62, int64(math.MinInt64), -27, int64(4052555153018976267), 7, 1, 1, 0, 7, 8})
+		// a base of 0, 1 or -1 never overflows, however large the exponent
+		expectRun(t, `n := import("math").max_int; out = [0.pow(n), 1.pow(n), (-1).pow(n), (-1).pow(n - 1)]`, nil, ARR{0, 1, -1, 1})
+		expectRun(t, `m := import("math"); out = [m.max_int.pow(1), m.min_int.pow(1), m.min_int.pow(0)]`, nil, ARR{int64(math.MaxInt64), int64(math.MinInt64), 1})
+		// the same answer as repeated multiplication, and an overflow exactly where it overflows
+		for base := int64(-12); base <= 12; base++ {
+			want, ok := int64(1), true
+			for n := 0; n <= 66 && ok; n++ {
+				expectRun(t, fmt.Sprintf(`out = (%d).pow(%d)`, base, n), nil, want)
+				if want, ok = core.IntMulChecked(want, base); !ok {
+					expectError(t, fmt.Sprintf(`out = (%d).pow(%d)`, base, n+1), nil, "invalid_value: int overflow")
+				}
+			}
+		}
+		expectError(t, `out = 2.pow(import("math").max_int)`, nil, "invalid_value: int overflow")
+		expectError(t, `out = import("math").min_int.pow(2)`, nil, "invalid_value: int overflow")
+		// a power that is not an int is a float's
+		expectErrorHint(t, `out = 2.pow(-1)`, nil, "invalid_value: (pow) argument exponent must not be negative, got -1", "a negative power is a float: x.float().pow(y)")
+		expectError(t, `out = 1.pow(-1)`, nil, "invalid_value: (pow) argument exponent must not be negative")
+		expectError(t, `out = 0.pow(-1)`, nil, "division_by_zero")
+		expectError(t, `out = 2.pow(0.5)`, nil, "invalid_argument_type: (pow) argument exponent expects type int, got float")
+	})
 	var v core.Value
 
 	expectRun(t, `out = 5`, nil, 5)
@@ -5355,8 +5379,8 @@ func TestJSONEncode(t *testing.T) {
 		expectRun(t, j+`out = [json.decode(json.encode(3.0)) is float, json.decode(json.encode(3)) is int, json.decode(json.encode([1e20, 2.0])) == [1e20, 2.0]]`, nil,
 			ARR{true, true, true})
 		expectRun(t, j+`out = json.encode({a: 1.0, b: [2.0]}, 1).string()`, nil, "{\n \"a\": 1.0,\n \"b\": [\n  2.0\n ]\n}")
-		expectError(t, j+`math := import("math"); json.encode([math.inf(1)])`, nil, "json_encoding: [0]: float Inf has no JSON representation")
-		expectError(t, j+`math := import("math"); json.encode({a: math.nan()})`, nil, "json_encoding: .a: float NaN has no JSON representation")
+		expectError(t, j+`math := import("math"); json.encode([math.inf])`, nil, "json_encoding: [0]: float Inf has no JSON representation")
+		expectError(t, j+`math := import("math"); json.encode({a: math.nan})`, nil, "json_encoding: .a: float NaN has no JSON representation")
 	})
 	t.Run("compact", func(t *testing.T) {
 		expectRun(t, j+`out = json.encode({b: [1, 2.0, {}], a: "x"}).string()`, nil, `{"a":"x","b":[1,2.0,{}]}`)
@@ -24604,7 +24628,7 @@ func TestFunctionIsSame(t *testing.T) {
 		expectRun(t, `mk := func(n) { return func() { return n } }; out = mk(1).is_same(mk(1))`, opts, false)
 		expectRun(t, `f := func() { fs := []; for i := 0; i < 2; i++ { j := i; fs = fs.push(func() { return j }) }; return fs }; fs := f(); out = [fs[0].is_same(fs[1]), fs[0].is_same(fs[0])]`, opts, ARR{false, true})
 		// builtins and module functions
-		expectRun(t, `math := import("math"); out = [len.is_same(len), len.is_same(min), math.cbrt.is_same(import("math").cbrt), math.cbrt.is_same(math.exp2)]`, opts, ARR{true, false, true, false})
+		expectRun(t, `math := import("math"); out = [len.is_same(len), len.is_same(min), math.cbrt.is_same(import("math").cbrt), math.cbrt.is_same(math.sin)]`, opts, ARR{true, false, true, false})
 		// host closures: the same value only
 		expectRun(t, `out = [clamp.is_same(clamp), clamp.is_same(clamp2)]`, opts, ARR{true, false})
 		// bound members: the same member on an equal receiver
@@ -24950,7 +24974,7 @@ func TestModuleValue(t *testing.T) {
 	// optimizer's speculative fold neither folds it into a value nor fails the compile
 	for _, o := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
 		expectError(t, `math := import("math"); out = math.acos(2.0)`, Opts().Optimize(o), "invalid_value: (math.acos) the result is not a number")
-		expectError(t, `out = import("math").exp2(2000.0) + 1`, Opts().Optimize(o), "invalid_value: (math.exp2) the result is infinite")
+		expectError(t, `out = import("math").cosh(1000.0) + 1`, Opts().Optimize(o), "invalid_value: (math.cosh) the result is infinite")
 		expectRun(t, `math := import("math"); out = math.acos(1.0) + math.hypot(3, 4)`, Opts().Optimize(o), 5.0)
 	}
 
@@ -28080,7 +28104,11 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B5a/sqrt int`, "m := import(\"math\")\nx := m.sqrt(2)", mistakeCompile, `use the float member x.sqrt() (an int: x.float().sqrt())`},
 		{`tableB/B5/abs`, "m := import(\"math\")\nx := m.abs(-1.5)", mistakeCompile, `use the member x.abs()`},
 		{`tableB/B5/abs int`, "m := import(\"math\")\nx := m.abs(-2)", mistakeCompile, `use the member x.abs()`},
-		{`tableB/B5b/pow`, "m := import(\"math\")\nx := m.pow(2.0, 3.0)", mistakeCompile, `use the float member x.pow(y) (an int: x.float().pow(y))`},
+		{`tableB/B5b/pow`, "m := import(\"math\")\nx := m.pow(2.0, 3.0)", mistakeCompile, `use the member x.pow(y) (a fractional power of an int: x.float().pow(y))`},
+		{`tableB/B5f/exp2`, "m := import(\"math\")\nx := m.exp2(3.0)", mistakeCompile, `use the float member: 2.0.pow(x), 10.0.pow(x)`},
+		{`tableB/B5f/pow10`, "m := import(\"math\")\nx := m.pow10(3)", mistakeCompile, `use the float member: 2.0.pow(x), 10.0.pow(x)`},
+		{`tableB/B5g/nextafter`, "m := import(\"math\")\nx := m.nextafter(1.0, 2.0)", mistakeCompile, `use the float members x.next_up() / x.next_down()`},
+		{`tableB/B5g/next_after`, "m := import(\"math\")\nx := m.next_after", mistakeCompile, `use the float members x.next_up() / x.next_down()`},
 		{`tableB/B5c/round`, "m := import(\"math\")\nx := m.round(1.5)", mistakeCompile, `use the float member x.round(n, mode) (an int is already whole)`},
 		{`tableB/B5d/log`, "m := import(\"math\")\nx := m.log(2.0)", mistakeCompile, `use the float members x.ln(), x.log2(), x.log10() (an int: x.float().ln())`},
 		{`tableB/B5e/exp`, "m := import(\"math\")\nx := m.exp()", mistakeCompile, `use the float member x.exp() (an int: x.float().exp())`},
@@ -28726,6 +28754,7 @@ var situationalMistakes = []struct {
 	{"situational/int parameter, text that is no int has none", `x := "ab".repeat("2.0")`, errs.KindInvalidArgumentType, ""},
 	{"situational/int parameter, a bool runs", "x := \"ab\".repeat(true)\nrequire(x == \"ab\", x)", mistakeRuns, ""},
 	{"situational/float parameter, text", `x := import("math").cbrt("27")`, errs.KindInvalidArgumentType, "convert explicitly: float(s)"},
+	{"situational/int pow, negative exponent", `x := 2.pow(-1)`, errs.KindInvalidValue, "a negative power is a float: x.float().pow(y)"},
 	{"situational/float parameter, inf text has none", `x := (2.0).pow("inf")`, errs.KindInvalidArgumentType, ""},
 	{"situational/float parameter, a decimal has none", `x := (2.0).pow(1d)`, errs.KindInvalidArgumentType, ""},
 	{"situational/decimal parameter, text", `x := (1d).clamp(0, "0.5")`, errs.KindInvalidArgumentType, "convert explicitly: decimal(s)"},
@@ -30081,7 +30110,9 @@ func TestHintAdvice(t *testing.T) {
 		"B4a":        `json := import("json"); s := "{\"b\": [1]}"; x := json.encode(json.decode(s), 2); require(x == b"{\n  \"b\": [\n    1\n  ]\n}", x)`,
 		"B5":         `x := [(-1.5).abs(), (-2).abs()]`, // the math rows: a float AND an int (a float member: convert first)
 		"B5a":        `x := [(2.0).sqrt(), (2).float().sqrt()]`,
-		"B5b":        `x := [(2.0).pow(3.0), (2).float().pow(3)]`,
+		"B5b":        `x := [(2.0).pow(3.0), (2).pow(3), (2).float().pow(0.5)]`,
+		"B5f":        `n := 3; x := [2.0.pow(n), 10.0.pow(n)]; require(x == [8.0, 1000.0], x)`,
+		"B5g":        `x := [(1.0).next_up(), (1.0).next_down()]`,
 		"B5c":        `n := 2; x := [(1.25).round(1, rounding.half_up), n]`, // an int is already whole: used as it is
 		"B5d":        `x := [(2.0).ln(), (2.0).log2(), (2.0).log10(), (2).float().ln()]`,
 		"B5e":        `x := [(1.0).exp(), (1).float().exp()]`,
@@ -30411,9 +30442,10 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`x := "ab".repeat(int("2")); require(x == "abab", x)`, `x := [0].pad_start(int(u"3")); require(x.len() == 3, x)`,
 			`x := range(0, int("3")); require(x == 0..3, x)`, `x := date({year: int("2024"), month: 1, day: 1}); require(x == d"2024-01-01", x)`,
 		},
-		"convert explicitly: int(f)":   {`x := "ab".pad_start(int(4.0)); require(x == "  ab", x)`, `x := 0..int(3.0); require(x == range(0, 3), x)`},
-		"convert explicitly: int(n)":   {`x := [1, 2, 3].slice(int(1d)); require(x == [2, 3], x)`},
-		"convert explicitly: float(s)": {`x := import("math").cbrt(float("27")); require(x == 3.0, x)`},
+		"convert explicitly: int(f)":                    {`x := "ab".pad_start(int(4.0)); require(x == "  ab", x)`, `x := 0..int(3.0); require(x == range(0, 3), x)`},
+		"convert explicitly: int(n)":                    {`x := [1, 2, 3].slice(int(1d)); require(x == [2, 3], x)`},
+		"a negative power is a float: x.float().pow(y)": {`x := 2.float().pow(-1); require(x == 0.5, x)`},
+		"convert explicitly: float(s)":                  {`x := import("math").cbrt(float("27")); require(x == 3.0, x)`},
 		"convert explicitly: decimal(s)": {
 			`x := (1d).clamp(0, decimal("0.5")); require(x == 0.5d, x)`,
 			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, import("fin").timing.arrears, 2, rounding.half_even); require(x == -483.32d, x)`,

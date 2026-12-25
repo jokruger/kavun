@@ -143,7 +143,7 @@ func FloatValue(f float64) Value {
 //
 // ## NaN and Inf values
 //
-// The sentinels arrive from parses, from hosts and from the explicit constructors `math.nan()` / `math.inf(sign)`,
+// The sentinels arrive from parses, from hosts and from the constants `math.inf` / `math.neg_inf` / `math.nan`,
 // never from Kavun arithmetic, a float member or a `math` computation:
 //
 // ```go

@@ -904,6 +904,7 @@ var intMethods = []Method{
 	members.Sign:           NewPureMethod("()", intSign).WithResult("int"),
 	members.IsNaN:          NewPureMethod("()", intIsNaN).WithResult("bool"),
 	members.IsInf:          NewPureMethod("()", intIsInf).WithResult("bool"),
+	members.Pow:            NewPureMethod("(int exponent)", intPow).WithResult("int"),
 	members.TimeMs:         NewPureMethod("([time ?default])", intTimeMs).WithResult("time ?value"),
 	members.TimeMicro:      NewPureMethod("([time ?default])", intTimeMicro).WithResult("time ?value"),
 	members.TimeNano:       NewPureMethod("([time ?default])", intTimeNano).WithResult("time ?value"),

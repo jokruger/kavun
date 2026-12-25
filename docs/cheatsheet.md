@@ -588,7 +588,7 @@ Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `js
 
 ```go
 io := import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
-math := import("math");   math.hypot(3, 4)  // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt()
+math := import("math");   math.hypot(3, 4)  // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt(); an int has pow: 2.pow(10)
 re := import("regex");    regex(f"^{re.escape(s)}$"); re.date.match_all(text)  // bound as re: regex(s) stays the conversion
 json := import("json");   json.encode({a: 1}); json.encode(v, 2)  // compact / indented (0…255); json.decode(s): one value, strict
 clock := import("clock"); clock.now()  // durations are int members: 30.seconds(), d.in_hours(), "1h".nanoseconds()

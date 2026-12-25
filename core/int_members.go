@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"math"
 	"time"
 
@@ -387,6 +388,63 @@ func intAbs(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 		return IntValue(-i), nil
 	}
 	return v, nil
+}
+
+// Raise the value to the integer `exponent`.
+//
+// ```go
+// 2.pow(10)       // => 1024
+// (-2).pow(63)    // => -9223372036854775808 — the smallest int
+// 0.pow(0)        // => 1
+// 2.pow(63)       // Error: invalid_value: int overflow
+// 2.pow(-1)       // Error: invalid_value — a reciprocal is not an int
+// 0.pow(-1)       // Error: division_by_zero
+// ```
+//
+// A negative or fractional power is a `float`'s: convert first.
+//
+// ```go
+// 2.float().pow(-1)     // => 0.5
+// 2.float().pow(0.5)    // => 1.4142135623730951
+// 2.pow(0.5)            // Error: invalid_argument_type
+// ```
+//
+//kavun:member pow pure func(int exponent) int
+func intPow(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	exp, err := IntArg(name, "exponent", args[0])
+	if err != nil {
+		return Undefined, err
+	}
+	base := int64(v.Data)
+	if exp < 0 {
+		if base == 0 { // the reciprocal of zero, reported as float and decimal report it
+			return Undefined, errs.NewDivisionByZeroError()
+		}
+		e := errs.NewInvalidValueError(fmt.Sprintf("(%s) argument exponent must not be negative, got %d", name, exp))
+		e.Hint = func() string { return "a negative power is a float: x.float().pow(y)" }
+		return Undefined, e
+	}
+	// by squaring; the base is squared only while a factor of it is still to come, so an overflow of the square is an
+	// overflow of the result
+	res, ok := int64(1), true
+	for {
+		if exp&1 == 1 {
+			if res, ok = IntMulChecked(res, base); !ok {
+				break
+			}
+		}
+		if exp >>= 1; exp == 0 {
+			break
+		}
+		if base, ok = IntMulChecked(base, base); !ok {
+			break
+		}
+	}
+	if !ok {
+		return Undefined, errs.NewInvalidValueError("int overflow")
+	}
+	return IntValue(res), nil
 }
 
 // --- durations (helpers in tools.go): build in a unit, read in a unit, render

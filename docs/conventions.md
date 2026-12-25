@@ -810,7 +810,9 @@ way a `b"..."` bytes literal is immune to reassigning `byte` — see
   (`io`, `fs`, `regex`, `clock`), and is either *pure* (only computes; importable by default) or *world access*
   (needs a grant) — never both: a module is the grant unit, so world access splits into its own module (`os`,
   `fs`, `exec`). No function exists both as a module function and as a type member (`x.sqrt()`, not
-  `math.sqrt(x)`), and no module is named after a type's plural.
+  `math.sqrt(x)`), and no module is named after a type's plural. A codec keeps both directions together in its module
+  (`hex`, `base64`: `encode` beside `decode`), so `bytes` has no `hex()` / `base64()` member; the format verbs `x`, `b`
+  and `B` render octets the same way, as a display form.
 - **A module-owned type** (one that exists only for one module) is named `<module>.<constructor>` in Kavun —
   `fs.file`, `exec.command`, `exec.process`, `rand.generator`, `fin.year_fraction` — and is built only by that
   module's constructor. On the Go side it lives in its module's package (`stdlib/fs/file.go`), registered by the

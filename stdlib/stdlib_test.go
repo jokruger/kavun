@@ -837,8 +837,7 @@ func TestModuleConstants(t *testing.T) {
 
 // No math function answers NaN or ±Inf: such a result raises invalid_value naming the function, whatever the cause
 // (an argument outside the domain, an overflow, a NaN/±Inf argument), through core.FloatResult — the float members'
-// check. ilogb refuses the inputs math.Ilogb answers sentinel ints for. nan()/inf() construct the sentinels on
-// purpose, an underflow to zero is a valid result, and the raise is recoverable.
+// check. ilogb refuses the inputs math.Ilogb answers sentinel ints for. An underflow to zero is a valid result, and the raise is recoverable.
 func TestMathResultCheck(t *testing.T) {
 	const notANumber, infinite = "the result is not a number", "the result is infinite"
 	cases := []struct{ name, call, msg string }{
@@ -859,15 +858,12 @@ func TestMathResultCheck(t *testing.T) {
 		{"tanh", `tanh(float("nan"))`, notANumber},
 		{"erf", `erf(float("nan"))`, notANumber},
 		{"erfc", `erfc(float("nan"))`, notANumber},
-		{"exp2", `exp2(2000.0)`, infinite},
 		{"expm1", `expm1(1000.0)`, infinite},
 		{"gamma", `gamma(-1.0)`, notANumber},
 		{"gamma", `gamma(0.0)`, infinite},
 		{"gamma", `gamma(200.0)`, infinite},
 		{"log1p", `log1p(-2.0)`, notANumber},
 		{"log1p", `log1p(-1.0)`, infinite},
-		{"logb", `logb(0.0)`, infinite},
-		{"logb", `logb(float("nan"))`, notANumber},
 		{"j0", `j0(float("nan"))`, notANumber},
 		{"j1", `j1(float("nan"))`, notANumber},
 		{"jn", `jn(2, float("nan"))`, notANumber},
@@ -876,10 +872,7 @@ func TestMathResultCheck(t *testing.T) {
 		{"y1", `y1(0.0)`, infinite},
 		{"yn", `yn(2, 0.0)`, infinite},
 		{"ldexp", `ldexp(1.0, 2000)`, infinite},
-		{"pow10", `pow10(400)`, infinite},
-		{"dim", `dim(float("inf"), 1.0)`, infinite},
 		{"hypot", `hypot(1.5e308, 1.5e308)`, infinite},
-		{"next_after", `next_after(m.max_float64, float("inf"))`, infinite},
 		{"remainder", `remainder(1.0, 0.0)`, notANumber},
 		{"ilogb", `ilogb(0.0)`, infinite},
 		{"ilogb", `ilogb(float("inf"))`, infinite},
@@ -906,18 +899,18 @@ try := func(f) any result { defer func(){ e := recover(); if e != undefined { re
 e := try(func() { return m.acos(2.0) })
 out = [e is error, e.kind()]`, ARR{true, "invalid_value"})
 
-	// normal results, an underflow to zero, the explicit sentinel constructors
-	expect(t, `m := import("math"); out = [m.acos(1.0), m.hypot(3, 4), m.cbrt(27), m.gamma(5.0), m.ilogb(8.0), m.ilogb(0.5), m.logb(8.0)]`,
-		ARR{0.0, 5.0, 3.0, 24.0, int64(3), int64(-1), 3.0})
-	expect(t, `m := import("math"); out = [m.exp2(-2000.0), m.ldexp(1.0, -2000), m.pow10(-400), m.atan(float("inf")) == m.pi / 2]`,
-		ARR{0.0, 0.0, 0.0, true})
-	expect(t, `m := import("math"); out = [m.nan().is_nan(), m.inf(1).is_inf(), m.inf(1) > 0, m.inf(-1).is_inf(), m.inf(-1) < 0]`,
+	// normal results, an underflow to zero, the sentinel constants
+	expect(t, `m := import("math"); out = [m.acos(1.0), m.hypot(3, 4), m.cbrt(27), m.gamma(5.0), m.ilogb(8.0), m.ilogb(0.5)]`,
+		ARR{0.0, 5.0, 3.0, 24.0, int64(3), int64(-1)})
+	expect(t, `m := import("math"); out = [m.ldexp(1.0, -2000), m.atan(m.inf) == m.pi / 2]`,
+		ARR{0.0, true})
+	expect(t, `m := import("math"); out = [m.nan.is_nan(), m.inf == float("inf"), m.neg_inf == float("-inf"), m.inf > m.max_float64, m.neg_inf < -m.max_float64]`,
 		ARR{true, true, true, true, true})
 
 	// the arguments are parameters (docs/stdlib.md § The parameter decides the role): a float parameter takes a
 	// float, an exact int, a byte or a bool, never a decimal or text; an int parameter an int, a byte or a bool
-	expect(t, `m := import("math"); out = [m.hypot(3, 4.0), m.hypot(b'\x03', 4), m.cbrt(1 << 53) > 0, m.ldexp(1.0, 2), m.ldexp(true, byte(3)), m.pow10(true), m.jn(false, 0)]`,
-		ARR{5.0, 5.0, true, 4.0, 8.0, 10.0, 1.0})
+	expect(t, `m := import("math"); out = [m.hypot(3, 4.0), m.hypot(b'\x03', 4), m.cbrt(1 << 53) > 0, m.ldexp(1.0, 2), m.ldexp(true, byte(3)), m.jn(false, 0)]`,
+		ARR{5.0, 5.0, true, 4.0, 8.0, 1.0})
 	for _, tc := range []struct{ src, kind, msg string }{
 		{`m.sin(1.5d)`, "invalid_argument_type", "(math.sin) argument x expects type float, got decimal"},
 		{`m.sin((1 << 53) + 1)`, "invalid_value", "(math.sin) argument x is not exactly representable as a float, got 9007199254740993"},
@@ -926,8 +919,8 @@ out = [e is error, e.kind()]`, ARR{true, "invalid_value"})
 		{`m.sin(time(0))`, "invalid_argument_type", "got time"},
 		{`m.ldexp(1.0, 2.0)`, "invalid_argument_type", "(math.ldexp) argument exp expects type int, got float"},
 		{`m.ldexp(1.0, "3")`, "invalid_argument_type", "(math.ldexp) argument exp expects type int, got string"},
-		{`m.pow10(2d)`, "invalid_argument_type", "(math.pow10) argument n expects type int, got decimal"},
-		{`m.inf(0.5)`, "invalid_argument_type", "expects type int, got float"},
+		{`m.ldexp(1.0, 2d)`, "invalid_argument_type", "(math.ldexp) argument exp expects type int, got decimal"},
+		{`-m.inf`, "invalid_value", "float overflow or division by zero"},
 		{`m.jn(1.0, 1.0)`, "invalid_argument_type", "expects type int, got float"},
 		{`m.atan2(1.0, 1d)`, "invalid_argument_type", "argument x expects type float, got decimal"},
 	} {

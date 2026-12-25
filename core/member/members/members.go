@@ -407,44 +407,44 @@ const (
 
 	// module math — functions
 	Remainder = 665
-	Dim       = 666
-	Hypot     = 667
-	Cbrt      = 668
-	Exp       = 669
-	Exp2      = 670
-	Expm1     = 671
-	Log10     = 672
-	Log2      = 673
-	Log1p     = 674
-	Logb      = 675
-	Ilogb     = 676
-	Ldexp     = 677
-	Pow10     = 678
-	Sin       = 679
-	Cos       = 680
-	Tan       = 681
-	Asin      = 682
-	Acos      = 683
-	Atan      = 684
-	Atan2     = 685
-	Sinh      = 686
-	Cosh      = 687
-	Tanh      = 688
-	Asinh     = 689
-	Acosh     = 690
-	Atanh     = 691
-	NextAfter = 692
-	Inf       = 693
-	NaN       = 694
-	Erf       = 695
-	Erfc      = 696
-	Gamma     = 697
-	J0        = 698
-	J1        = 699
-	Jn        = 700
-	Y0        = 701
-	Y1        = 702
-	Yn        = 703
+	// Dim = 666 — retired
+	Hypot = 667
+	Cbrt  = 668
+	Exp   = 669
+	// Exp2 = 670 — retired
+	Expm1 = 671
+	Log10 = 672
+	Log2  = 673
+	Log1p = 674
+	// Logb = 675 — retired
+	Ilogb = 676
+	Ldexp = 677
+	// Pow10 = 678 — retired
+	Sin   = 679
+	Cos   = 680
+	Tan   = 681
+	Asin  = 682
+	Acos  = 683
+	Atan  = 684
+	Atan2 = 685
+	Sinh  = 686
+	Cosh  = 687
+	Tanh  = 688
+	Asinh = 689
+	Acosh = 690
+	Atanh = 691
+	// NextAfter = 692 — retired
+	Inf   = 693
+	NaN   = 694
+	Erf   = 695
+	Erfc  = 696
+	Gamma = 697
+	J0    = 698
+	J1    = 699
+	Jn    = 700
+	Y0    = 701
+	Y1    = 702
+	Yn    = 703
 	// 704…744 reserved
 
 	// module math — constants
@@ -473,7 +473,8 @@ const (
 	SmallestNonzeroFloat32 = 767
 	MaxFloat64             = 768
 	SmallestNonzeroFloat64 = 769
-	// 770…776 reserved
+	NegInf                 = 770
+	// 771…776 reserved
 
 	// module fin — functions
 	YearFraction             = 777

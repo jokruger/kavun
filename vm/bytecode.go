@@ -39,7 +39,7 @@ const MaxTagLen = 1024
 // them or of core.Static (a new core.Static field is a new static pool kind: minor), the gob or envelope format. A
 // behavior fix bumps nothing.
 const (
-	coreVersionMajor = 20
+	coreVersionMajor = 21
 	coreVersionMinor = 0
 )
 

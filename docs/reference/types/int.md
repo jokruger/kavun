@@ -266,6 +266,7 @@ The default rescues *data*, never a program error — a wrong argument type rais
 - [`milliseconds() int`](#milliseconds)
 - [`minutes() int`](#minutes)
 - [`nanoseconds([int ?default]) int ?value`](#nanoseconds)
+- [`pow(int exponent) int`](#pow)
 - [`rune([rune ?default]) rune ?value`](#rune)
 - [`runes([runes ?default]) runes ?value`](#runes)
 - [`seconds() int`](#seconds)
@@ -503,6 +504,28 @@ Answer this many nanoseconds as an `int` duration in nanoseconds; see [Durations
 
 The conversion is total, so the `default` is never used (the member exists with it because `"1h".nanoseconds([default])`
 parses).
+
+<a id="pow"></a>
+### `pow(int exponent) int`
+
+Raise the value to the integer `exponent`.
+
+```go
+2.pow(10)       // => 1024
+(-2).pow(63)    // => -9223372036854775808 — the smallest int
+0.pow(0)        // => 1
+2.pow(63)       // Error: invalid_value: int overflow
+2.pow(-1)       // Error: invalid_value — a reciprocal is not an int
+0.pow(-1)       // Error: division_by_zero
+```
+
+A negative or fractional power is a `float`'s: convert first.
+
+```go
+2.float().pow(-1)     // => 0.5
+2.float().pow(0.5)    // => 1.4142135623730951
+2.pow(0.5)            // Error: invalid_argument_type
+```
 
 <a id="rune"></a>
 ### `rune([rune ?default]) rune ?value`
