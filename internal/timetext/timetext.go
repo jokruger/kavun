@@ -15,7 +15,8 @@ import (
 	"github.com/jokruger/fin128/civil"
 )
 
-// MinYear and MaxYear bound a time's year (a date's range is civil's, wider).
+// MinYear and MaxYear bound a time's year. They equal a date's bounds (civil.MinYear, civil.MaxYear): every date has a
+// time (its midnight UTC) and every time has a date.
 const (
 	MinYear = 1
 	MaxYear = 9999

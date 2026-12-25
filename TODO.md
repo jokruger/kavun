@@ -511,8 +511,6 @@ Measure before starting any of these (profile evidence first).
 
 ### Value layout and allocation
 
-- **T118** · No-allocation `time` layout — unix ns in `Data`, shared `*time.Location` in `Ptr`; range
-  1678–2262, so the year-0001 / 9999 sentinels would raise. Only with a measured need and an answer for them.
 - **T119** · Pools for low-level slices (bytes, runes, arrays); `runes.trim` on the allocator's slice.
 - **T120** · Map keys without new strings — iterate dict keys using the string value / envelope pointer.
 - **T121** · Caches for run-time parsing (layouts, format specs, …) with a controlled size.

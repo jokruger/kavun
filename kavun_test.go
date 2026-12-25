@@ -29,6 +29,7 @@ import (
 	"unsafe"
 
 	"github.com/jokruger/dec128"
+	"github.com/jokruger/fin128/civil"
 	"github.com/jokruger/fin128/daycount"
 	"github.com/jokruger/kavun"
 	"github.com/jokruger/kavun/ast"
@@ -46,6 +47,7 @@ import (
 	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/internal/registry"
 	"github.com/jokruger/kavun/internal/require"
+	"github.com/jokruger/kavun/internal/timetext"
 	"github.com/jokruger/kavun/parser"
 	"github.com/jokruger/kavun/reference"
 	"github.com/jokruger/kavun/reference/examples"
@@ -4447,6 +4449,20 @@ func TestTime(t *testing.T) {
 
 func TestDate(t *testing.T) {
 	t.Parallel()
+	t.Run("same range as time", func(t *testing.T) {
+		// every date has a time (its midnight UTC) and every time has a date, so the two ranges are one
+		require.Equal(t, civil.MinYear, timetext.MinYear)
+		require.Equal(t, civil.MaxYear, timetext.MaxYear)
+		for _, d := range []string{"0001-01-01", "9999-12-31"} {
+			expectRun(t, fmt.Sprintf(`out = d"%s".time().string()`, d), nil, d+"T00:00:00Z")
+			expectRun(t, fmt.Sprintf(`out = d"%s".time().date() == d"%s"`, d, d), nil, true)
+			expectRun(t, fmt.Sprintf(`out = t"%sT23:59:59.999999999Z".date() == d"%s"`, d, d), nil, true)
+		}
+		// one day further on either side is neither a date nor a time
+		for _, s := range []string{`d"0001-01-01".add_days(-1)`, `d"9999-12-31".add_days(1)`, `t"0001-01-01T00:00:00Z".add_days(-1)`, `t"9999-12-31T00:00:00Z".add_days(1)`} {
+			expectError(t, s, nil, "invalid_value")
+		}
+	})
 	t.Run("literal and construction", func(t *testing.T) {
 		expectRun(t, `out = d"2026-01-31".string()`, nil, "2026-01-31")
 		expectRun(t, `out = type_name(d"2026-01-31")`, nil, "date")
