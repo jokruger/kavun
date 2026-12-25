@@ -801,17 +801,23 @@ func (c *Compiler) staticTypes(e ast.Expression) (ids core.TypeIDSet, soft bool,
 	return ids, false, "", false
 }
 
-// equalTypesMsg is the compile error of `==` / `!=` between operands whose declared types are never equal.
-const equalTypesMsg = "'%s' compares %s with %s: a value of one is never equal to a value of the other"
+// equalTypesMsg is the compile error of `==` / `!=` between operands whose declared types are never equal, and
+// orderTypesMsg the one of `<` `<=` `>` `>=` between operands whose declared types have no order.
+const (
+	equalTypesMsg = "'%s' compares %s with %s: a value of one is never equal to a value of the other"
+	orderTypesMsg = "'%s' orders %s and %s: values of these types have no order"
+)
 
-// checkEqualTypes refuses `==` / `!=` between two operands whose static types (staticType) can never hold equal
-// values (core.TypeSet.CanEqual, the run-time equality's relation): `int x = 1; x == "a"`, an element of one enum
-// beside another enum's, a typed slot that cannot be undefined beside `undefined`. An operand whose type is unknown
-// or `any` is decided at run time, as every comparison was. Reported only by a compile of the AST as written
-// (checksLiterals), so the answer is the same at every optimization level; the error is at the operator. The hint
-// replaces a string literal naming an element of the enum on the other side by the element (`s == status.pending`),
-// when that enum's name reaches it here.
-func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
+// checkComparedTypes refuses a comparison between two operands whose static types (staticType) decide it: `==` /
+// `!=` when they can never hold equal values (core.TypeSet.CanEqual, the run-time equality's relation) — `int x = 1;
+// x == "a"`, an element of one enum beside another enum's, a typed slot that cannot be undefined beside `undefined` —
+// and `<` `<=` `>` `>=` when no value of one is ordered with a value of the other (CanOrder, the run-time order's),
+// which could only raise. An operand whose type is unknown or `any` is decided at run time. Reported only by a
+// compile of the AST as written (checksLiterals), so the answer is the same at every optimization level; the error
+// is at the operator. The hint replaces a string literal naming an element of the enum on the other side by the
+// element (`s == status.pending`), when that enum's name reaches it here; compares a calendar element by its number;
+// and, for an order operator, converts the text beside a number (orderNumberHint).
+func (c *Compiler) checkComparedTypes(node *expression.Binary) error {
 	if !c.checksLiterals() {
 		return nil
 	}
@@ -820,7 +826,16 @@ func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
 		return nil
 	}
 	r, ok := c.staticType(node.RHS)
-	if !ok || l.CanEqual(r) {
+	if !ok {
+		return nil
+	}
+	msg, order := equalTypesMsg, node.Token != tokens.Equal && node.Token != tokens.NotEqual
+	if order {
+		if l.CanOrder(r) {
+			return nil
+		}
+		msg = orderTypesMsg
+	} else if l.CanEqual(r) {
 		return nil
 	}
 	ln, rn := core.EqualTypeNames(l, r)
@@ -833,10 +848,56 @@ func (c *Compiler) checkEqualTypes(node *expression.Binary) error {
 		if text, binding, ok := c.enumElementSpelling(en, el); ok {
 			h = hint.Fit(fmt.Sprintf("compare with the element: %s %s %s", text, node.Token.String(), operandText(node.RHS)) + binding)
 		}
-	} else if h == "" {
+	} else {
 		h = c.calendarNumberHint(node, l, r)
+		if h == "" && order {
+			h = c.orderNumberHint(node, l, r)
+		}
 	}
-	return c.errorHint(errs.KindImpossibleComparison, operatorNode{node}, h, equalTypesMsg, node.Token.String(), ln, rn)
+	return c.errorHint(errs.KindImpossibleComparison, operatorNode{node}, h, msg, node.Token.String(), ln, rn)
+}
+
+// orderNumberHint writes the conversion of the text in an order comparison of a number (int, float, decimal) with a
+// string or runes: `compare the numbers: x < int(s)`. "" when either side may be another type or undefined, when the
+// text is a constant the conversion refuses, and when the conversion's name is not the builtin's here.
+func (c *Compiler) orderNumberHint(node *expression.Binary, l, r core.TypeSet) string {
+	convert := func(number, text core.TypeSet, e ast.Expression) string {
+		if number.Soft || text.Soft || len(number.Members) != 1 || len(text.Members) != 1 {
+			return ""
+		}
+		if ids := text.Members[0].IDs; ids != core.TypeIDsOf(value.String) && ids != core.TypeIDsOf(value.Runes) {
+			return ""
+		}
+		conv := ""
+		switch number.Members[0].IDs {
+		case core.TypeIDsOf(value.Int):
+			conv = "int"
+		case core.TypeIDsOf(value.Float):
+			conv = "float"
+		case core.TypeIDsOf(value.Decimal):
+			conv = "decimal"
+		default:
+			return ""
+		}
+		if sym, _, ok := c.symbolTable.Lookup(conv); !ok || sym.Scope != ScopeBuiltin {
+			return ""
+		}
+		if v, ok := c.constantValue(e); ok {
+			if _, err := vm.BuiltinFunctions[conv].Call(nil, []core.Value{v}); err != nil {
+				return ""
+			}
+		}
+		return conv + "(" + operandText(e) + ")"
+	}
+	lhs, rhs := operandText(node.LHS), operandText(node.RHS)
+	if t := convert(l, r, node.RHS); t != "" {
+		rhs = t
+	} else if t := convert(r, l, node.LHS); t != "" {
+		lhs = t
+	} else {
+		return ""
+	}
+	return hint.Fit("compare the numbers: " + lhs + " " + node.Token.String() + " " + rhs)
 }
 
 // operatorNode positions an error at a binary expression's operator.
@@ -979,7 +1040,7 @@ func (c *Compiler) calendarNumberHint(node *expression.Binary, l, r core.TypeSet
 }
 
 // staticType answers the type the value of e certainly has when the compiler knows it without its value — what
-// checkEqualTypes compares: a literal's (a constant expression's, an f-string's, `undefined`'s), an array or record
+// checkComparedTypes compares: a literal's (a constant expression's, an f-string's, `undefined`'s), an array or record
 // literal's, a range expression's (`a..b`), a typed variable's, parameter's or named result's declared type (soft
 // when it may be undefined: a `?` name, a bare typed named result), a typed rest's `array`, an enum element `status.pending` or conversion
 // `status(x)`, the declared result of a builtin function called by its name (`int(x)`, `len(xs)`) when it is one

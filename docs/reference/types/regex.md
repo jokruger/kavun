@@ -84,7 +84,7 @@ p := re"a+"
 p == "a+"                        // => false — compare string(p)
 !regex()                         // => true
 re"a" + re"b"                    // Error: invalid_binary_operator
-re"a" < re"b"                    // Error: invalid_binary_operator
+p < re"b"                        // Error: invalid_binary_operator
 "a" in re"a"                     // Error: invalid_binary_operator
 ```
 

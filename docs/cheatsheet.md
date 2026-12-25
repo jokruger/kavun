@@ -204,6 +204,8 @@ e == "pending"                // false (e := status.pending) -- an enum element 
 status st = status.pending; st == "pending"   // compile error; hint: compare with the element: st == status.pending
 // as a dict/record key an element is its name everywhere: d[e] is d["pending"], e in d, d.contains(e), d.remove(e)
 
+int k = 1; k < "2"            // compile error -- types with no common order, both known; untyped: raises when it runs
+// text orders with text, date / time / uuid / an enum with its own type; array, dict, record, range, regex have no order
 // bool/byte/rune/int/decimal/float all order against each other (true < 2, byte(1) < 2.5, etc.)
 // -- exact, via math/big.Rat where needed, never a lossy float64 round-trip:
 9007199254740993 == float(9007199254740992)   // false -- no silent large-int precision collapse

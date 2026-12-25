@@ -10704,7 +10704,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `d + n` / `n + d` | `date` | `n` days later; a `bool` is 0 / 1 days |\n| `d - n` | `date` | `n` days earlier |\n| `d2 - d1` | `int` | the days between (negative when `d2` is earlier) |\n| `d1 < d2` (`<=` `>` `>=`) | `bool` | calendar order |\n| `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date; a compile error where both types are known |\n| a result outside `0001-01-01` … `9999-12-31` | raises | `invalid_value` |\n| `n - d`, `d + d`, `d * n`, `d / n`, `d ± float` | raises | no meaning for a day |\n| `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant |\n| `d + t` | raises | a day is not a duration |\n"
+          "markdown": "\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `d + n` / `n + d` | `date` | `n` days later; a `bool` is 0 / 1 days |\n| `d - n` | `date` | `n` days earlier |\n| `d2 - d1` | `int` | the days between (negative when `d2` is earlier) |\n| `d1 < d2` (`<=` `>` `>=`) | `bool` | calendar order |\n| `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date; a compile error where both types are known |\n| a result outside `0001-01-01` … `9999-12-31` | raises | `invalid_value` |\n| `n - d`, `d + d`, `d * n`, `d / n`, `d ± float` | raises | no meaning for a day |\n| `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant; a compile error where both types are known |\n| `d + t` | raises | a day is not a duration |\n"
         },
         {
           "kind": "example",
@@ -16109,21 +16109,21 @@
         },
         {
           "kind": "text",
-          "markdown": "\nAnywhere else the name is a compile error, and an enum is no dictionary: `x in status`, `len(status)`,\n`keys(status)`, `values(status)`, `for name, e in status`, `status[0]`, `x := status`, `f(status)`,\n`status.len()`, `status = …`, `status == x`, `string(status)` and the like are refused. Where a form above\nanswers what was written — `in`, `len`, `keys`, `values`, the two-name `for`, an index, the name stored, returned,\npassed to a function or listed in a literal — the error's hint writes it; elsewhere there is no hint.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record), `e in s` (`s` text) | raises | an element is no key and no text: its name is, `e.string() in d` (the hint: add `.string()` to the element) |\n"
+          "markdown": "\nAnywhere else the name is a compile error, and an enum is no dictionary: `x in status`, `len(status)`,\n`keys(status)`, `values(status)`, `for name, e in status`, `status[0]`, `x := status`, `f(status)`,\n`status.len()`, `status = …`, `status == x`, `string(status)` and the like are refused. Where a form above\nanswers what was written — `in`, `len`, `keys`, `values`, the two-name `for`, an index, the name stored, returned,\npassed to a function or listed in a literal — the error's hint writes it; elsewhere there is no hint.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |\n| `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |\n| `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |\n| `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order; a compile error where the declared types prove it |\n| `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |\n| `-e`, `+e`, `^e` | raises | |\n| `!e`, `if e`, `e && x`, `e \\|\\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |\n| `x in e` | raises | an element is no container |\n| `e in d` (`d` a dict or a record), `e in s` (`s` text) | raises | an element is no key and no text: its name is, `e.string() in d` (the hint: add `.string()` to the element) |\n"
         },
         {
           "kind": "example",
-          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\ne := status.pending\ne == color.pending                    // => false\ne == \"pending\"                        // => false\nstatus.pending < color.red            // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
+          "code": "type status = enum { pending, shipped, delivered }\ntype color = enum { pending, red }\nstatus.pending < status.delivered     // => true\ne := status.pending\ne == color.pending                    // => false\ne == \"pending\"                        // => false\ne < color.red                         // Error: invalid_binary_operator\nstatus.pending + 1                    // Error: invalid_binary_operator\n\"x\" + status.pending                  // Error: invalid_binary_operator\n!status.pending                       // Error: invalid_value\n[status.delivered, status.pending].sort()   // => [status.pending, status.delivered]",
           "line": 448
         },
         {
           "kind": "text",
-          "markdown": "\nWhere the compiler knows both sides' types and they can never be equal, `==` and `!=` are a compile error rather\nthan a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside\nanother enum's element (`status.pending == color.pending`), a string (`s == \"pending\"`, hinted `s == status.pending`\nwhen the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a\n`status ?s` may hold none). An untyped value (`e := status.pending`) is compared at run time, as above.\n\n## Text and keys\n\nAn element becomes text only by rendering: its name is what `string(e)`, `e.string()`, an f-string `{e}`,\n`format(e)`, `e.format(spec)` (the string specs, `T` the enum's name), `join`, `json.encode` and `io.print` write.\nEvery position that uses text refuses an element, and the hint asks for its name — add `.string()` to the\nelement (`status.pending.string()`, `e.string()`; a `group_by` / `count_by` key through the function,\n`count_by(x => fn(x).string())`): a key of a dict or\na record in every form — `d[e]`, `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a\nmember or a builtin (`contains`, `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …), the keys a\n`group_by` / `count_by` function answers and `dict(pairs)` —, `+` and `concat` with text, and every text slot or\nparameter.\n"
+          "markdown": "\nWhere the compiler knows both sides' types and they can never be equal, `==` and `!=` are a compile error rather\nthan a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside\nanother enum's element (`status.pending == color.pending`), a string (`s == \"pending\"`, hinted `s == status.pending`\nwhen the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a\n`status ?s` may hold none). So are `<` `<=` `>` `>=` beside anything but the same enum's element\n(`status.pending < color.red`). An untyped value (`e := status.pending`) is compared at run time, as above.\n\n## Text and keys\n\nAn element becomes text only by rendering: its name is what `string(e)`, `e.string()`, an f-string `{e}`,\n`format(e)`, `e.format(spec)` (the string specs, `T` the enum's name), `join`, `json.encode` and `io.print` write.\nEvery position that uses text refuses an element, and the hint asks for its name — add `.string()` to the\nelement (`status.pending.string()`, `e.string()`; a `group_by` / `count_by` key through the function,\n`count_by(x => fn(x).string())`): a key of a dict or\na record in every form — `d[e]`, `d[e] = x`, `e in d`, a key list, a subset access, every key parameter of a\nmember or a builtin (`contains`, `count`, `keep`, `remove`, `get`, `pick`, `remove(d, k)`, …), the keys a\n`group_by` / `count_by` function answers and `dict(pairs)` —, `+` and `concat` with text, and every text slot or\nparameter.\n"
         },
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\nf\"{status.shipped}\"            // => \"shipped\"\nf\"{status.shipped:>9}\"         // => \"  shipped\"\nf\"{status.shipped:T}\"          // => \"status\"\n[status.pending, status.shipped].join(\"/\")   // => \"pending/shipped\"\nd := dict()\nd[status.pending] = 1          // Error: invalid_index_type\nd[status.pending.string()] = 1\nd                              // => dict({\"pending\": 1})\nstatus.pending in d            // Error: invalid_argument_type\nstatus.pending.string() in d   // => true\n\"x\" + status.pending           // Error: invalid_binary_operator",
-          "line": 480
+          "line": 481
         },
         {
           "kind": "text",
@@ -16132,7 +16132,7 @@
         {
           "kind": "example",
           "code": "type status = enum { pending, shipped }\ntype color = enum { red }\nstatus s = status.pending\nnext := func(status s) status { return if s == status.pending then status.shipped else s }\nnext(status.pending)           // => status.shipped\nnext(color.red)                // Error: invalid_argument_type\nnext(\"pending\")                // Error: invalid_argument_type",
-          "line": 508
+          "line": 509
         },
         {
           "kind": "text",
@@ -16141,7 +16141,7 @@
       ],
       "pos": {
         "file": "core/enum.go",
-        "line": 524
+        "line": 525
       },
       "members": [
         {
@@ -16472,7 +16472,7 @@
         },
         {
           "kind": "example",
-          "code": "error(\"boom\") == error(\"boom\")   // => true — equal payloads\nerror(\"boom\") == error(\"bam\")    // => false\nerror(1) == error(1)             // => true\ne := error(1)\ne == 1                           // => false — an error never equals a non-error\nerror(\"a\") != error(\"b\")         // => true\n\nerror(\"x\") + 1                   // Error: invalid_binary_operator: error + int\n1 + error(\"x\")                   // Error: invalid_binary_operator: int + error\nerror(\"x\") + error(\"y\")          // Error: invalid_binary_operator: error + error\nerror(1) < error(2)              // Error: invalid_binary_operator — no ordering\n!error(\"x\")                      // => false — every error is truthy",
+          "code": "error(\"boom\") == error(\"boom\")   // => true — equal payloads\nerror(\"boom\") == error(\"bam\")    // => false\nerror(1) == error(1)             // => true\ne := error(1)\ne == 1                           // => false — an error never equals a non-error\nerror(\"a\") != error(\"b\")         // => true\n\nerror(\"x\") + 1                   // Error: invalid_binary_operator: error + int\n1 + error(\"x\")                   // Error: invalid_binary_operator: int + error\nerror(\"x\") + error(\"y\")          // Error: invalid_binary_operator: error + error\ne < error(2)                     // Error: invalid_binary_operator — no ordering\n!error(\"x\")                      // => false — every error is truthy",
           "line": 207
         },
         {
@@ -22820,7 +22820,7 @@
         },
         {
           "kind": "example",
-          "code": "n := 5\nn == \"5\"             // => false — text is never equal to a number (`5 == \"5\"` does not compile)\nstring(5) == \"5\"     // => true — compare as text\n5 == int(\"05\")       // => true — or as numbers\n5 < \"6\"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined",
+          "code": "n := 5\nn == \"5\"             // => false — text is never equal to a number (`5 == \"5\"` does not compile)\nstring(5) == \"5\"     // => true — compare as text\n5 == int(\"05\")       // => true — or as numbers\nn < \"6\"              // Error: invalid_binary_operator: int < string — no order with text (`5 < \"6\"` does not compile)\nn < int(\"6\")         // => true",
           "line": 189
         },
         {
@@ -22830,7 +22830,7 @@
         {
           "kind": "example",
           "code": "(5).repeat(2)     // Error: invalid_method: type int has no method repeat\narray(5, 3)       // => [5, 5, 5] — the promotion spelling: three copies of 5\nbytes(b'a', 3)    // => bytes([97, 97, 97])",
-          "line": 203
+          "line": 204
         },
         {
           "kind": "text",
@@ -22839,7 +22839,7 @@
         {
           "kind": "example",
           "code": "t := t\"2026-08-29T15:04:05.123456789Z\"\n30.seconds()                  // => 30000000000\n2.weeks() == 14.days()        // => true\nt + 90.minutes()              // an instant 90 minutes after t\nd := 90.minutes()\nd.in_hours()                  // => 1.5 — a float\nd.in_seconds()                // => 5400.0\nd.duration_string()           // => \"1h30m0s\"\n9223372037.seconds()          // Error: invalid_value: (seconds) the duration overflows int — int is checked",
-          "line": 233
+          "line": 234
         },
         {
           "kind": "text",
@@ -22848,7 +22848,7 @@
         {
           "kind": "example",
           "code": "int(\"123\")            // => 123\nint(\"12.5\")           // Error: conversion: cannot convert string to int — parse, not truncate\nint(\"0x2a\")           // Error: conversion: cannot convert string to int\n\"abc\".int(0)          // => 0 — the member's default rescues bad data\nundefined.int(5)      // => 5 — the maybe-missing form\nint(undefined)        // Error: conversion: cannot convert undefined to int: value is missing",
-          "line": 259
+          "line": 260
         },
         {
           "kind": "text",
@@ -22857,7 +22857,7 @@
       ],
       "pos": {
         "file": "core/int.go",
-        "line": 269
+        "line": 270
       },
       "members": [
         {
@@ -26755,7 +26755,7 @@
         },
         {
           "kind": "example",
-          "code": "re\"a+\" == regex(\"a+\")            // => true\nre\"a+\" == re\"a{1,}\"              // => false — the sources differ\np := re\"a+\"\np == \"a+\"                        // => false — compare string(p)\n!regex()                         // => true\nre\"a\" + re\"b\"                    // Error: invalid_binary_operator\nre\"a\" < re\"b\"                    // Error: invalid_binary_operator\n\"a\" in re\"a\"                     // Error: invalid_binary_operator",
+          "code": "re\"a+\" == regex(\"a+\")            // => true\nre\"a+\" == re\"a{1,}\"              // => false — the sources differ\np := re\"a+\"\np == \"a+\"                        // => false — compare string(p)\n!regex()                         // => true\nre\"a\" + re\"b\"                    // Error: invalid_binary_operator\np < re\"b\"                        // Error: invalid_binary_operator\n\"a\" in re\"a\"                     // Error: invalid_binary_operator",
           "line": 260
         },
         {
@@ -37139,7 +37139,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nOn bad input every constructor **raises** a catchable error — none answers an `error` value. The current instant\nis the only world read: it comes from the [`clock`](kavun:module/clock) module (`now`, `since`, `until`,\n`sleep`). Calendar facts are members (`t.is_leap_year()`, `t.days_in_month()`).\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them; a result outside years 1…9999 raises `invalid_value` |\n| `t - n` | `time` | back by `n` nanoseconds; a result outside the range raises `invalid_value` |\n| `t2 - t1` | `int` | the elapsed nanoseconds; a distance past an `int` (about ±292 years) raises `invalid_value` |\n| `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |\n| `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time; a compile error where both types are known |\n| `n - t` | raises | an int minus an instant has no meaning |\n| `t < n` / `n < t` | raises | deliberate — see below |\n| `t + t2`, `t * n`, … | raises | no instant+instant, no scaling |\n"
+          "markdown": "\nOn bad input every constructor **raises** a catchable error — none answers an `error` value. The current instant\nis the only world read: it comes from the [`clock`](kavun:module/clock) module (`now`, `since`, `until`,\n`sleep`). Calendar facts are members (`t.is_leap_year()`, `t.days_in_month()`).\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `t + n` / `n + t` | `time` | `n` is a duration in **nanoseconds**; a `bool` is 0 / 1 of them; a result outside years 1…9999 raises `invalid_value` |\n| `t - n` | `time` | back by `n` nanoseconds; a result outside the range raises `invalid_value` |\n| `t2 - t1` | `int` | the elapsed nanoseconds; a distance past an `int` (about ±292 years) raises `invalid_value` |\n| `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |\n| `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time; a compile error where both types are known |\n| `n - t` | raises | an int minus an instant has no meaning |\n| `t < n` / `n < t` | raises | deliberate — see below; a compile error where both types are known |\n| `t + t2`, `t * n`, … | raises | no instant+instant, no scaling |\n"
         },
         {
           "kind": "example",
@@ -38590,7 +38590,7 @@
         },
         {
           "kind": "example",
-          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nu := undefined\nu == 0                     // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => false — && and || read undefined as falsy\nundefined || 5             // => true\nundefined ?? 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nundefined < 1              // Error: invalid_binary_operator: undefined < int\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
+          "code": "undefined == undefined     // => true\nundefined != undefined     // => false\nu := undefined\nu == 0                     // => false — absence equals nothing but itself\nundefined in [1, undefined] // => true — undefined is the element looked for\nundefined in \"abc\"         // Error: invalid_argument_type\nundefined in dict({a: 1})  // Error: invalid_argument_type\nundefined in (1..3)        // Error: invalid_argument_type\nundefined && true          // => false — && and || read undefined as falsy\nundefined || 5             // => true\nundefined ?? 5             // => 5\nundefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??\n\"a\" + undefined            // Error: invalid_binary_operator: string + undefined\nu < 1                      // Error: invalid_binary_operator: undefined < int (`undefined < 1` does not compile)\n-undefined                 // Error: invalid_unary_operator: - undefined\n+undefined                 // Error: invalid_unary_operator: + undefined",
           "line": 71
         },
         {
@@ -39358,7 +39358,7 @@
         },
         {
           "kind": "text",
-          "markdown": "\nNew identifiers come from the [`uuid`](kavun:module/uuid) module (versions 1, 4, 6, 7 and 8, over a\n[`rand.generator`](kavun:type/rand.generator) and a time the script passes) or from the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7). A v7 UUID carries its\ncreation time to the millisecond, readable by anyone with `time(u)`. Where an identifier leaves the system and its\ncreation time is sensitive, use v4.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |\n| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included; a compile error where both types are known |\n| `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |\n| `u < x`, `x < u` (`x` not a uuid) | raises | no common order |\n| `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |\n| `x in u` | raises | a uuid is no container (`u in a` is the array's `in`) |\n| `-u`, `^u` | raises | no meaning for an identifier |\n| `!u` | `bool` | truthiness — `true` only for `uuid()`, the Nil uuid |\n"
+          "markdown": "\nNew identifiers come from the [`uuid`](kavun:module/uuid) module (versions 1, 4, 6, 7 and 8, over a\n[`rand.generator`](kavun:type/rand.generator) and a time the script passes) or from the defaults\n[`os.uuid_v4()`](kavun:module/os/uuid_v4) and [`os.uuid_v7()`](kavun:module/os/uuid_v7). A v7 UUID carries its\ncreation time to the millisecond, readable by anyone with `time(u)`. Where an identifier leaves the system and its\ncreation time is sensitive, use v4.\n\n## Operators\n\n| expression | result | meaning |\n| --- | --- | --- |\n| `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |\n| `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included; a compile error where both types are known |\n| `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |\n| `u < x`, `x < u` (`x` not a uuid) | raises | no common order; a compile error where both types are known |\n| `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |\n| `x in u` | raises | a uuid is no container (`u in a` is the array's `in`) |\n| `-u`, `^u` | raises | no meaning for an identifier |\n| `!u` | `bool` | truthiness — `true` only for `uuid()`, the Nil uuid |\n"
         },
         {
           "kind": "example",

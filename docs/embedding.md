@@ -901,7 +901,7 @@ read), `internal` (a compiler invariant broken: a defect) — and otherwise one 
 | `misplaced` | a statement or an expression where the language does not allow it: `break` / `continue` outside a loop, `return` outside a function or at a module's top level, `export` below the top level, `defer` of no call, a placeholder inside a range |
 | `invalid_export` | an export of something a module cannot export: a value, a builtin, a module name |
 | `invalid_enum` | an enum declaration the language refuses: no element, a value that is no constant |
-| `impossible_comparison` | `==`, `!=` or `is` between static types whose values can never match |
+| `impossible_comparison` | `==`, `!=` or `is` between static types whose values can never match, `<` `<=` `>` `>=` between static types with no order |
 | `module_world_effect` | a module's top level calls a function with world effects |
 | `module_ambiguous` | an import name two sources hold: two mounts, or a builtin module and a source module |
 | `cyclic_import` | a module imports itself, directly or through others |

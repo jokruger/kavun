@@ -79,7 +79,7 @@ creation time is sensitive, use v4.
 | `u1 == u2` / `u1 != u2` | `bool` | the same 16 octets |
 | `u == x` / `u != x` | `bool` | `false`/`true` against any non-uuid, its own string included; a compile error where both types are known |
 | `u1 < u2` (`<=` `>` `>=`) | `bool` | octet order (RFC 9562 §6.11): for versions 6 and 7, creation order |
-| `u < x`, `x < u` (`x` not a uuid) | raises | no common order |
+| `u < x`, `x < u` (`x` not a uuid) | raises | no common order; a compile error where both types are known |
 | `u + x`, `u - x`, `u * x`, `u / x`, `u % x` (and the reverse) | raises | no meaning for an identifier |
 | `x in u` | raises | a uuid is no container (`u in a` is the array's `in`) |
 | `-u`, `^u` | raises | no meaning for an identifier |

@@ -157,7 +157,7 @@ error("a") != error("b")         // => true
 error("x") + 1                   // Error: invalid_binary_operator: error + int
 1 + error("x")                   // Error: invalid_binary_operator: int + error
 error("x") + error("y")          // Error: invalid_binary_operator: error + error
-error(1) < error(2)              // Error: invalid_binary_operator — no ordering
+e < error(2)                     // Error: invalid_binary_operator — no ordering
 !error("x")                      // => false — every error is truthy
 ```
 

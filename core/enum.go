@@ -437,7 +437,7 @@ func IsEnumTypeValue(v Value) bool {
 // | `e1 == e2` / `e1 != e2` | `bool` | the same element of the same enum |
 // | `e == x` / `e != x` | `bool` | `false` / `true` against any other value: another enum's element, the element's name, a number; a compile error where the declared types prove it |
 // | `e1 < e2` (`<=` `>` `>=`) | `bool` | declaration order, within one enum |
-// | `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order |
+// | `e < x`, `x < e` (`x` not of `e`'s enum) | raises | no common order; a compile error where the declared types prove it |
 // | `e + x`, `x + e`, `e - x`, `e * x`, … | raises | an element is no number and no text (`string(e)` is its name) |
 // | `-e`, `+e`, `^e` | raises | |
 // | `!e`, `if e`, `e && x`, `e \|\| x` | raises | an element is neither true nor false: compare it (`e == status.pending`), or, for an untyped or `?` slot, test presence with `e != undefined` |
@@ -451,7 +451,7 @@ func IsEnumTypeValue(v Value) bool {
 // e := status.pending
 // e == color.pending                    // => false
 // e == "pending"                        // => false
-// status.pending < color.red            // Error: invalid_binary_operator
+// e < color.red                         // Error: invalid_binary_operator
 // status.pending + 1                    // Error: invalid_binary_operator
 // "x" + status.pending                  // Error: invalid_binary_operator
 // !status.pending                       // Error: invalid_value
@@ -462,7 +462,8 @@ func IsEnumTypeValue(v Value) bool {
 // than a constant answer: an element written `status.pending` or held by a variable declared `status s`, beside
 // another enum's element (`status.pending == color.pending`), a string (`s == "pending"`, hinted `s == status.pending`
 // when the text names an element) or `undefined` (`s == undefined`: a `status s` always holds an element; a
-// `status ?s` may hold none). An untyped value (`e := status.pending`) is compared at run time, as above.
+// `status ?s` may hold none). So are `<` `<=` `>` `>=` beside anything but the same enum's element
+// (`status.pending < color.red`). An untyped value (`e := status.pending`) is compared at run time, as above.
 //
 // ## Text and keys
 //

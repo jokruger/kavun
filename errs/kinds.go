@@ -50,8 +50,8 @@ const (
 	KindInvalidExport = "invalid_export"
 	// KindInvalidEnum — an enum declaration the language refuses: no element, a value that is no constant.
 	KindInvalidEnum = "invalid_enum"
-	// KindImpossibleComparison — ==, != or a type test between static types whose values can never match: the
-	// answer is known before the program runs.
+	// KindImpossibleComparison — ==, != or a type test between static types whose values can never match, or an order
+	// operator between static types that have no order: the outcome is known before the program runs.
 	KindImpossibleComparison = "impossible_comparison"
 	// KindModuleWorldEffect — a module's top level calls a function with world effects: initialising a module has
 	// none.

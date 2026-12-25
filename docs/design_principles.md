@@ -947,7 +947,7 @@ freeze(src).slice_view(0, 3).push_in_place(4) // raises not_mutable
 `slice_view` and a `chunk_view` chunk), `TestDictRecordViewsStayAttached`, the `not_resizable` rows of
 `TestMistakeCorpus` / `TestSituationalHintAdvice`; the source's side by docs and review.
 
-## P-33 Equality between declared types that can never be equal is a compile error
+## P-33 A comparison the declared types already decide is a compile error
 
 **Rule.** At run time `==` between values of types that are never equal answers `false` (`!=` `true`) — a value
 is simply not equal to an unrelated one. At compile time, `==` / `!=` between two operands whose types the compiler
@@ -963,15 +963,20 @@ itself only, an enum's element with the same enum's (identity, not name). A slot
 own rule (P-23), a host type is not checked, and a module is never an operand at all (a namespace, not a value). The check reads the source as written: the same at
 every optimization level, wherever the comparison is written.
 
+`<` `<=` `>` `>=` read the same knowledge: between two operands whose known types have no order they could only raise,
+so they are a compile error. "No order" is the run-time relation as well — the numbers together, `string` / `runes` /
+`bytes` together, `date`, `time`, `uuid` and an enum (by identity) with themselves, nothing else. `undefined` has no
+order, so a `?` declaration is ordered as its type is: `int ?x; x < 1` compiles and raises when `x` holds nothing.
+
 The type test `x is T` reads the same knowledge. It asks for the value's exact type, so it is always false when no
 type the operand's declaration lists is a type `T` lists — an enum by identity, a `?` declaration also listing
 `undefined` — and such a test is a compile error too. A test that is always true is allowed: it is redundant, never
 wrong. A test of a union asks which of its types the value has at run time (`int | string id; if id is int { … }`);
 the compiler narrows nothing by it. An undeclared operand is tested at run time.
 
-**Check.** Can the compiler prove, from the declarations alone, that this comparison answers one constant — or this
-type test always `false`? Does the static relation still agree with what every `Equal` hook answers, for a new type
-or a changed hook?
+**Check.** Can the compiler prove, from the declarations alone, that this comparison answers one constant or always
+raises — or this type test always `false`? Does the static relation still agree with what every `Equal` and `BinaryOp`
+hook answers, for a new type or a changed hook?
 
 **Why.** A comparison that can never be true is a mistake the declarations already show: `s == "pending"` on an
 enum (the element is `status.pending`), an `int` id compared with its text, a presence test on a slot that always
@@ -987,8 +992,10 @@ x == undefined                      // compile error: an int slot always holds a
 type status = enum { pending, shipped }
 status s = status.pending
 s == "pending"                      // compile error; hint: compare with the element: s == status.pending
+x < "11"                            // compile error; hint: compare the numbers: x < int("11")
 y := 10
 y == "hello"                        // false — y is untyped: run time decides
+y < "11"                            // raises invalid_binary_operator — run time decides
 x is string                         // compile error: 'is' tests int for string: a value of int is never a value of string
 x is int                            // true — always, and allowed
 y is string                         // false — y is untyped: run time decides
@@ -996,7 +1003,8 @@ y is string                         // false — y is untyped: run time decides
 
 **Pinned by.** `TestEqualityDeclaredTypes` (the refusals, the hint followed, what stays a run-time answer, every
 level), `TestEqualTypesMatchesRuntime` (the relation against the `Equal` hooks over samples of every builtin type
-pair, enums by identity), `TestTypeTest` (the type test's refusals and what stays a run-time answer, every level).
+pair, enums by identity), `TestOrderDeclaredTypes` and `TestOrderTypesMatchesRuntime` (the same two for the order
+operators, against the `BinaryOp` hooks), `TestTypeTest` (the type test's refusals and what stays a run-time answer, every level).
 
 ## P-34 A type name or a module name is never a value
 

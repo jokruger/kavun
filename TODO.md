@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T247**
+Next free ID: **T248**
 
 ## 1. Diagnostics and hints
 
@@ -393,10 +393,13 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 
 ## 10. Static types and contracts
 
-- **T218** · Order operators between declared types that are never ordered — P-33 makes `==` / `!=` between
-  declared types that can never be equal a compile error; `<` `<=` `>` `>=` do not follow yet: `int x; string s;
-  x < s` and `status.a < color.red` compile and raise `invalid_binary_operator` when they run. Same rule, same
-  operands the compiler knows, read against the run-time order relation.
+- **T247** · Arithmetic, bitwise operators and `in` between declared types that never work together — P-33 makes `==`
+  and the order operators a compile error there; `x - s`, `1 - "a"`, `x * t` and `x in 5` still compile and only raise
+  when they run. Same mechanism: a class table beside `core.OrderTypes`, held to the hooks by a test over every pair
+  of builtin types; the hooks unchanged. The table also gives the result type, so `staticType` can type `a + b` (then
+  `(x + 1) == "a"` is refused too). A probe of all 15 binary operators over 20 builtin types (2026-12-25) found no
+  cell whose refusal or result type depends on the value: 412 of 6000 accepted, 216 of them not order. Not probed:
+  `in` (the `Contains` hook), unary operators, the compound assignments, module-owned types.
 - **T189** · *(type declarations)* Host types declaring their own widenings — a host type's slot accepts only
   that type; a descriptor hook could let `money` accept `decimal` / `int`. Held to P-26: a source type is accepted
   only when every one of its values has exactly one counterpart.

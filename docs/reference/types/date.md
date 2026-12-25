@@ -81,7 +81,7 @@ date("2026-031", "%Y-%j")                         // => date("2026-01-31") — d
 | `d == x` / `d != x` | `bool` | the same day; `false`/`true` against any non-date; a compile error where both types are known |
 | a result outside `0001-01-01` … `9999-12-31` | raises | `invalid_value` |
 | `n - d`, `d + d`, `d * n`, `d / n`, `d ± float` | raises | no meaning for a day |
-| `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant |
+| `d < n`, `d < t` (and the reverse) | raises | a day has no common order with a number or an instant; a compile error where both types are known |
 | `d + t` | raises | a day is not a duration |
 
 ```go

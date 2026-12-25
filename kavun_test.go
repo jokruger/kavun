@@ -722,8 +722,8 @@ func TestUndefined(t *testing.T) {
 	expectErrorHint(t, `out = undefined + 1`, nil, "invalid_binary_operator: undefined + int", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectErrorHint(t, `out = 1 + undefined`, nil, "invalid_binary_operator: int + undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = undefined + "foo"`, nil, "invalid_binary_operator: undefined + string")
-	expectError(t, `out = undefined < 1`, nil, "invalid_binary_operator: undefined < int")
-	expectError(t, `out = 1 < undefined`, nil, "invalid_binary_operator: int < undefined")
+	expectError(t, `u := undefined; out = u < 1`, nil, "invalid_binary_operator: undefined < int")
+	expectError(t, `u := undefined; out = 1 < u`, nil, "invalid_binary_operator: int < undefined")
 	expectErrorHint(t, `out = -undefined`, nil, "invalid_unary_operator: - undefined", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = ^undefined`, nil, "invalid_unary_operator: ^ undefined")
 	expectRun(t, `out = !undefined`, nil, true)
@@ -766,9 +766,11 @@ func TestUndefinedOperand(t *testing.T) {
 		// every binary operator family, undefined on the left, the right and both — constants (foldable) and
 		// variables (not)
 		for _, op := range []string{"+", "-", "*", "/", "%", "&", "|", "^", "&^", "<<", ">>", "<", ">", "<=", ">="} {
-			expectErrorHint(t, `out = undefined `+op+` 1`, opts, "invalid_binary_operator: undefined "+op+" int", undefHint)
-			expectErrorHint(t, `out = 1 `+op+` undefined`, opts, "invalid_binary_operator: int "+op+" undefined", undefHint)
-			expectErrorHint(t, `out = undefined `+op+` undefined`, opts, "invalid_binary_operator: undefined "+op+" undefined", undefHint)
+			if !strings.ContainsAny(op, "<>") || op == "<<" || op == ">>" { // order between known types is a compile error (P-33)
+				expectErrorHint(t, `out = undefined `+op+` 1`, opts, "invalid_binary_operator: undefined "+op+" int", undefHint)
+				expectErrorHint(t, `out = 1 `+op+` undefined`, opts, "invalid_binary_operator: int "+op+" undefined", undefHint)
+				expectErrorHint(t, `out = undefined `+op+` undefined`, opts, "invalid_binary_operator: undefined "+op+" undefined", undefHint)
+			}
 			expectErrorHint(t, `u := undefined; x := 2; out = u `+op+` x`, opts, "invalid_binary_operator: undefined "+op+" int", undefHint)
 			expectErrorHint(t, `u := undefined; x := 2; out = x `+op+` u`, opts, "invalid_binary_operator: int "+op+" undefined", undefHint)
 		}
@@ -778,8 +780,8 @@ func TestUndefinedOperand(t *testing.T) {
 			{`[1] + undefined`, "array + undefined"}, {`undefined + [1]`, "undefined + array"},
 			{`dict({a: 1}) + undefined`, "dict + undefined"}, {`u"a" + undefined`, "immutable-runes + undefined"},
 			{`b"a" + undefined`, "immutable-bytes + undefined"}, {`"a" * undefined`, "string * undefined"},
-			{`1.5 < undefined`, "float < undefined"}, {`2d * undefined`, "decimal * undefined"},
-			{`true < undefined`, "bool < undefined"}, {`'a' + undefined`, "rune + undefined"},
+			{`[1.5][0] < undefined`, "float < undefined"}, {`2d * undefined`, "decimal * undefined"},
+			{`[true][0] < undefined`, "bool < undefined"}, {`'a' + undefined`, "rune + undefined"},
 			{`date("2024-01-01") + undefined`, "date + undefined"}, {`time(0) - undefined`, "time - undefined"},
 			{`{a: 1} + undefined`, "record + undefined"}, {`(1..3) + undefined`, "range + undefined"},
 		} {
@@ -788,7 +790,7 @@ func TestUndefinedOperand(t *testing.T) {
 		// the raise is at the operator, at every level — an unused result or a bare expression statement included
 		expectError(t, `out = undefined + 1`, opts, "at test:1:17 in test")
 		expectErrorHint(t, `x := undefined + 1; out = 5`, opts, "invalid_binary_operator: undefined + int", undefHint)
-		expectErrorHint(t, `undefined < 2; out = 5`, opts, "invalid_binary_operator: undefined < int", undefHint)
+		expectErrorHint(t, `u := undefined; u < 2; out = 5`, opts, "invalid_binary_operator: undefined < int", undefHint)
 		// unary operators
 		expectErrorHint(t, `out = -undefined`, opts, "invalid_unary_operator: - undefined", undefHint)
 		expectErrorHint(t, `out = ^undefined`, opts, "invalid_unary_operator: ^ undefined", undefHint)
@@ -816,7 +818,7 @@ func TestUndefinedOperand(t *testing.T) {
 			ARR{"invalid_binary_operator", 1})
 		// an error operand outranks undefined's guidance: the pair is refused as an error operand is
 		expectError(t, `out = undefined + error("e")`, opts, "invalid_binary_operator: undefined + error")
-		expectError(t, `out = error("e") < undefined`, opts, "invalid_binary_operator: error < undefined")
+		expectError(t, `e := error("e"); out = e < undefined`, opts, "invalid_binary_operator: error < undefined")
 
 		// the answering cells, unchanged
 		for _, c := range []struct {
@@ -3553,7 +3555,7 @@ out = [error(c).kind(), error(c).is_runtime(), error(c, true).kind(), error(c, t
 	// error with undefined: both raise; the refusal reports the error operand, without undefined's guidance
 	expectError(t, `out = error(1) + undefined`, nil, "invalid_binary_operator: error + undefined")
 	expectError(t, `out = undefined + error(1)`, nil, "invalid_binary_operator: undefined + error")
-	expectRun(t, `try := func(f) any result { defer func(){ result = recover().format() }(); f() }; out = try(func() { return undefined < error(1) })`, nil, "undefined < error")
+	expectRun(t, `try := func(f) any result { defer func(){ result = recover().format() }(); f() }; out = try(func() { u := undefined; return u < error(1) })`, nil, "undefined < error")
 
 	// error otherwise has no arithmetic/bitwise/ordering pairing with anything, unary included.
 	expectError(t, `out = error(1) + 1`, nil, "invalid_binary_operator: error + int")
@@ -3695,7 +3697,7 @@ func TestArray(t *testing.T) {
 	expectError(t, `out = bytes("ab") + [1]`, nil, "invalid_binary_operator: bytes + array")
 	expectError(t, `out = 3 - [1, 2]`, nil, "invalid_binary_operator: int - array")
 	expectError(t, `out = 3 * [1, 2]`, nil, "invalid_binary_operator: int * array")
-	expectError(t, `out = 3 < [1, 2]`, nil, "invalid_binary_operator: int < array")
+	expectError(t, `x := 3; out = x < [1, 2]`, nil, "invalid_binary_operator: int < array")
 	expectErrorHint(t, `out = undefined + [1]`, nil, "invalid_binary_operator: undefined + array", "undefined has no value: test for it with == / !=, or supply a fallback with ??")
 	expectError(t, `out = error("x") + [1]`, nil, "invalid_binary_operator: error + array")
 	// the element spellings
@@ -4293,8 +4295,8 @@ func TestTime(t *testing.T) {
 
 	// the two roles are deliberately NOT bridged: comparing an instant against a bare int would have
 	// to pick one of them, so it stays an error. Convert explicitly instead.
-	expectError(t, `t"2020-06-20T01:02:03Z" < 1592614923`, nil, "invalid_binary_operator")
-	expectError(t, `1592614923 < t"2020-06-20T01:02:03Z"`, nil, "invalid_binary_operator")
+	expectError(t, `x := t"2020-06-20T01:02:03Z"; x < 1592614923`, nil, "invalid_binary_operator")
+	expectError(t, `x := t"2020-06-20T01:02:03Z"; 1592614923 < x`, nil, "invalid_binary_operator")
 	expectRun(t, `x := t"2020-06-20T01:02:03Z"; out = x == 1592614923`, nil, false)
 	expectRun(t, `out = t"2020-06-20T01:02:03Z" < (1592614924).time()`, nil, true)
 	expectRun(t, `out = t"2020-06-20T01:02:03Z".unix() < 1592614924`, nil, true)
@@ -4543,8 +4545,8 @@ func TestDate(t *testing.T) {
 		expectError(t, `d"2026-01-31" + d"2026-01-31"`, nil, "invalid_binary_operator")
 		expectError(t, `d"2026-01-31" * 2`, nil, "invalid_binary_operator")
 		expectError(t, `d"2026-01-31" + 1.5`, nil, "invalid_binary_operator")
-		expectError(t, `d"2026-01-31" < 5`, nil, "invalid_binary_operator")
-		expectError(t, `d"2026-01-31" < t"2026-01-31T00:00:00Z"`, nil, "invalid_binary_operator")
+		expectError(t, `x := d"2026-01-31"; x < 5`, nil, "invalid_binary_operator")
+		expectError(t, `x := d"2026-01-31"; x < t"2026-01-31T00:00:00Z"`, nil, "invalid_binary_operator")
 		expectError(t, `5 - d"2026-01-31"`, nil, "invalid_binary_operator")
 		expectError(t, `d"9999-12-31" + 1`, nil, "date out of range")
 		expectError(t, `d"0001-01-01" - 1`, nil, "date out of range")
@@ -4766,7 +4768,7 @@ func TestUUID(t *testing.T) {
 		// a dict keyed by the canonical text
 		expectRun(t, `out = {}; out[string(`+a+`)] = 1`, nil, MAP{"017f22e2-79b0-7cc3-98c4-dc0c0c07398f": 1})
 		for _, expr := range []string{a + ` + ` + b, a + ` - ` + b, a + ` * 2`, a + ` / 2`, a + ` % 2`, a + ` + 1`, `1 + ` + a, a + ` + "x"`, `"x" + ` + a,
-			a + ` < 1`, `1 < ` + a, a + ` < "x"`, `"x" < ` + a, a + ` < time()`, a + ` & ` + b, a + ` | ` + b, a + ` ^ ` + b, a + ` << 1`} {
+			`[` + a + `][0] < 1`, `1 < [` + a + `][0]`, `[` + a + `][0] < "x"`, `"x" < [` + a + `][0]`, `[` + a + `][0] < time()`, a + ` & ` + b, a + ` | ` + b, a + ` ^ ` + b, a + ` << 1`} {
 			expectError(t, `out = `+expr, nil, "invalid_binary_operator")
 		}
 		expectError(t, `out = -`+a, nil, "invalid_unary_operator")
@@ -4881,7 +4883,7 @@ func TestRegex(t *testing.T) {
 		expectRun(t, `out = import("json").encode(regex("a\\d+")).string()`, nil, `"a\\d+"`)
 		expectRun(t, `out = import("json").decode(import("json").encode(regex("[a-z]+"))).regex() == regex("[a-z]+")`, nil, true)
 		// every operator but == / != raises
-		for _, src := range []string{`regex("a") + regex("b")`, `regex("a") < regex("b")`, `regex("a") + "b"`, `"a" + regex("b")`,
+		for _, src := range []string{`regex("a") + regex("b")`, `[regex("a")][0] < regex("b")`, `regex("a") + "b"`, `"a" + regex("b")`,
 			`regex("a") * 2`, `"a" in regex("a")`, `regex("a") & regex("a")`} {
 			expectError(t, src, nil, "invalid_binary_operator")
 		}
@@ -11001,13 +11003,11 @@ func testEquality(t *testing.T, lhs, rhs string, expected bool) {
 	expectRun(t, fmt.Sprintf("a := %s; b := %s; out = b != a", lhs, rhs), nil, !expected)
 }
 
-// TestEqualTypesMatchesRuntime pins core.EqualTypes and core.TypeSet.CanEqual — the relation the compile-time check of
-// `==` between declared types reads (P-33) — against what `==` answers at run time: for every pair of builtin data
-// types, some sample of one equals some sample of the other exactly when the relation links the types; two enums'
-// elements, by identity. Every builtin type name but `function` (P-23 keeps its own rule) and `module` has samples,
-// so a new type, or a change to an Equal hook or to the relation, fails here.
-func TestEqualTypesMatchesRuntime(t *testing.T) {
-	t.Parallel()
+// relationSamples answers values of every builtin type a script holds (the function and module types aside), several
+// of most, for the tests that hold a static relation between types to the run-time hooks; a builtin type with no
+// sample fails. The second result is the types sampled.
+func relationSamples(t *testing.T) ([]core.Value, map[uint8]bool) {
+	t.Helper()
 	src := `type status = enum { a, b }
 type color = enum { a }
 out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), rune(1), 'a', 0, 1, 97, 0.0, 1.0, 97.0,
@@ -11031,7 +11031,17 @@ out = [undefined, true, false, byte(0), byte(1), byte(97), byte(200), rune(0), r
 			require.True(t, sampled[id], "no sample of %s", name)
 		}
 	}
+	return samples, sampled
+}
 
+// TestEqualTypesMatchesRuntime pins core.EqualTypes and core.TypeSet.CanEqual — the relation the compile-time check of
+// `==` between declared types reads (P-33) — against what `==` answers at run time: for every pair of builtin data
+// types, some sample of one equals some sample of the other exactly when the relation links the types; two enums'
+// elements, by identity. Every builtin type name but `function` (P-23 keeps its own rule) and `module` has samples,
+// so a new type, or a change to an Equal hook or to the relation, fails here.
+func TestEqualTypesMatchesRuntime(t *testing.T) {
+	t.Parallel()
+	samples, sampled := relationSamples(t)
 	type pair struct{ a, b uint8 }
 	equal := map[pair]bool{}
 	for _, a := range samples {
@@ -11175,6 +11185,127 @@ func TestEqualityDeclaredTypes(t *testing.T) {
 		accepted(t, `out = [1, 2] == [1, "hello"]`, false)
 		// a function keeps its own rule (P-23): presence is a test, any other operand raises at run time
 		accepted(t, `function f = func() {}; out = f != undefined`, true)
+	})
+}
+
+// TestOrderTypesMatchesRuntime pins core.OrderTypes and core.TypeSet.CanOrder — the relation the compile-time check of
+// `<` `<=` `>` `>=` reads (P-33) — against the BinaryOp hooks, over samples of every builtin type pair: a pair the
+// relation orders answers for every sample, any other is refused as invalid_binary_operator for every sample, the
+// same for the four operators; two enums by identity.
+func TestOrderTypesMatchesRuntime(t *testing.T) {
+	t.Parallel()
+	samples, _ := relationSamples(t)
+	for _, op := range []token.Token{tokens.Less, tokens.LessEq, tokens.Greater, tokens.GreaterEq} {
+		for _, a := range samples {
+			for _, b := range samples {
+				can, known := core.OrderTypes(a.Type, b.Type)
+				require.True(t, known, "%s, %s", a.TypeName(), b.TypeName())
+				ma, mb := core.TypeMember{IDs: core.TypeIDsOf(a.Type)}, core.TypeMember{IDs: core.TypeIDsOf(b.Type)}
+				ea, aok := core.EnumOf(a)
+				eb, bok := core.EnumOf(b)
+				if aok {
+					ma = core.EnumTypeMember(ea)
+				}
+				if bok {
+					mb = core.EnumTypeMember(eb)
+				}
+				if aok && bok {
+					can = ea == eb
+				}
+				_, err := a.BinaryOp(nil, op, b)
+				if can {
+					require.NoError(t, err, "%s %s %s", a.String(), op.String(), b.String())
+				} else {
+					require.Equal(t, errs.KindInvalidBinaryOperator, kindOfErr(err), "%s %s %s", a.String(), op.String(), b.String())
+				}
+				// undefined has no order: a set that may be undefined is ordered as without it
+				for _, soft := range []bool{false, true} {
+					require.Equal(t, can, core.NewTypeSetOf(soft, ma).CanOrder(core.NewTypeSetOf(soft, mb)), "%s, %s", a.TypeName(), b.TypeName())
+				}
+			}
+		}
+	}
+	// a function, a module and a type the relation does not list are unknown to it: never refused
+	for _, ta := range []uint8{value.CompiledFunction, value.BuiltinFunction, value.FormatSpec, 200} {
+		can, known := core.OrderTypes(ta, value.Int)
+		require.True(t, can && !known, "%d", ta)
+	}
+}
+
+// TestOrderDeclaredTypes pins the compile-time check of `<` `<=` `>` `>=` (P-33): two operands whose declared types
+// have no order are a compile error at every optimization level; an operand of unknown or `any` type, and one that
+// only may be undefined, is decided at run time. A hint is followed by the row after it.
+func TestOrderDeclaredTypes(t *testing.T) {
+	t.Parallel()
+	const two = "type status = enum { pending, shipped }\ntype color = enum { red, pending }\n"
+	never := func(op, a, b string) string {
+		return "'" + op + "' orders " + a + " and " + b + ": values of these types have no order"
+	}
+	// accepted compiles src at O0 to O3 and runs it at O0
+	accepted := func(t *testing.T, src string, want any) {
+		t.Helper()
+		for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O1(), compiler.O2(), compiler.O3()} {
+			s := kavun.NewScript([]byte(src), "out")
+			s.SetOptimizationConfig(oc)
+			_, err := s.Compile()
+			require.NoError(t, err, src)
+		}
+		expectRun(t, src, nil, want)
+	}
+
+	t.Run("refused", func(t *testing.T) {
+		expectCompileRefused(t, `date d = d"2024-01-02"; time u = t"2024-01-02T00:00:00Z"; out := d < u`, never("<", "date", "time"), "", "1:68")
+		expectCompileRefused(t, `array a = [1]; out := a <= [2]`, never("<=", "array", "array"), "", "")
+		expectCompileRefused(t, `out := {a: 1} > {a: 0}`, never(">", "record", "record"), "", "")
+		expectCompileRefused(t, `out := 0..2 >= 0..1`, never(">=", "range", "range"), "", "")
+		expectCompileRefused(t, `out := re"a" < re"b"`, never("<", "regex", "regex"), "", "")
+		// equal by its text, never ordered with it
+		expectCompileRefused(t, `rune c = 'a'; string s = "b"; out := c < s`, never("<", "rune", "string"), "", "")
+		expectCompileRefused(t, `byte c = 1; out := c < b"b"`, never("<", "byte", "bytes"), "", "")
+		// undefined has no order, so `?` does not help types that have none
+		expectCompileRefused(t, `int x = 1; out := x < undefined`, never("<", "int", "undefined"), "", "")
+		expectCompileRefused(t, `int ?x; date ?d; out := x < d`, never("<", "int (may be undefined)", "date (may be undefined)"), "", "")
+		expectCompileRefused(t, `int | float x = 1; out := x < [1]`, never("<", "int | float", "array"), "", "")
+		// wherever it is written: in a function never called too
+		expectCompileRefused(t, "date d = d\"2024-01-02\"\nf := func() { if false { return d < 1 } }", never("<", "date", "int"), "", "2:35")
+	})
+
+	t.Run("numbers and text", func(t *testing.T) {
+		expectCompileRefused(t, `int x = 5; string s = "6"; out := x < s`, never("<", "int", "string"), "compare the numbers: x < int(s)", "")
+		accepted(t, `int x = 5; string s = "6"; out = x < int(s)`, true)
+		expectCompileRefused(t, `decimal x = 5d; runes s = u"6.5"; out := s >= x`, never(">=", "runes", "decimal"), "compare the numbers: decimal(s) >= x", "")
+		accepted(t, `decimal x = 5d; runes s = u"6.5"; out = decimal(s) >= x`, true)
+		expectCompileRefused(t, `float x = 5.0; out := x < ("6.5")`, never("<", "float", "string"), `compare the numbers: x < float("6.5")`, "")
+		accepted(t, `float x = 5.0; out = x < float("6.5")`, true)
+		// no hint: the literal is no such number, the side may be undefined, bytes and a bool are no number's spelling
+		expectCompileRefused(t, `int x = 5; out := x < "six"`, never("<", "int", "string"), "", "")
+		expectCompileRefused(t, `int x = 5; out := x < "6.5"`, never("<", "int", "string"), "", "")
+		expectCompileRefused(t, `int x = 5; string ?s; out := x < s`, never("<", "int", "string (may be undefined)"), "", "")
+		expectCompileRefused(t, `int x = 5; bytes s = b"6"; out := x < s`, never("<", "int", "bytes"), "", "")
+		expectCompileRefused(t, `out := true < "true"`, never("<", "bool", "string"), "", "")
+	})
+
+	t.Run("enums", func(t *testing.T) {
+		expectCompileRefused(t, two+`out := status.pending < color.pending`, never("<", "status", "color"), "", "")
+		expectCompileRefused(t, two+`out := status.pending < 1`, never("<", "status", "int"), "", "")
+		expectCompileRefused(t, two+`status s = status.pending; out := s < "shipped"`, never("<", "status", "string"), "compare with the element: s < status.shipped", "")
+		accepted(t, two+`status s = status.pending; out = s < status.shipped`, true)
+		expectCompileRefused(t, `cal := import("calendar"); date d = d"2024-01-02"; out := d.month() < 6`, never("<", "calendar.month", "int"),
+			"compare the number: cal.month_number(d.month()) < 6", "")
+		accepted(t, `cal := import("calendar"); date d = d"2024-01-02"; out = cal.month_number(d.month()) < 6`, true)
+	})
+
+	t.Run("accepted", func(t *testing.T) {
+		accepted(t, `int x = 1; float f = 1.5; decimal d = 2d; out = [x < f, f < d, true <= x, byte(1) < 'a']`, ARR{true, true, true, true})
+		accepted(t, `string s = "a"; runes r = u"b"; bytes b = b"c"; out = [s < r, r < b, b > s]`, ARR{true, true, true})
+		accepted(t, `date d = d"2024-01-02"; time u = t"2024-01-02T00:00:00Z"; out = [d <= d, u < u, uuid() <= uuid()]`, ARR{true, false, true})
+		accepted(t, `int ?x; x = 1; out = x < 2`, true)
+		accepted(t, `int | string v = 1; out = v < 2`, true)
+		// unknown or `any`: decided at run time
+		expectError(t, `x := 10; out = x < "a"`, nil, "invalid_binary_operator: int < string")
+		accepted(t, "x := 10\nout = false\nfunc() { defer func() { out = recover() != undefined }(); return x < \"a\" }()", true)
+		accepted(t, `int x = 1; any y = 2; out = x < y`, true)
+		accepted(t, `array xs = [1]; out = xs[0] < 2`, true)
 	})
 }
 
@@ -14977,10 +15108,10 @@ out = [e.a.value(), type_name(e.b.value()), type_name(e.c.value()), e.d.value().
 			expectRun(t, st+`xs := [status.shipped, status.shipped, status.pending, status.shipped]; out = format([xs.unique(), xs.dedup(), xs.index(status.pending), status.pending in xs])`, opts,
 				"[[status.shipped, status.pending], [status.shipped, status.pending, status.shipped], 2, true]")
 		}
-		expectError(t, two+`out = status.pending < color.red`, nil, "invalid_binary_operator: status < color")
-		expectError(t, st+`out = status.pending < 1`, nil, "invalid_binary_operator: status < int")
-		expectError(t, st+`out = 1 < status.pending`, nil, "invalid_binary_operator")
-		expectError(t, st+`out = "a" < status.pending`, nil, "invalid_binary_operator")
+		expectError(t, two+`e := status.pending; out = e < color.red`, nil, "invalid_binary_operator: status < color")
+		expectError(t, st+`e := status.pending; out = e < 1`, nil, "invalid_binary_operator: status < int")
+		expectError(t, st+`e := status.pending; out = 1 < e`, nil, "invalid_binary_operator")
+		expectError(t, st+`e := status.pending; out = "a" < e`, nil, "invalid_binary_operator")
 		expectError(t, two+`out = [status.pending, color.red].sort()`, nil, "invalid_binary_operator")
 	})
 
@@ -28919,7 +29050,7 @@ var situationalMistakes = []struct {
 	{"situational/int + runes", `x := 5 + u"1"`, errs.KindInvalidBinaryOperator, "convert one side: int(s) for a number, string(x) for text"},
 	{"situational/bool + runes", `x := true + u"1"`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
 	{"situational/bool + string", `x := true + "a"`, errs.KindInvalidBinaryOperator, "convert explicitly: string(x)"},
-	{"situational/string < int", `x := "a" < 1`, errs.KindInvalidBinaryOperator, ""},
+	{"situational/string < int", "s := \"a\"\nx := s < 1", errs.KindInvalidBinaryOperator, ""},
 	{"situational/text + number inside sum", `x := ["a", 1].sum()`, errs.KindInvalidBinaryOperator, ""},
 
 	// a failed conversion: the member form's default
@@ -29459,11 +29590,12 @@ func TestChainHintsCompile(t *testing.T) {
 			}
 			require.NoError(t, hint.CheckStyle(pe.Hint), expr)
 			for _, sp := range spellings(t, pe.Hint) {
-				// the spelling's reading compiles; a comparison of two types that can never be equal (`xs..y == (x in
-				// xs)`) is then refused by its own error (P-33) — another mistake the expression makes, not the hint's
+				// the spelling's reading compiles; a comparison of two types that can never be equal or have no order
+				// (`xs..y == (x in xs)`, `(!y) < xs..y`) is then refused by its own error (P-33) — another mistake the expression makes, not the hint's
 				err := compile(prelude + sp)
 				var ce *compiler.CompilerError
 				if errors.As(err, &ce) && (strings.HasSuffix(ce.Err.Error(), "a value of one is never equal to a value of the other") ||
+					strings.HasSuffix(ce.Err.Error(), "values of these types have no order") ||
 					strings.HasPrefix(ce.Err.Error(), "'is' tests ")) {
 					continue // the test of a known type that is never true: refused by its own error (P-33), as `==`
 				}

@@ -81,7 +81,7 @@ const undefinedTypeName = value.UndefinedName
 // undefined ?? 5             // => 5
 // undefined + 1              // Error: invalid_binary_operator: undefined + int — hint: undefined has no value: test for it with == / !=, or supply a fallback with ??
 // "a" + undefined            // Error: invalid_binary_operator: string + undefined
-// undefined < 1              // Error: invalid_binary_operator: undefined < int
+// u < 1                      // Error: invalid_binary_operator: undefined < int (`undefined < 1` does not compile)
 // -undefined                 // Error: invalid_unary_operator: - undefined
 // +undefined                 // Error: invalid_unary_operator: + undefined
 // ```

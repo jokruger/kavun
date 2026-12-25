@@ -269,6 +269,12 @@ A hook signals every failure by returning an error — `errs.NewInvalidBinaryOpe
 `errs.NewInvalidArgumentTypeError`, and the rest of the `errs` constructors. A Go panic is not a signalling
 path: it is a defect in the host type.
 
+From a `BinaryOp` hook, `invalid_binary_operator` means **these types never work together** under the operator, whatever
+their values; a pair the operator takes, with a value it cannot handle, raises another kind (`invalid_value`,
+`division_by_zero`, …). The compiler's static relations between the builtin types (`core.OrderTypes`) are held to the
+hooks on that reading (`TestOrderTypesMatchesRuntime`). A host type is in no relation: its operators are decided at
+run time.
+
 The runtime contains one anyway. `VM.Run` recovers a panic from anywhere inside a run and answers a **fatal**
 `internal` error carrying the panic text and the script's stack trace, so a defective hook cannot take the host
 process down. Fatal means the script's own `recover()` never sees it — the script did nothing wrong and has
@@ -1173,7 +1179,7 @@ has it in its `Methods` table (a member answered only through the named `CallNam
 answer the same. Whatever the template, the entry — and an `As*` hook the free form falls back to — must answer a
 `T`: the untyped `([default])` frees the declaration, never the result. The compiler takes `int(x)` to be an `int`
 when it checks `==` between known types
-([language.md § Equality between declared types](language.md#equality-between-declared-types)), and nothing checks
+([language.md § Comparisons between declared types](language.md#comparisons-between-declared-types)), and nothing checks
 the answer at run time; a conversion that answers another type can make that check refuse a comparison that would
 have answered `true`. An embedder type (type id 192 and up) without the entry reaches the free form through
 its hooks instead (`AsInt`, `AsString`, `AsBytes`, `AsArray`, `AsTime`, … — `array(x)`

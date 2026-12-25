@@ -678,7 +678,7 @@ func (s TypeSet) CanEqual(o TypeSet) bool {
 	}
 	for _, a := range s.equalMembers() {
 		for _, b := range o.equalMembers() {
-			if membersCanEqual(a, b) {
+			if membersRelated(a, b, EqualTypes) {
 				return true
 			}
 		}
@@ -694,8 +694,9 @@ func (s TypeSet) equalMembers() []TypeMember {
 	return append(slices.Clip(s.Members), TypeMember{IDs: TypeIDsOf(value.Undefined)})
 }
 
-// membersCanEqual reports whether a value of member a can be equal to a value of member b (CanEqual).
-func membersCanEqual(a, b TypeMember) bool {
+// membersRelated reports whether related — EqualTypes or OrderTypes — holds for a type of member a and one of member
+// b, two enums by identity (CanEqual, CanOrder).
+func membersRelated(a, b TypeMember, related func(a, b uint8) (can, known bool)) bool {
 	if a.Module || b.Module {
 		return true
 	}
@@ -704,7 +705,7 @@ func membersCanEqual(a, b TypeMember) bool {
 	}
 	for _, ta := range a.IDs.IDs() {
 		for _, tb := range b.IDs.IDs() {
-			if can, _ := EqualTypes(ta, tb); can {
+			if can, _ := related(ta, tb); can {
 				return true
 			}
 		}
@@ -712,7 +713,68 @@ func membersCanEqual(a, b TypeMember) bool {
 	return false
 }
 
-// EqualTypeNames answers the two sets as a refusal of `==` between them names them: TypeSet.String, with
+// The order relation between the builtin types, as their BinaryOp hooks answer `<` `<=` `>` `>=` (the four accept the
+// same pairs): a value of type a is ordered with a value of type b when the two share a class — the numbers (bool,
+// byte, rune, int, float, decimal), the text (string, runes, bytes; not a rune or a byte, which order as numbers) —
+// or are the same type of those that order with themselves only (date, time, uuid, an enum by identity). ordNone is
+// a listed type with no order at all. The hooks decide at run time and never read this table;
+// TestOrderTypesMatchesRuntime holds the two together, pair by pair.
+const (
+	ordNone   uint8 = 1 << iota // no order
+	ordSelf                     // ordered with its own type only
+	ordNumber                   // the numbers
+	ordText                     // the text
+)
+
+// orderClasses is each listed type's class (0: not listed).
+var orderClasses = func() (c [256]uint8) {
+	for _, t := range []uint8{value.Undefined, value.Array, value.IntRange, value.Regex, value.Error, value.Dict, value.Record} {
+		c[t] = ordNone
+	}
+	for _, t := range []uint8{value.Date, value.Time, value.UUID, value.Enum} {
+		c[t] = ordSelf
+	}
+	for _, t := range []uint8{value.Bool, value.Byte, value.Rune, value.Int, value.Float, value.Decimal} {
+		c[t] = ordNumber
+	}
+	for _, t := range []uint8{value.String, value.Runes, value.Bytes} {
+		c[t] = ordText
+	}
+	return c
+}()
+
+// OrderTypes reports whether a value of type a is ordered with a value of type b under `<` `<=` `>` `>=` (can), and
+// whether the relation knows the pair (known): both types are listed. An unknown pair answers can — nothing is proved.
+func OrderTypes(a, b uint8) (can, known bool) {
+	ca, cb := orderClasses[a], orderClasses[b]
+	if ca == 0 || cb == 0 {
+		return true, false
+	}
+	if ca == ordSelf {
+		return a == b, true
+	}
+	return ca == cb && ca != ordNone, true
+}
+
+// CanOrder reports whether a value s holds can be ordered with a value o holds, the sets being what the compiler
+// knows of two operands: false only when OrderTypes proves that no member of one is ordered with a member of the
+// other — two enum members by identity, `enum` beside any enum. undefined has no order, so whether a set is soft
+// takes no part. Any, a set with no member, a module and every type the relation does not list answer true.
+func (s TypeSet) CanOrder(o TypeSet) bool {
+	if s.Any || o.Any || len(s.Members) == 0 || len(o.Members) == 0 {
+		return true
+	}
+	for _, a := range s.Members {
+		for _, b := range o.Members {
+			if membersRelated(a, b, OrderTypes) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// EqualTypeNames answers the two sets as a refusal of `==` or of an order operator between them names them: TypeSet.String, with
 // ` (may be undefined)` for a soft set that does not list undefined (`int | undefined` is no type a script writes),
 // and an enum that has the name of a different enum on the other side named with where it is declared
 // (`status (declared at q.kvn:2:6)`).

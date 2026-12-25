@@ -748,8 +748,8 @@ n == "1"                    // false
 The relation by type — which types have values that can be equal — is the compiler's too: `==` / `!=` between two
 operands whose types it knows (a literal, a typed variable, parameter or result, an enum element, a builtin
 conversion's result, a native member's declared result on an operand of known type, …) and that can never be equal is a **compile error**, not a constant `false`
-([P-33](design_principles.md#p-33-equality-between-declared-types-that-can-never-be-equal-is-a-compile-error),
-[language.md § Equality between declared types](language.md#equality-between-declared-types)). An operand of
+([P-33](design_principles.md#p-33-a-comparison-the-declared-types-already-decide-is-a-compile-error),
+[language.md § Comparisons between declared types](language.md#comparisons-between-declared-types)). An operand of
 unknown or `any` type is compared at run time.
 
 | type | can equal a value of |
@@ -770,6 +770,18 @@ int n = 1
 n == "1"                    // Compile Error: '==' compares int with string: a value of one is never equal to a value of the other
 n == 1.0                    // true
 ```
+
+`<` `<=` `>` `>=` between two known types that have no order are a compile error in the same way; where a type is not
+known they raise `invalid_binary_operator`:
+
+| type | is ordered with |
+| --- | --- |
+| `bool`, `byte`, `rune`, `int`, `float`, `decimal` | each other |
+| `string`, `runes`, `bytes` | each other (not a `rune` or a `byte`) |
+| `date`, `time`, `uuid` | its own type only |
+| an enum | the same enum, by declaration |
+| `undefined`, `array`, `range`, `dict`, `record`, `regex`, `error` | nothing |
+| `function`, a module-owned or host type | not checked: decided at run time |
 
 ## Lambda callbacks
 

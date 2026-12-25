@@ -160,7 +160,8 @@ n := 5
 n == "5"             // => false — text is never equal to a number (`5 == "5"` does not compile)
 string(5) == "5"     // => true — compare as text
 5 == int("05")       // => true — or as numbers
-5 < "6"              // Error: invalid_binary_operator: int < string — numeric-vs-text ordering is undefined
+n < "6"              // Error: invalid_binary_operator: int < string — no order with text (`5 < "6"` does not compile)
+n < int("6")         // => true
 ```
 
 ## No sequence members

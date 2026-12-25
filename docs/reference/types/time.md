@@ -195,7 +195,7 @@ is the only world read: it comes from the [`clock`](../modules/clock.md) module 
 | `t1 < t2` (`<=` `>` `>=`) | `bool` | ordering of instants |
 | `t == x` / `t != x` | `bool` | instant equality; `false`/`true` against any non-time; a compile error where both types are known |
 | `n - t` | raises | an int minus an instant has no meaning |
-| `t < n` / `n < t` | raises | deliberate — see below |
+| `t < n` / `n < t` | raises | deliberate — see below; a compile error where both types are known |
 | `t + t2`, `t * n`, … | raises | no instant+instant, no scaling |
 
 ```go

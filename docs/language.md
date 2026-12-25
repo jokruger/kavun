@@ -131,8 +131,8 @@ undefined ?? "x"    // "x"
 
 Equality compares exact values, commutatively — never approximately. At run time two values of unrelated types are
 simply not equal (the one operand `==` refuses is a function, below); where the compiler knows both operands' types
-and they can never be equal, the comparison is a compile error instead (below, [equality between declared
-types](#equality-between-declared-types)). Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`,
+and they can never be equal, the comparison is a compile error instead (below, [comparisons between declared
+types](#comparisons-between-declared-types)). Across the numbers — `bool` (as 0 / 1), `byte`, `int`, `float`,
 `decimal` — it compares the values themselves, with no conversion. Text (`string`, `runes`, `bytes`) equals text by
 content, and a `rune` or a `byte` equals both its number and its one-symbol text; text is **never** equal to a
 number or a `bool` — not every text reads as a number, and a number's text depends on its format — so the
@@ -182,10 +182,11 @@ is `false` for an untyped `u` holding that uuid (compare `u.string()`, or parse 
 against another uuid. `regex` is the same: a regex equals only a regex with the same source, so `p == "a+"` is
 `false` for an untyped `p` holding `regex("a+")` (compare `string(p)`).
 
-#### Equality between declared types
+#### Comparisons between declared types
 
 Where the compiler knows the types of both operands of `==` / `!=` and no value of one can ever equal a value of
-the other, the comparison is a compile error, not a constant `false`. It knows the type of a literal (an f-string
+the other, the comparison is a compile error, not a constant `false`; so is `<` `<=` `>` `>=` between two types that
+have no order, which could only raise. It knows the type of a literal (an f-string
 is a `string`, `a..b` a `range`), a typed variable, parameter, named result or rest (an `array`), an enum element (`status.pending`,
 `status(x)`) and the `value()` of a typed enum's element, the result of a builtin function called by its name when one type list declares it (`int(x)`,
 `string(x)`, `len(xs)`), the result of a native member called on an operand whose one type it knows, when one type
@@ -203,6 +204,9 @@ int ?m
 m == undefined     // true -- '?' may hold no value
 x := 10
 x == "hello"       // false -- x is untyped: decided at run time
+n < s              // Compile Error: '<' orders int and string: values of these types have no order (hint: compare the numbers: n < int(s))
+n < int(s)         // false
+x < "hello"        // Error: invalid_binary_operator -- untyped: raises when it runs
 ```
 
 "Never equal" is the run-time relation above, read by type: the numbers (`bool`, `byte`, `rune`, `int`, `float`,
@@ -212,6 +216,11 @@ with `record`, and every other type only with itself — an enum's element only 
 declared). An operand declared with `?` (and a bare typed named result) may also be `undefined`. A string literal
 beside an enum element whose name it is gets a hint: `s == "pending"` → `s == status.pending`.
 
+"No order" is the run-time relation too: the numbers order with each other, `string` / `runes` / `bytes` with each
+other (a `rune` or a `byte` orders as a number, never with text), `date`, `time`, `uuid` and an enum with their own
+type only; `undefined`, `array`, `range`, `dict`, `record`, `regex` and `error` have no order at all. An operand
+declared with `?` is ordered as its type is: `int ?m; m < 1` compiles, and raises if `m` holds no value.
+
 An operand whose type the compiler does not know — an untyped (`x := …`) or `any` variable, an element or a part
 read from a container, the result of a script function or of a member — is compared at run time, as is a function
 (its own rule, above), and a value of a host type (a module is never compared: [Modules](#modules)). The check reads the source as written, so the answer is
@@ -220,7 +229,7 @@ function that never runs too.
 
 Ordering (`< > <= >=`) crosses the same numeric boundaries — `bool`/`byte`/`rune`/`int`/`decimal`/`float`
 all order against each other — but stops there: it doesn't cross into text the way equality does
-(`byte(1) < "1"` is a runtime error). A `byte` meeting a `rune` is read as text first — `rune(b)`: ASCII as
+(`byte(1) < "1"` is a compile error, and raises at run time where a type is not known). A `byte` meeting a `rune` is read as text first — `rune(b)`: ASCII as
 itself, `0x80`–`0xFF` as the octet's escape `U+DC80`–`U+DCFF` — so `b'\xe9' == 'é'` is false while
 `b'\xe9' == 233` and `'é' == 233` are true. Comparisons against `float` are exact, not a lossy
 round-trip through `float64`, which matters once numbers get large or have a fractional part with no
@@ -406,7 +415,7 @@ may be declared bare, and may be given `undefined` again at any time. A bare dec
 `undefined` each time it runs (in a loop, on every pass). `x ?= e` assigns a typed variable only when it is marked
 `?`; on one without `?` it is a compile error — it always holds a value. For the same reason `x == undefined` on it
 is a compile error, and so is `==` / `!=` with a value of a type it can never equal (`int n = 1; n == "1"`,
-[§ Equality between declared types](#equality-between-declared-types)).
+[§ Comparisons between declared types](#comparisons-between-declared-types)).
 
 A `for` header reads the same: `for i = 0; …` uses an existing variable, `for i := 0; …` and `for any i = 0; …` a
 new untyped one, `for int i = 0; …` a new typed one. `for … in` always creates its names, so a type is optional per
@@ -679,7 +688,7 @@ type dup = enum { red, x as "red" }  // Compile Error: the name "red" is declare
 status.pending == color.pending      // Compile Error: '==' compares status with color: …
 e := status.pending
 e == color.pending                   // false -- e is untyped: decided at run time
-status.pending < color.red           // Error: invalid_binary_operator
+status.pending < color.red           // Compile Error: '<' orders status and color: …
 if status.pending { }                // Error: invalid_value
 d := dict()
 d[status.pending] = 1                // Error: invalid_index_type (hint: key by the element's name: add .string() to the element)
@@ -1273,8 +1282,8 @@ s is color                // false
   `(d.?n ?? 0) is int`). The type ends at its last name, so an operator after the test takes parentheses too:
   `x is int & y > 0` is a parse error; written `(x is int) & (y > 0)` it joins two `bool`s. There is no `is not`: the test is negated with `!`,
   `!(x is int)`.
-- **Decided by the declarations.** Where the compiler knows the operand's type — the operands [equality between
-  declared types](#equality-between-declared-types) knows: a literal, a typed variable, parameter or result, an
+- **Decided by the declarations.** Where the compiler knows the operand's type — the operands [comparisons between
+  declared types](#comparisons-between-declared-types) knows: a literal, a typed variable, parameter or result, an
   enum element, a builtin's declared result, a `bool` expression — and no value of that type is of `T`, the test
   is a compile error. A test that is always true is allowed. An operand whose type it does not know (an untyped or
   `any` variable, an element, a call of a script function or a member) is tested at run time. The check reads the
