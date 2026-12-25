@@ -120,7 +120,7 @@ f, ...r := "hello"          // 'h', "ello" -- a rune, then a string
 a, b := {a: 1, b: 2, c: 3}  // destructuring by name (dict, record, module): a missing key raises
 name, ?email := user        // ... ?name binds undefined when absent
 name, ...others := user     // ... others is user without name (a module cannot be narrowed)
-cbrt, pi := import("math")  // a module, by name (a missing name, a ?name or a rest is a compile error)
+hypot, pi := import("math") // a module, by name (a missing name, a ?name or a rest is a compile error)
 ```
 
 `:=` in an inner scope declares a new variable that shadows the outer one:
@@ -588,7 +588,7 @@ Builtin modules: `io`, `math`, `os`, `fs`, `exec`, `path`, `regex`, `clock`, `js
 
 ```go
 io := import("io");       io.print("sum:", 20 + 22); io.write("no newline"); line := io.read_line("")
-math := import("math");   math.hypot(3, 4)  // sqrt, pow, ln, round(n, mode) are float members: 144.0.sqrt(); an int has pow: 2.pow(10)
+math := import("math");   math.hypot(3, 4)  // sqrt, cbrt, pow, ln, round(n, mode) are float members: 144.0.sqrt(); an int has pow: 2.pow(10)
 re := import("regex");    regex(f"^{re.escape(s)}$"); re.date.match_all(text)  // bound as re: regex(s) stays the conversion
 json := import("json");   json.encode({a: 1}); json.encode(v, 2)  // compact / indented (0…255); json.decode(s): one value, strict
 clock := import("clock"); clock.now()  // durations are int members: 30.seconds(), d.in_hours(), "1h".nanoseconds()
@@ -919,7 +919,7 @@ x := 0; x ?= 5                  // x stays 0 -- ?= tests for undefined, not fals
 | Swap two variables         | `a, b = b, a` |
 | Unpack an array            | `a, b := [1, 2]` / `a, ...rest := xs` / `a, ?b := xs` |
 | Split a fixed-width text   | `y, m, d := s.cut_exact(4, 2, 2)` / with a tail: `head, rest := s.cut(4)` |
-| Unpack module members      | `cbrt, pi := import("math")` / one: `cbrt := import("math").cbrt` |
+| Unpack module members      | `hypot, pi := import("math")` / one: `hypot := import("math").hypot` |
 | Loop N times                | `for i := 0; i < n; i++ { }` or `for v in 0..n { }` |
 | Loop over a collection      | `for v in c { }` / `for k, v in c { }` |
 | Choose a value              | `if c then a else b` / `if c then a else if d then b else e` |

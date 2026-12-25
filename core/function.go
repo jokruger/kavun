@@ -20,7 +20,7 @@ import (
 // | kind | what it is | renders as |
 // | --- | --- | --- |
 // | compiled function | a function a script defines (`func(a, b) { … }`, `x => …`) | `<compiled-function:f/2>` |
-// | builtin function | a free builtin (`len`) or a module function (`math.cbrt`) | `<builtin-function:len/1>`, `<builtin-function:math.cbrt/1>` |
+// | builtin function | a free builtin (`len`) or a module function (`math.sin`) | `<builtin-function:len/1>`, `<builtin-function:math.sin/1>` |
 // | builtin closure | a Go function the host passes in ([embedding.md § Converting Go values](kavun:doc/embedding#converting-go-values)) | `<builtin-closure:clamp/3>` |
 // | bound member | a member function read without a call (`"ab".upper`) | `<bound-member:string.upper/0>` |
 //
@@ -34,7 +34,7 @@ import (
 // g                     // => <compiled-function:g/1+>
 // h                     // => <compiled-function:h/1+>
 // len                   // => <builtin-function:len/1>
-// import("math").cbrt   // => <builtin-function:math.cbrt/1>
+// import("math").sin    // => <builtin-function:math.sin/1>
 // "ab".upper            // => <bound-member:string.upper/0>
 // f"{f:T}"              // => "function"
 // ```

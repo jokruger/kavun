@@ -810,7 +810,10 @@ way a `b"..."` bytes literal is immune to reassigning `byte` — see
   (`io`, `fs`, `regex`, `clock`), and is either *pure* (only computes; importable by default) or *world access*
   (needs a grant) — never both: a module is the grant unit, so world access splits into its own module (`os`,
   `fs`, `exec`). No function exists both as a module function and as a type member (`x.sqrt()`, not
-  `math.sqrt(x)`), and no module is named after a type's plural. A codec keeps both directions together in its module
+  `math.sqrt(x)`), and no module is named after a type's plural. Arithmetic, powers, roots, logarithms and
+  rounding are members of the number; `math` holds constants, trigonometry, the special functions and floating-point
+  tools (`expm1`, `log1p`, `ldexp`, …). `float` and `decimal` agree on every member they share, but neither has to have
+  what the other has. A codec keeps both directions together in its module
   (`hex`, `base64`: `encode` beside `decode`), so `bytes` has no `hex()` / `base64()` member; the format verbs `x`, `b`
   and `B` render octets the same way, as a display form.
 - **A module-owned type** (one that exists only for one module) is named `<module>.<constructor>` in Kavun —

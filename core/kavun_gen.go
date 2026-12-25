@@ -866,6 +866,7 @@ var floatMethods = []Method{
 		"(float y)",
 		floatQuoRem,
 	).WithResult("float quotient, float remainder"),
+	members.Cbrt:  NewPureMethod("()", floatCbrt).WithResult("float"),
 	members.Exp:   NewPureMethod("()", floatExp).WithResult("float"),
 	members.Log10: NewPureMethod("()", floatLog10).WithResult("float"),
 	members.Log2:  NewPureMethod("()", floatLog2).WithResult("float"),

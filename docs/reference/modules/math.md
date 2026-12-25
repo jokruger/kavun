@@ -5,9 +5,10 @@ Constants, trigonometry, the special functions and floating-point tools.
 
 **Pure** — importable by default.
 
-A numeric operation that `decimal` has is a **float member** instead — `x.sqrt()`, `x.pow(y)`, `x.exp()`, `x.ln()`,
-`x.log2()`, `x.log10()`, `x.round(n, mode)` and its twins, `x.copy_sign(y)`, `x.quo_rem(y)`, … (see
-[reference/types/float.md § Overview](../types/float.md#overview)) — so no function exists both ways. `min`/`max` are
+Arithmetic, powers, roots, logarithms and rounding are **members** of the number instead — `x.pow(y)`, `x.sqrt()`,
+`x.cbrt()`, `x.exp()`, `x.ln()`, `x.log2()`, `x.log10()`, `x.round(n, mode)` and its twins, `x.copy_sign(y)`,
+`x.quo_rem(y)`, … (see [reference/types/float.md § Overview](../types/float.md#overview)) — so no function exists both
+ways. [`expm1`](#expm1) and [`log1p`](#log1p) are here as tools for precision near zero. `min`/`max` are
 not module functions either: selection over arguments is the free variadic `min(a, b, ...)` / `max(a, b, ...)`, and
 aggregation over elements is the member (`arr.min()`).
 
@@ -16,7 +17,7 @@ Example:
 ```go
 math := import("math")
 math.hypot(3, 4)       // => 5.0
-math.cbrt(27)          // => 3.0
+math.atan2(0, 1)       // => 0.0
 math.pi                // => 3.141592653589793
 ```
 
@@ -69,7 +70,6 @@ math.ldexp(1.0, -2000) // => 0.0
 - [`atan(float x) float`](#atan)
 - [`atan2(float y, float x) float`](#atan2)
 - [`atanh(float x) float`](#atanh)
-- [`cbrt(float x) float`](#cbrt)
 - [`cos(float x) float`](#cos)
 - [`cosh(float x) float`](#cosh)
 - [`erf(float x) float`](#erf)
@@ -144,13 +144,6 @@ Answer the arc tangent of `y/x`, with the quadrant from the signs of both.
 ### `atanh(float x) float`
 
 Answer the inverse hyperbolic tangent of `x`.
-
-`x` is a `float`.
-
-<a id="cbrt"></a>
-### `cbrt(float x) float`
-
-Answer the cube root of `x`.
 
 `x` is a `float`.
 

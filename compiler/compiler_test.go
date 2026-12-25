@@ -2341,10 +2341,10 @@ func TestCompilerUnpack(t *testing.T) {
 		require.Error(t, err, src)
 		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
 	}
-	_, _, err = traceCompile(`cbrt, ?nope, ..._ := import("math")`, nil) // no soft read of a module: its names are known
+	_, _, err = traceCompile(`gamma, ?nope, ..._ := import("math")`, nil) // no soft read of a module: its names are known
 	require.Error(t, err)
 	require.True(t, strings.Contains(err.Error(), "module 'math' has no soft reads"), err.Error())
-	_, _, err = traceCompile(`cbrt, pi, ..._ := import("math")`, nil) // `..._` takes nothing it binds
+	_, _, err = traceCompile(`gamma, pi, ..._ := import("math")`, nil) // `..._` takes nothing it binds
 	require.NoError(t, err)
 }
 

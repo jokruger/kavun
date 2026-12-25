@@ -1090,11 +1090,11 @@ m := import("math")
 		{`func() { f := _[_,]; return f(a, 1) }()`, `[20]`}, {`[0, 3].map(a[_,])`, `[[10], [40]]`}, {`f"{a[1,]}"`, `[20]`},
 		// the name form: the selector, pointwise
 		{`r.(y, x)`, `[2, 1]`}, {`r.(x, ?zz)`, `[1, undefined]`}, {`r.(x)`, `[1]`}, {`r.(x,)`, `[1]`}, {`r.(x, zz)`, `!key_not_found`},
-		{`r.(x, y,)`, `[1, 2]`}, {`m.(cbrt, pi)[0](8)`, `2`},
+		{`r.(x, y,)`, `[1, 2]`}, {`m.(gamma, pi)[0](3)`, `2`},
 		{`a.(len, first)`, `[<bound-member:array.len/0>, <bound-member:array.first/0+>]`}, {`a.(len, ?zz)[0]()`, `4`},
 		{`d.(keys)`, `[<bound-member:dict.keys/0>]`}, {`d.(x)`, `!invalid_selector`}, {`s.(upper)[0]()`, `HÉLLO`},
 		{`undefined.(?x, ?y)`, `[undefined, undefined]`}, {`undefined.(x)`, `!invalid_selector`},
-		{`r.(x)[0]`, `1`}, {`m.(cbrt)[0](8)`, `2`}, {`a.(len)[0]()`, `4`}, {`r.(x).(len)[0]()`, `1`},
+		{`r.(x)[0]`, `1`}, {`m.(gamma)[0](3)`, `2`}, {`a.(len)[0]()`, `4`}, {`r.(x).(len)[0]()`, `1`},
 		// chains continue after either form
 		{`a[0, 1].len()`, `2`}, {`a[0, 1][1]`, `20`}, {`r.(x, y).len()`, `2`}, {`r.(x, y)[1]`, `2`}, {`a[[0, 1]][?5]`, `undefined`},
 		// placeholders: each '_' of a key list is a parameter, in slot order
@@ -1126,7 +1126,7 @@ m := import("math")
 	}
 
 	// read and rename: a key list unpacks like any array
-	expectRun(t, `c, p := import("math").(cbrt, pi); out = [c(27), p > 3]`, nil, ARR{3.0, true})
+	expectRun(t, `g, p := import("math").(gamma, pi); out = [g(4), p > 3]`, nil, ARR{6.0, true})
 	expectRun(t, `d := dict({x: 1}); a, ?b := d["x", ?"y"]; out = [a, b]`, nil, ARR{1, core.Undefined})
 	expectRun(t, `a, ...rest := [1, 2, 3][2, 1, 0]; out = [a, rest]`, nil, ARR{3, ARR{2, 1}})
 	expectError(t, `k := 2; a, b := [1, 2, 3][0, 1, k]`, nil, "unpack_count")
@@ -1240,7 +1240,7 @@ m := import("math")
 		{`r@("y", "x")`, `record {"x": 1, "y": 2}`}, {`r@("x")`, `record {"x": 1}`}, {`r@("x", ?"zz")`, `record {"x": 1}`},
 		{`r@("zz")`, `!key_not_found`}, {`r@(1)`, `!invalid_index_type`}, {`r@({})`, `!invalid_index_type`},
 		// module: a record of the named members
-		{`m@("pi").pi == m.pi`, `bool true`}, {`m@("cbrt", "pi").cbrt(27)`, `float 3`},
+		{`m@("pi").pi == m.pi`, `bool true`}, {`m@("gamma", "pi").gamma(4)`, `float 6`},
 		// a module's subset takes literal names it exports, none soft: anything else is a compile error (TestModules)
 		// undefined: a strict key raises; every key soft answers undefined
 		{`undefined@(0)`, `!key_not_found`}, {`undefined@(?0, 1)`, `!key_not_found`}, {`undefined@(?0, ?1)`, `undefined undefined`},
@@ -1248,13 +1248,13 @@ m := import("math")
 		// no parts: raises as x[k] does; with no key to read, the subset itself is refused
 		{`(5)@(0)`, `!not_accessible`}, {`(5)@(?0)`, `!not_accessible`}, {`(5)@([])`, `!not_accessible`}, {`true@(0)`, `!not_accessible`},
 		// names are string keys: a record's fields, a module's members; a member name is no part of any other value
-		{`r@("x", "y",)`, `record {"x": 1, "y": 2}`}, {`m@("cbrt", "pi").cbrt(8)`, `float 2`},
+		{`r@("x", "y",)`, `record {"x": 1, "y": 2}`}, {`m@("gamma", "pi").gamma(3)`, `float 2`},
 		{`undefined@(?"x")`, `undefined undefined`}, {`undefined@("x")`, `!key_not_found`},
 		{`a@("len")`, `!invalid_index_type`}, {`d@("keys")`, `!key_not_found`}, {`s@("upper")`, `!invalid_index_type`},
 		{`g@("len")`, `!invalid_index_type`}, {`b@("len")`, `!invalid_index_type`}, {`(5)@("x")`, `!not_accessible`},
 		// chains continue after either form; the receiver may be any expression
 		{`s@(0, 4).len()`, `int 2`}, {`a@(0, 1)[1]`, `int 20`}, {`r@("x", "y").y`, `int 2`}, {`[1, 2, 3]@(2)`, `array [3]`},
-		{`[a@(1)].len()`, `int 1`}, {`[m@("cbrt")][0].cbrt(8)`, `float 2`}, {`a.(len)@(0)[0]()`, `int 4`},
+		{`[a@(1)].len()`, `int 1`}, {`[m@("gamma")][0].gamma(3)`, `float 2`}, {`a.(len)@(0)[0]()`, `int 4`},
 		{`func() { return a }()@(0)`, `array [10]`}, {`r.x@(?0)`, `!not_accessible`}, {`{p: a}.p@(0, 1)`, `array [10, 20]`},
 		{`a@(0, 1)@(1)`, `array [20]`}, {`a[1, 2]@(0)`, `array [20]`},
 		// placeholders: each '_' of the key list is a parameter, in slot order
@@ -1769,15 +1769,15 @@ func TestLiteralChecks(t *testing.T) {
 			`x := [1]; x[0,] = [1, 2]`:              "(multi-write) expected 1 value, got array of length 2",
 			`x := dict({}); x["a", "b", "c"] = [1]`: "(multi-write) expected 3 values, got array of length 1",
 			// a name a builtin module does not have; a module's names are never computed at run time
-			`import("math").(pi, zz)`:              "module 'math' has no member 'zz'",
-			`import("math")@("zz")`:                "module 'math' has no member 'zz'",
-			`import("math")@("cbrt", "zz", "pi")`:  "module 'math' has no member 'zz'",
-			`if false { import("math").zz }`:       "module 'math' has no member 'zz'", // dead code too
-			`import("math")["pi", "zz"]`:           "module 'math' has no names computed at run time",
-			`import("math")["zz"]`:                 "module 'math' has no names computed at run time",
-			`x := import("math")["zz"](1)`:         "module 'math' has no names computed at run time",
-			`import("math")["zz",]`:                "module 'math' has no names computed at run time",
-			`c, p := import("math")["cbrt", "zz"]`: "module 'math' has no names computed at run time",
+			`import("math").(pi, zz)`:               "module 'math' has no member 'zz'",
+			`import("math")@("zz")`:                 "module 'math' has no member 'zz'",
+			`import("math")@("gamma", "zz", "pi")`:  "module 'math' has no member 'zz'",
+			`if false { import("math").zz }`:        "module 'math' has no member 'zz'", // dead code too
+			`import("math")["pi", "zz"]`:            "module 'math' has no names computed at run time",
+			`import("math")["zz"]`:                  "module 'math' has no names computed at run time",
+			`x := import("math")["zz"](1)`:          "module 'math' has no names computed at run time",
+			`import("math")["zz",]`:                 "module 'math' has no names computed at run time",
+			`c, p := import("math")["gamma", "zz"]`: "module 'math' has no names computed at run time",
 		} {
 			_, err := run(src, level)
 			require.Error(t, err, src)
@@ -8068,22 +8068,22 @@ func TestUnpack(t *testing.T) {
 	expectRun(t, `a, ..._ := dict({a: 1, b: 2}); out = a`, nil, 1)
 
 	// module: keyed by name, each read as m.name - functions and constants; '_' performs no lookup
-	expectRun(t, `cbrt, pi, e := import("math"); out = [cbrt(8.0), pi, e]`, nil, ARR{2.0, math.Pi, math.E})
+	expectRun(t, `gamma, pi, e := import("math"); out = [gamma(3.0), pi, e]`, nil, ARR{2.0, math.Pi, math.E})
 	expectRun(t, `m := import("math"); hypot, _, pi := m; out = [hypot(3, 4), pi]`, nil, ARR{5.0, math.Pi})
 	expectRun(t, `_, pi := import("math"); out = pi`, nil, math.Pi)
-	expectRun(t, `pi := 0; cbrt := 0; cbrt, pi = import("math"); out = [cbrt(27.0), pi]`, nil, ARR{3.0, math.Pi})
-	expectRun(t, `out = func() { cbrt, pi := import("math"); return [cbrt(8.0), pi] }()`, nil, ARR{2.0, math.Pi})
+	expectRun(t, `pi := 0; gamma := 0; gamma, pi = import("math"); out = [gamma(4.0), pi]`, nil, ARR{6.0, math.Pi})
+	expectRun(t, `out = func() { gamma, pi := import("math"); return [gamma(3.0), pi] }()`, nil, ARR{2.0, math.Pi})
 	expectError(t, `format, pi := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'format'") // a module has no members of its own
-	expectRun(t, `f := import("math").cbrt; out = f(8.0)`, nil, 2.0)                                                                      // the one-name form
-	expectRun(t, `cbrt, pi := import("math"); out = [cbrt(8.0), pi]`, Opts().Optimize(compiler.O3()), ARR{2.0, math.Pi})
-	expectError(t, `cbrt, nope := import("math")`, Opts().Optimize(compiler.O3()), "module 'math' has no member 'nope'")
+	expectRun(t, `f := import("math").gamma; out = f(3.0)`, nil, 2.0)                                                                     // the one-name form
+	expectRun(t, `gamma, pi := import("math"); out = [gamma(3.0), pi]`, Opts().Optimize(compiler.O3()), ARR{2.0, math.Pi})
+	expectError(t, `gamma, nope := import("math")`, Opts().Optimize(compiler.O3()), "module 'math' has no member 'nope'")
 	expectRun(t, `pi, ..._ := import("math"); out = pi`, nil, math.Pi)
 	// a module's names are known when the script compiles: a miss, a soft target and a named rest are compile errors
-	expectError(t, `cbrt, nope := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'nope'\n\tat test:1:7")
+	expectError(t, `gamma, nope := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'nope'\n\tat test:1:8")
 	expectError(t, `_, len := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'len'")
 	expectError(t, `pi, ...r := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: cannot destructure module 'math' with a rest target: a module cannot be narrowed\n\tat test:1:5")
-	expectError(t, `cbrt, ?nope := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no soft reads")
-	expectError(t, `m := import("math"); cbrt, nope := m`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'nope'")
+	expectError(t, `gamma, ?nope := import("math")`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no soft reads")
+	expectError(t, `m := import("math"); gamma, nope := m`, Opts().Optimize(compiler.O0()), "Compile Error: module 'math' has no member 'nope'")
 	expectError(t, `m := import("math"); pi, ...r := m`, Opts().Optimize(compiler.O0()), "Compile Error: cannot destructure module 'm' with a rest target")
 	// a source module destructures by name as a builtin one does (TestModules); a module is never passed to be
 	// destructured elsewhere
@@ -9406,7 +9406,7 @@ func TestBuiltinFunctionIs(t *testing.T) {
 	expectRun(t, `a := func(x) { return func() { return x } }; out = a is function`, nil, true)    // function
 	expectRun(t, `a := func(x) { return func() { return x } }; out = a(5) is function`, nil, true) // closure
 	expectRun(t, `out = "ab".upper is function`, nil, true)                                        // bound member
-	expectRun(t, `out = import("math").cbrt is function`, nil, true)                               // module function
+	expectRun(t, `out = import("math").gamma is function`, nil, true)                              // module function
 	expectRun(t, `out = f is function`,
 		Opts().Symbol("f", core.NewBuiltinClosureValue("f", core.SignatureOf(0, false),
 			func(core.VM, []core.Value) (core.Value, error) { return core.Undefined, nil })).Skip2ndPass(),
@@ -11272,7 +11272,7 @@ func TestTypeTest(t *testing.T) {
 	t.Run("functions, modules, host types", func(t *testing.T) {
 		both(t, `f := func(x) { return func() { return x } }; out = [f is function, f(1) is function, len is function, "a".upper is function]`,
 			nil, ARR{true, true, true, true})
-		both(t, `m := import("math"); out = [m.cbrt is function, m@("cbrt") is record]`, nil, ARR{true, true})
+		both(t, `m := import("math"); out = [m.gamma is function, m@("gamma") is record]`, nil, ARR{true, true})
 		expectError(t, `m := import("math"); out = m is module`, Opts().Optimize(compiler.O0()), "'module' is the type of no value") // a module is no value
 		both(t, `out = [x is box, x is int, x is int | box]`, Opts().Symbol("x", NewBoxValue(core.IntValue(1))).Skip2ndPass(),
 			ARR{true, false, true})
@@ -13843,7 +13843,7 @@ func TestTypedVariables(t *testing.T) {
 	// module name only, from its import
 	expectRun(t, `int x = 1; func() { x := "s"; out = x }()`, nil, "s")
 	expectRun(t, `int x = 1; if true { x := "s"; x = [1] }; out = x`, nil, 1)
-	expectRun(t, `module m = import("math"); out = m.cbrt(8)`, nil, 2.0)
+	expectRun(t, `module m = import("math"); out = m.gamma(3)`, nil, 2.0)
 	expectError(t, `v := 1; module m = v`, Opts().Optimize(compiler.O0()), `Compile Error: module m = import("…") declares one module name, from the import alone`)
 	expectRun(t, `function f = len; out = f("ab")`, nil, 2)
 	expectRun(t, `array | dict c = dict({}); out = type_name(c)`, nil, "dict")
@@ -17370,15 +17370,15 @@ export type color = enum { red, green }
 
 	t.Run("namespace", func(t *testing.T) {
 		// every read form, builtin and source
-		works(t, `m := import("math"); cbrt := m.cbrt; out = [m.pi > 3, m.cbrt(8), cbrt(27)]`, nil, `[true, 2.0, 3.0]`)
+		works(t, `m := import("math"); gamma := m.gamma; out = [m.pi > 3, m.gamma(3), gamma(4)]`, nil, `[true, 2.0, 6.0]`)
 		works(t, `m := import("math"); out = m.(pi, e)[0] > 3`, nil, `true`)
-		works(t, `cbrt, pi := import("math"); m := import("math"); e, _ := m; out = [cbrt(8), pi > 3, e > 2]`, nil, `[2.0, true, true]`)
+		works(t, `gamma, pi := import("math"); m := import("math"); e, _ := m; out = [gamma(3), pi > 3, e > 2]`, nil, `[2.0, true, true]`)
 		works(t, `m := import("math"); out = keys(m@("e", "pi"))`, nil, `["e", "pi"]`)
 		works(t, `out = import("math")@("pi").pi > 3`, nil, `true`)
 		works(t, `out = (import("geometry")).circ(1)`, geo, `6.28318530717958d`)
 		// an import alone runs the module; a module name in an inner scope is its own
 		works(t, `import("geometry"); out = 1`, geo, `1`)
-		works(t, `m := 1; f := func() { m := import("math"); return m.cbrt(8) }; out = [m, f()]`, nil, `[1, 2.0]`)
+		works(t, `m := 1; f := func() { m := import("math"); return m.gamma(3) }; out = [m, f()]`, nil, `[1, 2.0]`)
 		// a module is never a value: passed, stored, answered, compared, tested, iterated, measured
 		refused(t, `g := import("geometry"); f := func(x) { return x }; f(g)`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
 		works(t, `g := import("geometry"); f := func(x) { return x.pi }; out = f(g@("area", "circ", "pi"))`, geo, `3.14159265358979d`)
@@ -17387,7 +17387,7 @@ export type color = enum { red, green }
 		refused(t, `g := import("geometry"); x := [g]`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
 		refused(t, `g := import("geometry"); f := func() { return g }`, geo, "module 'g' used outside a read", `pass what it exports as a record: g@("area", "circ", "pi")`)
 		refused(t, `m := import("math"); x := m`, nil, "module 'm' used outside a read", `import it under the new name: x := import("math")`)
-		works(t, `x := import("math"); out = x.cbrt(8)`, nil, `2.0`)
+		works(t, `x := import("math"); out = x.gamma(3)`, nil, `2.0`)
 		for _, src := range []string{
 			`m := import("math"); n := import("math"); b := m == n`,
 			`m := import("math"); t := type_name(m)`,
@@ -17449,7 +17449,7 @@ export w
 		}
 		// one module name per import, declared on its own: the hint followed
 		refused(t, `m, j := import("math"), import("json")`, nil, "module 'math' used outside a read", `declare each module name on its own line: m := import("math")`)
-		works(t, "m := import(\"math\")\nj := import(\"json\")\nout = [m.cbrt(8), j.decode(\"1\")]", nil, `[2.0, 1]`)
+		works(t, "m := import(\"math\")\nj := import(\"json\")\nout = [m.gamma(3), j.decode(\"1\")]", nil, `[2.0, 1]`)
 		refused(t, `c := true; m := if c then import("geometry") else import("math")`, geo, "module 'geometry' used outside a read",
 			`pass what it exports as a record: import("geometry")@("area", "circ", "pi")`)
 		refused(t, `c := true; m := if c then import("geometry")@("area", "circ", "pi") else import("geometry")`, geo, "module 'geometry' used outside a read",
@@ -17471,8 +17471,8 @@ export w
 		refused(t, `m := import("math"); k := "pi"; x := m@(k)`, nil, "the subset of module 'm' takes the names it reads as string literals", "")
 		const soft = "module 'm' has no soft reads: what a module exports is known when it compiles"
 		refused(t, `m := import("math"); x := m.?pi`, nil, soft, "drop the '?': m.pi")
-		refused(t, `m := import("math"); x := m.?cbrt(8)`, nil, soft, "drop the '?': m.cbrt")
-		works(t, `m := import("math"); out = m.cbrt(8)`, nil, `2.0`)
+		refused(t, `m := import("math"); x := m.?gamma(3)`, nil, soft, "drop the '?': m.gamma")
+		works(t, `m := import("math"); out = m.gamma(3)`, nil, `2.0`)
 		refused(t, `m := import("math"); x := m.?pii`, nil, soft, "")
 		refused(t, `m := import("math"); x := m@(?"pi")`, nil, soft, "")
 		refused(t, `m := import("math"); x := m.(pi, ?zz)`, nil, soft, "")
@@ -23862,11 +23862,9 @@ func TestRuneRosterParity(t *testing.T) {
 	expectRun(t, `out = (-5).abs()`, nil, 5)
 }
 
-// float and decimal answer the same numeric members (a numeric operation is a float member iff decimal has it):
-// every shared member exists on both and gives the same value on the same receiver, and a bad argument raises the
-// same kind on both. The four logs are
-// float-only — decimal's result is inexact, so it spells them with a scale (exp_round, …) — and decimal's scale
-// and representation members have no float twin.
+// A numeric member float and decimal share means the same on both: it gives the same value on the same receiver, and a
+// bad argument raises the same kind. Which members the two share is not a rule — each has what its own use calls for —
+// so a member of one type only is not listed here.
 func TestNumericMemberParity(t *testing.T) {
 	t.Parallel()
 	shared := map[string]string{ // member → a good argument list
@@ -23890,17 +23888,6 @@ func TestNumericMemberParity(t *testing.T) {
 		require.True(t, core.HasMember(value.Float, name) && core.HasMember(value.Decimal, name), name)
 		expectRun(t, `out = [1.5.`+name+`() != 1.5, 1.5d.`+name+`() != 1.5d]`, nil, ARR{true, true})
 	}
-	for _, name := range []string{"exp", "ln", "log2", "log10"} {
-		require.True(t, core.HasMember(value.Float, name), "float.%s", name)
-		require.False(t, core.HasMember(value.Decimal, name), "decimal.%s", name)
-	}
-	for _, name := range []string{"rescale", "scale", "scale_by_pow10", "canonical", "can_fit", "integer_digits",
-		"significant_digits", "allocate", "allocate_residual", "allocate_equal", "allocate_equal_residual", "error_details",
-		"div_round", "mul_round", "pow_round", "sqrt_round", "exp_round", "ln_round"} {
-		require.True(t, core.HasMember(value.Decimal, name), "decimal.%s", name)
-		require.False(t, core.HasMember(value.Float, name), "float.%s", name)
-	}
-
 	const norm = `norm := func(v) {
 	if type_name(v) == "decimal" { return v.float() }
 	if type_name(v) == "array" { return v.map(func(e) { if type_name(e) == "decimal" { return e.float() }; return e }) }
@@ -23926,6 +23913,9 @@ func TestNumericMemberParity(t *testing.T) {
 	expectError(t, `out = float("-inf").abs()`, nil, "invalid_value: (abs) the result is infinite")
 	expectError(t, `out = float("nan").abs()`, nil, "invalid_value: (abs) the result is not a number")
 	expectError(t, `out = 0.0.ln()`, nil, "invalid_value: (ln) the result is infinite")
+	expectRun(t, `out = [27.0.cbrt(), (-8.0).cbrt(), 0.0.cbrt()]`, nil, ARR{3.0, -2.0, 0.0})
+	expectError(t, `out = float("inf").cbrt()`, nil, "invalid_value: (cbrt) the result is infinite")
+	expectError(t, `out = float("nan").cbrt()`, nil, "invalid_value: (cbrt) the result is not a number")
 	expectError(t, `out = 0.0.pow(-1)`, nil, "division_by_zero")
 	expectRun(t, `out = [16.0.sqrt(), 2.0.pow(0.5) > 1.41, 1.0.exp() > 2.71, 8.0.log2(), 1000.0.log10(), 5.5.quo_rem(2), (-5.5).quo_rem(2)]`, nil,
 		ARR{4.0, true, true, 3.0, 3.0, ARR{2.0, 1.5}, ARR{-2.0, -1.5}})
@@ -24544,7 +24534,7 @@ func TestFunctionEquality(t *testing.T) {
 	kinds := []struct{ name, decl, render, hint string }{
 		{"compiled", "f := func(x) { return x }", "<compiled-function:f/1>", core.FunctionEqualityHint},
 		{"builtin", "f := len", "<builtin-function:len/1>", core.FunctionEqualityHint},
-		{"module builtin", `f := import("math").cbrt`, "<builtin-function:math.cbrt/1>", core.FunctionEqualityHint},
+		{"module builtin", `f := import("math").gamma`, "<builtin-function:math.gamma/1>", core.FunctionEqualityHint},
 		{"closure", "f := clamp", "<builtin-closure:clamp/1>", core.FunctionEqualityHint},
 		{"bound member", `f := "ab".is_empty`, "<bound-member:string.is_empty/0>", "is_empty is a function: call it, x.is_empty()"},
 		{"bound member with parameters", `f := "ab".contains`, "<bound-member:string.contains/1+>", "contains is a function: call it, x.contains(…)"},
@@ -24628,7 +24618,7 @@ func TestFunctionIsSame(t *testing.T) {
 		expectRun(t, `mk := func(n) { return func() { return n } }; out = mk(1).is_same(mk(1))`, opts, false)
 		expectRun(t, `f := func() { fs := []; for i := 0; i < 2; i++ { j := i; fs = fs.push(func() { return j }) }; return fs }; fs := f(); out = [fs[0].is_same(fs[1]), fs[0].is_same(fs[0])]`, opts, ARR{false, true})
 		// builtins and module functions
-		expectRun(t, `math := import("math"); out = [len.is_same(len), len.is_same(min), math.cbrt.is_same(import("math").cbrt), math.cbrt.is_same(math.sin)]`, opts, ARR{true, false, true, false})
+		expectRun(t, `math := import("math"); out = [len.is_same(len), len.is_same(min), math.gamma.is_same(import("math").gamma), math.gamma.is_same(math.sin)]`, opts, ARR{true, false, true, false})
 		// host closures: the same value only
 		expectRun(t, `out = [clamp.is_same(clamp), clamp.is_same(clamp2)]`, opts, ARR{true, false})
 		// bound members: the same member on an equal receiver
@@ -24720,7 +24710,7 @@ func TestFunctionTruth(t *testing.T) {
 	kinds := []struct{ decl, hint string }{
 		{"f := func(x) { return x }", other},
 		{"f := len", other},
-		{`f := import("math").cbrt`, other},
+		{`f := import("math").gamma`, other},
 		{"f := clamp", other},
 		{`f := "ab".is_empty`, "is_empty is a function: call it, x.is_empty()"},
 	}
@@ -24966,9 +24956,9 @@ func TestFreeMinMaxSequenceReading(t *testing.T) {
 func TestModuleValue(t *testing.T) {
 	t.Parallel()
 	// members: functions answer the same builtin-function value every time, constants their value
-	expectRun(t, `math := import("math"); out = [math.cbrt(27), math.pi > 3, math.cbrt.is_same(math.cbrt), format(math.cbrt)]`, nil,
-		ARR{3.0, true, true, "<builtin-function:math.cbrt/1>"})
-	expectRun(t, `math := import("math"); out = [8, 27].map(math.cbrt)`, nil, ARR{2.0, 3.0})
+	expectRun(t, `math := import("math"); out = [math.gamma(4), math.pi > 3, math.gamma.is_same(math.gamma), format(math.gamma)]`, nil,
+		ARR{6.0, true, true, "<builtin-function:math.gamma/1>"})
+	expectRun(t, `math := import("math"); out = [3, 4].map(math.gamma)`, nil, ARR{2.0, 6.0})
 
 	// a pure function with constant arguments whose result would be NaN/±Inf raises at run time at every level: the
 	// optimizer's speculative fold neither folds it into a value nor fails the compile
@@ -25068,8 +25058,8 @@ func TestArgCountErrorNames(t *testing.T) {
 	expectError(t, `"ab".upper(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
 	expectError(t, `import("fin").year_fraction(1, 2).round()`, nil, "wrong_num_arguments: (fin.year_fraction.round) expected (int n, rounding mode), got ()")
 	expectError(t, `import("rand").generator(1).draw_int(1, 2, 3)`, nil, "wrong_num_arguments: (rand.generator.draw_int) expected () | (int hi) | (int lo, int hi), got (int, int, int)")
-	expectError(t, `import("math").cbrt()`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got ()")
-	expectError(t, `f := import("math").cbrt; f(1, 2)`, nil, "wrong_num_arguments: (math.cbrt) expected (float x), got (int, int)")
+	expectError(t, `import("math").gamma()`, nil, "wrong_num_arguments: (math.gamma) expected (float x), got ()")
+	expectError(t, `f := import("math").gamma; f(1, 2)`, nil, "wrong_num_arguments: (math.gamma) expected (float x), got (int, int)")
 	expectError(t, `f := "ab".upper; f(1)`, nil, "wrong_num_arguments: (upper) expected (), got (int)")
 }
 
@@ -28107,6 +28097,7 @@ func TestMistakeCorpus(t *testing.T) {
 		{`tableB/B5b/pow`, "m := import(\"math\")\nx := m.pow(2.0, 3.0)", mistakeCompile, `use the member x.pow(y) (a fractional power of an int: x.float().pow(y))`},
 		{`tableB/B5f/exp2`, "m := import(\"math\")\nx := m.exp2(3.0)", mistakeCompile, `use the float member: 2.0.pow(x), 10.0.pow(x)`},
 		{`tableB/B5f/pow10`, "m := import(\"math\")\nx := m.pow10(3)", mistakeCompile, `use the float member: 2.0.pow(x), 10.0.pow(x)`},
+		{`tableB/B5h/cbrt`, "m := import(\"math\")\nx := m.cbrt(27)", mistakeCompile, `use the float member x.cbrt() (an int: x.float().cbrt())`},
 		{`tableB/B5g/nextafter`, "m := import(\"math\")\nx := m.nextafter(1.0, 2.0)", mistakeCompile, `use the float members x.next_up() / x.next_down()`},
 		{`tableB/B5g/next_after`, "m := import(\"math\")\nx := m.next_after", mistakeCompile, `use the float members x.next_up() / x.next_down()`},
 		{`tableB/B5c/round`, "m := import(\"math\")\nx := m.round(1.5)", mistakeCompile, `use the float member x.round(n, mode) (an int is already whole)`},
@@ -28753,7 +28744,7 @@ var situationalMistakes = []struct {
 	{"situational/int parameter, a fractional float has none", `x := "ab".repeat(1.5)`, errs.KindInvalidArgumentType, ""},
 	{"situational/int parameter, text that is no int has none", `x := "ab".repeat("2.0")`, errs.KindInvalidArgumentType, ""},
 	{"situational/int parameter, a bool runs", "x := \"ab\".repeat(true)\nrequire(x == \"ab\", x)", mistakeRuns, ""},
-	{"situational/float parameter, text", `x := import("math").cbrt("27")`, errs.KindInvalidArgumentType, "convert explicitly: float(s)"},
+	{"situational/float parameter, text", `x := import("math").gamma("4")`, errs.KindInvalidArgumentType, "convert explicitly: float(s)"},
 	{"situational/int pow, negative exponent", `x := 2.pow(-1)`, errs.KindInvalidValue, "a negative power is a float: x.float().pow(y)"},
 	{"situational/float parameter, inf text has none", `x := (2.0).pow("inf")`, errs.KindInvalidArgumentType, ""},
 	{"situational/float parameter, a decimal has none", `x := (2.0).pow(1d)`, errs.KindInvalidArgumentType, ""},
@@ -28866,7 +28857,7 @@ var situationalMistakes = []struct {
 	{"situational/both functions, the left decides", "f := func() { return 1 }\ng := func(a) { return a }\nx := f + g", errs.KindInvalidBinaryOperator, "f is a function: call it, f()"},
 	{"situational/builtin operand", `x := len * 2`, errs.KindInvalidBinaryOperator, "len is a function: call it, len(…)"},
 	{"situational/anonymous function operand", `x := (a => a) + 1`, errs.KindInvalidBinaryOperator, "this is a function: call it to use its result"},
-	{"situational/module function operand", "m := import(\"math\")\nx := m.cbrt + 1", errs.KindInvalidBinaryOperator, "this is a function: call it to use its result"},
+	{"situational/module function operand", "m := import(\"math\")\nx := m.gamma + 1", errs.KindInvalidBinaryOperator, "this is a function: call it to use its result"},
 	{"situational/unary minus of a function", "f := func() { return 1 }\nx := -f", errs.KindInvalidUnaryOperator, "f is a function: call it, f()"},
 	{"situational/unary ^ of a bound member", "s := \"ab\"\nx := ^s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
 	{"situational/unary plus of a bound member", "s := \"ab\"\nx := +s.len", errs.KindInvalidUnaryOperator, "len is a function: call it, x.len()"},
@@ -30113,6 +30104,7 @@ func TestHintAdvice(t *testing.T) {
 		"B5b":        `x := [(2.0).pow(3.0), (2).pow(3), (2).float().pow(0.5)]`,
 		"B5f":        `n := 3; x := [2.0.pow(n), 10.0.pow(n)]; require(x == [8.0, 1000.0], x)`,
 		"B5g":        `x := [(1.0).next_up(), (1.0).next_down()]`,
+		"B5h":        `x := [(27.0).cbrt(), (27).float().cbrt()]; require(x == [3.0, 3.0], x)`,
 		"B5c":        `n := 2; x := [(1.25).round(1, rounding.half_up), n]`, // an int is already whole: used as it is
 		"B5d":        `x := [(2.0).ln(), (2.0).log2(), (2.0).log10(), (2).float().ln()]`,
 		"B5e":        `x := [(1.0).exp(), (1).float().exp()]`,
@@ -30445,7 +30437,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 		"convert explicitly: int(f)":                    {`x := "ab".pad_start(int(4.0)); require(x == "  ab", x)`, `x := 0..int(3.0); require(x == range(0, 3), x)`},
 		"convert explicitly: int(n)":                    {`x := [1, 2, 3].slice(int(1d)); require(x == [2, 3], x)`},
 		"a negative power is a float: x.float().pow(y)": {`x := 2.float().pow(-1); require(x == 0.5, x)`},
-		"convert explicitly: float(s)":                  {`x := import("math").cbrt(float("27")); require(x == 3.0, x)`},
+		"convert explicitly: float(s)":                  {`x := import("math").gamma(float("4")); require(x == 6.0, x)`},
 		"convert explicitly: decimal(s)": {
 			`x := (1d).clamp(0, decimal("0.5")); require(x == 0.5d, x)`,
 			`x := import("fin").payment(decimal("0.005"), 60, 25000, 0, import("fin").timing.arrears, 2, rounding.half_even); require(x == -483.32d, x)`,
@@ -30584,7 +30576,7 @@ func TestSituationalHintAdvice(t *testing.T) {
 			`f := func(...a) { return len(a) }; x := f() + 1`,
 		},
 		"len is a function: call it, len(…)":            {`x := len([1]) * 2`},
-		"this is a function: call it to use its result": {`x := (a => a)(1) + 1`, `m := import("math"); x := m.cbrt(8.0) + 1`},
+		"this is a function: call it to use its result": {`x := (a => a)(1) + 1`, `m := import("math"); x := m.gamma(3.0) + 1`},
 		"convert explicitly: string(x), or an f-string": {
 			`x := ["n=" + string(5), f"n={5}"]`, `x := ["n=" + string(1.5), f"n={1.5}"]`,
 			`x := ["n=" + string(1.5d), f"n={1.5d}"]`, `x := ["n=" + string(true), f"n={true}"]`,

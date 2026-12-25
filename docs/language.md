@@ -840,7 +840,7 @@ a, ..._ := [1, 2, 3]                   // the tail discarded
 first, ...rest := "hello"              // 'h', "ello" — the rest keeps the value's type
 name, ?email := user                   // by name; email is undefined when user has none
 name, ...others := user                // others is user without name
-cbrt, pi := import("math")             // a module, by name
+hypot, pi := import("math")            // a module, by name
 ```
 
 Targets are plain identifiers (or `_`) behind their marks — selectors and indexed targets (`a.b, c = ...`) are not
@@ -902,10 +902,10 @@ a, b := {a: 1, b: 2, c: 3}        // a=1, b=2 - "c" is never read
 a, b := {a: 1, c: 2}              // runtime error: key_not_found - "b" is not a key of the right-hand side
 a, ...r := dict({a: 1, b: 2})     // r is dict({b: 2})
 hypot, pi := import("math")       // hypot=math.hypot, pi=math.pi
-cbrt, nope := import("math")      // compile error: module 'math' has no member 'nope'
+hypot, nope := import("math")     // compile error: module 'math' has no member 'nope'
 m := import("math")
-cbrt, e := m                      // a module name destructures the same way
-cbrt := import("math").cbrt       // one name: a plain selector
+hypot, e := m                     // a module name destructures the same way
+hypot := import("math").hypot     // one name: a plain selector
 ```
 
 A module's names are known when the script is compiled, so on a module (`import("<name>")` or a module name) a
@@ -1527,7 +1527,7 @@ r := {x: 1, y: 2}
 r.(y, x)                      // [2, 1]
 r.(x, ?zz)                    // [1, undefined]
 r.(x)                         // [1]
-c, p := import("math").(cbrt, pi)
+h, p := import("math").(hypot, pi)
 [1, 2].(len, first)           // two bound members
 ```
 
@@ -1581,7 +1581,7 @@ A record's fields and a module's exports are named by string keys:
 ```go
 r := {name: "Ann", email: "a@x", age: 30}
 r@("name", ?"phone")           // {name: "Ann"}
-import("math")@("cbrt", "pi")  // {cbrt: <builtin-function:math.cbrt/1>, pi: 3.141592653589793}
+import("math")@("sin", "pi")  // {sin: <builtin-function:math.sin/1>, pi: 3.141592653589793}
 ```
 
 `x@(…)` is the one spelling: `@` is followed by its parenthesised list and nothing else — `x@l`, `x@10`,
@@ -2533,7 +2533,7 @@ module (when the run has not yet) and binds nothing. A module has no members of 
 conversion, no `format`, no `copy`.
 
 A **builtin module**'s functions and constants are its members (`math.hypot(3, 4)`, `math.pi`,
-`arr.map(math.cbrt)`), each listed on the module's page under [reference/modules/](reference/modules.md). Which
+`arr.map(math.sin)`), each listed on the module's page under [reference/modules/](reference/modules.md). Which
 builtin modules a script may import is the host's decision: by default only the pure ones (no world access);
 `clock`, `exec`, `fs`, `io` and `os` need a grant (`docs/embedding.md` § The module grant). The `kavun` CLI grants
 everything.

@@ -45,13 +45,12 @@ func FloatValue(f float64) Value {
 // measurements and physics-style computation where binary rounding is acceptable; use `decimal` for money and any
 // result that must be exact in base 10 (`0.1 + 0.2 == 0.3` is `false` on floats and `true` on decimals).
 //
-// A numeric operation is a `float` member exactly when [`decimal`](kavun:type/decimal) has it — same name, same reading
-// (pinned by a parity test). Like the operators, no member produces NaN or ±Inf: such a result **raises**
-// `invalid_value` naming the member.
+// Arithmetic, powers, roots, logarithms and rounding are members. A member [`decimal`](kavun:type/decimal) has too
+// means the same on both; beyond those, each type has the members its own use calls for (`x.exp()` here,
+// `x.allocate(…)` there). Like the operators, no member produces NaN or ±Inf: such a result **raises** `invalid_value`
+// naming the member.
 //
-// The rest of float math — trigonometry, `cbrt`, `hypot`, the special functions — is in the
-// [`math`](kavun:module/math)
-// module, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.
+// Trigonometry, `hypot`, the special functions and the constants are in the [`math`](kavun:module/math) module, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.
 //
 // ## Literals
 //

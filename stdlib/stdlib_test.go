@@ -849,7 +849,6 @@ func TestMathResultCheck(t *testing.T) {
 		{"atanh", `atanh(1.0)`, infinite},
 		{"atanh", `atanh(2.0)`, notANumber},
 		{"atan2", `atan2(float("nan"), 1.0)`, notANumber},
-		{"cbrt", `cbrt(float("-inf"))`, infinite},
 		{"cos", `cos(float("inf"))`, notANumber},
 		{"cosh", `cosh(1000.0)`, infinite},
 		{"sin", `sin(float("inf"))`, notANumber},
@@ -900,8 +899,8 @@ e := try(func() { return m.acos(2.0) })
 out = [e is error, e.kind()]`, ARR{true, "invalid_value"})
 
 	// normal results, an underflow to zero, the sentinel constants
-	expect(t, `m := import("math"); out = [m.acos(1.0), m.hypot(3, 4), m.cbrt(27), m.gamma(5.0), m.ilogb(8.0), m.ilogb(0.5)]`,
-		ARR{0.0, 5.0, 3.0, 24.0, int64(3), int64(-1)})
+	expect(t, `m := import("math"); out = [m.acos(1.0), m.hypot(3, 4), m.gamma(5.0), m.ilogb(8.0), m.ilogb(0.5)]`,
+		ARR{0.0, 5.0, 24.0, int64(3), int64(-1)})
 	expect(t, `m := import("math"); out = [m.ldexp(1.0, -2000), m.atan(m.inf) == m.pi / 2]`,
 		ARR{0.0, true})
 	expect(t, `m := import("math"); out = [m.nan.is_nan(), m.inf == float("inf"), m.neg_inf == float("-inf"), m.inf > m.max_float64, m.neg_inf < -m.max_float64]`,
@@ -909,7 +908,7 @@ out = [e is error, e.kind()]`, ARR{true, "invalid_value"})
 
 	// the arguments are parameters (docs/stdlib.md § The parameter decides the role): a float parameter takes a
 	// float, an exact int, a byte or a bool, never a decimal or text; an int parameter an int, a byte or a bool
-	expect(t, `m := import("math"); out = [m.hypot(3, 4.0), m.hypot(b'\x03', 4), m.cbrt(1 << 53) > 0, m.ldexp(1.0, 2), m.ldexp(true, byte(3)), m.jn(false, 0)]`,
+	expect(t, `m := import("math"); out = [m.hypot(3, 4.0), m.hypot(b'\x03', 4), m.atan(1 << 53) > 0, m.ldexp(1.0, 2), m.ldexp(true, byte(3)), m.jn(false, 0)]`,
 		ARR{5.0, 5.0, true, 4.0, 8.0, 1.0})
 	for _, tc := range []struct{ src, kind, msg string }{
 		{`m.sin(1.5d)`, "invalid_argument_type", "(math.sin) argument x expects type float, got decimal"},

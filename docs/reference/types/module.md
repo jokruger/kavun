@@ -12,18 +12,18 @@ and any an embedder registers — and every source module is of this one type, `
 
 ```go
 math := import("math")
-math.cbrt(27)          // => 3.0 — a function called through the module
+math.hypot(3, 4)       // => 5.0 — a function called through the module
 math.pi                // => 3.141592653589793 — a constant
-[8, 27].map(math.cbrt) // => [2.0, 3.0] — a function read as a value
-cbrt, pi := math       // destructuring by name
-cbrt(8)                // => 2.0
+[0, 0.0].map(math.cos) // => [1.0, 1.0] — a function read as a value
+hypot, pi := math      // destructuring by name
+hypot(6, 8)            // => 10.0
 math@("pi", "e")       // => {"e": 2.718281828459045, "pi": 3.141592653589793} — a record of the named exports
 ```
 
 Every use of a module is decided at compile time: a name the module does not export is a compile error, and so is
 any use of the module name that is not a read of its exports — passing it (`f(math)`), storing it (`x := math`,
 `[math]`), comparing it, testing it, iterating it (`for k in math`, `len(math)`), reading a name computed at run
-time (`math[k]`), a soft read (`math.?pi`), or a rest target. `math@("cbrt", "pi")` is the way to pass what a module
+time (`math[k]`), a soft read (`math.?pi`), or a rest target. `math@("hypot", "pi")` is the way to pass what a module
 exports as a value: a record of the names it lists. See [language.md § Modules](../../language.md#modules).
 
 Which builtin modules a script may import is the host's decision. By default only the **pure** ones (they only

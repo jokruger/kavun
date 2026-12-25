@@ -11,8 +11,6 @@ import (
 // init registers the math module declared by the //kavun:module, //kavun:fn and //kavun:const directives.
 func init() {
 	m := core.NewModule(value.ModuleMath, "math", true)
-	m.PureFn(members.Cbrt, 2, "(float x)", mathCbrt)
-	m.Returns(members.Cbrt, "float")
 	m.PureFn(members.Expm1, 4, "(float x)", mathExpm1)
 	m.Returns(members.Expm1, "float")
 	m.PureFn(members.Log1p, 5, "(float x)", mathLog1p)

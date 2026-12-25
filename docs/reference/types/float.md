@@ -15,13 +15,12 @@ refuses them. `is_nan()` / `is_inf()` interrogate them without triggering the ra
 measurements and physics-style computation where binary rounding is acceptable; use `decimal` for money and any
 result that must be exact in base 10 (`0.1 + 0.2 == 0.3` is `false` on floats and `true` on decimals).
 
-A numeric operation is a `float` member exactly when [`decimal`](decimal.md) has it — same name, same reading
-(pinned by a parity test). Like the operators, no member produces NaN or ±Inf: such a result **raises**
-`invalid_value` naming the member.
+Arithmetic, powers, roots, logarithms and rounding are members. A member [`decimal`](decimal.md) has too
+means the same on both; beyond those, each type has the members its own use calls for (`x.exp()` here,
+`x.allocate(…)` there). Like the operators, no member produces NaN or ±Inf: such a result **raises** `invalid_value`
+naming the member.
 
-The rest of float math — trigonometry, `cbrt`, `hypot`, the special functions — is in the
-[`math`](../modules/math.md)
-module, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.
+Trigonometry, `hypot`, the special functions and the constants are in the [`math`](../modules/math.md) module, under the same rule: a function whose result would be NaN or ±Inf raises `invalid_value` naming it.
 
 ## Literals
 
@@ -261,6 +260,7 @@ the ordinal scalars (`x.int().byte()`).
 - [`abs() float`](#abs)
 - [`array([array ?default]) array ?value`](#array)
 - [`bool([bool ?default]) bool ?value`](#bool)
+- [`cbrt() float`](#cbrt)
 - [`clamp(float lo, float hi) float`](#clamp)
 - [`copy() float`](#copy)
 - [`copy_sign(float y) float`](#copy_sign)
@@ -339,6 +339,17 @@ Answer `false` for zero and `true` otherwise; NaN raises unless a default is giv
 
 ```go
 (0.5).bool()              // => true
+```
+
+<a id="cbrt"></a>
+### `cbrt() float`
+
+Answer the cube root.
+
+```go
+27.0.cbrt()               // => 3.0
+(-8.0).cbrt()             // => -2.0 — a negative number has one
+27.0.pow(1.0 / 3.0)       // => 2.9999999999999996 — a third is not exactly a float
 ```
 
 <a id="clamp"></a>

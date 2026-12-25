@@ -361,6 +361,20 @@ func floatSqrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
 	return FloatResult(name, math.Sqrt(math.Float64frombits(v.Data)))
 }
 
+// Answer the cube root.
+//
+// ```go
+// 27.0.cbrt()               // => 3.0
+// (-8.0).cbrt()             // => -2.0 — a negative number has one
+// 27.0.pow(1.0 / 3.0)       // => 2.9999999999999996 — a third is not exactly a float
+// ```
+//
+//kavun:member cbrt pure func() float
+func floatCbrt(_ VM, v Value, id member.ID, args []Value) (Value, error) {
+	name := id.String()
+	return FloatResult(name, math.Cbrt(math.Float64frombits(v.Data)))
+}
+
 // Raise the value to `exponent`.
 //
 // ```go

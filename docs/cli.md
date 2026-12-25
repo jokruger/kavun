@@ -359,7 +359,7 @@ bindings. It reports what `kavun run` would refuse instead of refusing. Source i
 
 ```text
 $ kavun inspect --key app.key app.kvc
-core version:  21.0 (this engine: 21.0)
+core version:  22.0 (this engine: 22.0)
 host version:  0.0 (this process: 0.0)
 signed:        yes, signature valid
 imports:       io

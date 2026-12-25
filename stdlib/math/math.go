@@ -10,9 +10,10 @@ import (
 
 // Constants, trigonometry, the special functions and floating-point tools.
 //
-// A numeric operation that `decimal` has is a **float member** instead — `x.sqrt()`, `x.pow(y)`, `x.exp()`, `x.ln()`,
-// `x.log2()`, `x.log10()`, `x.round(n, mode)` and its twins, `x.copy_sign(y)`, `x.quo_rem(y)`, … (see
-// [reference/types/float.md § Overview](kavun:type/float#overview)) — so no function exists both ways. `min`/`max` are
+// Arithmetic, powers, roots, logarithms and rounding are **members** of the number instead — `x.pow(y)`, `x.sqrt()`,
+// `x.cbrt()`, `x.exp()`, `x.ln()`, `x.log2()`, `x.log10()`, `x.round(n, mode)` and its twins, `x.copy_sign(y)`,
+// `x.quo_rem(y)`, … (see [reference/types/float.md § Overview](kavun:type/float#overview)) — so no function exists both
+// ways. [`expm1`](#expm1) and [`log1p`](#log1p) are here as tools for precision near zero. `min`/`max` are
 // not module functions either: selection over arguments is the free variadic `min(a, b, ...)` / `max(a, b, ...)`, and
 // aggregation over elements is the member (`arr.min()`).
 //
@@ -21,7 +22,7 @@ import (
 // ```go
 // math := import("math")
 // math.hypot(3, 4)       // => 5.0
-// math.cbrt(27)          // => 3.0
+// math.atan2(0, 1)       // => 0.0
 // math.pi                // => 3.141592653589793
 // ```
 //
@@ -414,19 +415,6 @@ func mathAtanh(vm core.VM, args []core.Value) (ret core.Value, err error) {
 		return core.Undefined, err
 	}
 	return core.FloatResult("math.atanh", math.Atanh(f1))
-}
-
-// Answer the cube root of `x`.
-//
-// `x` is a `float`.
-//
-//kavun:fn cbrt slot=2 pure func(float x) float
-func mathCbrt(vm core.VM, args []core.Value) (ret core.Value, err error) {
-	f1, err := core.FloatArg("math.cbrt", "x", args[0])
-	if err != nil {
-		return core.Undefined, err
-	}
-	return core.FloatResult("math.cbrt", math.Cbrt(f1))
 }
 
 // Answer the cosine of `x`.

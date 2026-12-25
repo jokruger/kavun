@@ -17,7 +17,7 @@ Notes:
   ```go
   math := import("math")
   math.pi                              // 3.141592653589793
-  root, tau := import("math").(cbrt, pi)
+  dist, half_turn := import("math").(hypot, pi)
   consts := math@("pi", "e")           // {e: 2.718281828459045, pi: 3.141592653589793}
   ```
 - **Grant.** `base64`, `calendar`, `fin`, `hex`, `json`, `math`, `path`, `rand`, `regex` and `uuid` are *pure* (they only

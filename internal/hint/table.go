@@ -341,6 +341,7 @@ var (
 		{ID: "B5b", Where: []string{"math"}, Written: []string{"pow"}, Targets: []string{"float.pow", "int.pow", "int.float"}, Hint: "use the member x.pow(y) (a fractional power of an int: x.float().pow(y))"},
 		{ID: "B5f", Where: []string{"math"}, Written: []string{"exp2", "pow10"}, Targets: []string{"float.pow"}, Hint: "use the float member: 2.0.pow(x), 10.0.pow(x)"},
 		{ID: "B5g", Where: []string{"math"}, Written: []string{"nextafter", "next_after"}, Targets: []string{"float.next_up", "float.next_down"}, Hint: "use the float members x.next_up() / x.next_down()"},
+		{ID: "B5h", Where: []string{"math"}, Written: []string{"cbrt"}, Targets: []string{"float.cbrt", "int.float"}, Hint: "use the float member x.cbrt() (an int: x.float().cbrt())"},
 		{ID: "B5c", Where: []string{"math"}, Written: []string{"round"}, Targets: []string{"float.round"}, Hint: "use the float member x.round(n, mode) (an int is already whole)"},
 		{ID: "B5d", Where: []string{"math"}, Written: []string{"log"}, Targets: []string{"float.ln", "float.log2", "float.log10", "int.float"}, Hint: "use the float members x.ln(), x.log2(), x.log10() (an int: x.float().ln())"},
 		{ID: "B5e", Where: []string{"math"}, Written: []string{"exp"}, Targets: []string{"float.exp", "int.float"}, Hint: "use the float member x.exp() (an int: x.float().exp())"},

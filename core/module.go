@@ -115,7 +115,7 @@ func PureModuleNames() []string {
 //
 //	core.NewModule(value.ModuleMath, "math", true).
 //		Const(members.Pi, core.FloatValue(math.Pi)).
-//		PureFn(members.Cbrt, 2, "(x)", mathCbrt).
+//		PureFn(members.Sin, 14, "(x)", mathSin).
 //		Register()
 //
 // Builtin modules take a type id in 112–143 (their owned types 144–191), embedder modules one in 192–255 (shared

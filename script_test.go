@@ -672,7 +672,7 @@ func TestHostModuleRefused(t *testing.T) {
 	math := def.Value()
 
 	// a script's module name is no binding
-	c, err := kavun.NewScript([]byte(`m := import("math"); out = m.cbrt(8)`), "out").Compile()
+	c, err := kavun.NewScript([]byte(`m := import("math"); out = m.gamma(3)`), "out").Compile()
 	require.NoError(t, err)
 	require.NoError(t, c.Run(defaultVM()))
 	require.Equal(t, 2.0, c.MustGet("out").Interface())
