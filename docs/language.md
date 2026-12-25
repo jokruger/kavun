@@ -1919,7 +1919,19 @@ d := dict({a: 1, b: 2})
 for k in dict(d) { if d[k] > 1 { d.remove_in_place(k) } }   // d is dict({"a": 1})
 ```
 
-`break` and `continue` work at the innermost loop. `return` exits the current function.
+`break` and `continue` work at the innermost loop. `return` exits the current function. A loop has no label
+(`break outer` and `outer: for …` are parse errors): to leave or continue an outer loop, put the loops to stop in a
+function and return from it.
+
+```go
+find := func(rows, x) {
+  for i, row in rows {
+    for j, v in row { if v == x { return [i, j] } }  // leaves both loops
+  }
+  return undefined
+}
+find([[1, 2], [3, 4]], 3)  // [1, 0]
+```
 
 ## Functions and lambdas
 

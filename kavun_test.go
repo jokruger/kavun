@@ -681,7 +681,7 @@ out = k
 soft := rec.?z
 int ?unset
 `,
-		`for { break outer }`, `return`,
+		`for { break }`, `return`,
 	}
 	// at O3 too: the optimizer adds a kind of static of its own (a folded range)
 	for _, oc := range []*compiler.OptimizationConfig{compiler.O0(), compiler.O3()} {
@@ -29350,6 +29350,15 @@ var situationalMistakes = []struct {
 	{"declare/an empty body with a typed result", "f := func(a) int { }", mistakeCompile, ""},
 	{"declare/a value returned with no return value declared", "f := func(a) undefined { return a }", mistakeCompile, ""},
 	{"declare/followed: a typed function", "f := func(int a, int b = 1) int { return a + b }\nrequire(f(true) == 2, f)", mistakeRuns, ""},
+	// loops have no labels: `break x` / `continue x` and `x: for` are refused, never read as the innermost loop's
+	{"label/break", "for i in 0..3 { for j in 0..3 { if j == 1 { break outer } } }", mistakeParse, "to leave or continue an outer loop, put the loops to stop in a function and return from it"},
+	{"label/continue", "for i in 0..3 {\n\tfor j in 0..3 {\n\t\tcontinue outer\n\t}\n}", mistakeParse, "to leave or continue an outer loop, put the loops to stop in a function and return from it"},
+	{"label/a labelled loop", "outer: for i in 0..3 { for j in 0..3 { break outer } }", mistakeParse, "to leave or continue an outer loop, put the loops to stop in a function and return from it"},
+	{"label/a labelled loop on the next line", "outer:\nfor i in 0..3 { }", mistakeParse, "to leave or continue an outer loop, put the loops to stop in a function and return from it"},
+	{"label/not a label, a condition", "for { break unless done }", mistakeParse, ""},
+	{"label/not a label, a statement", "outer: x := 1", mistakeParse, ""},
+	{"label/not a label, another language's word", "try:\n\tfor i in 0..3 { }", mistakeParse, ""},
+	{"label/a name on the next line", "n := 0\nfor { break\nn }", mistakeRuns, ""},
 	// a decimal integer literal of two or more digits starting with 0 is refused (no legacy octal): the hint writes
 	// the octal and the decimal spelling of the digits, each only where it compiles
 	{"literal/leading zero, octal digits", `x := 010`, mistakeParse, "write 0o10 for octal, or 10"},
@@ -30311,6 +30320,11 @@ func TestEndDefaultIsNeverAFunction(t *testing.T) {
 func TestSituationalHintAdvice(t *testing.T) {
 	t.Parallel()
 	advice := map[string][]string{
+		"to leave or continue an outer loop, put the loops to stop in a function and return from it": {
+			// break outer, continue outer
+			"n := 0\nf := func() {\n\tfor i in 0..3 { for j in 0..3 { if j == 1 { return }; n += 1 } }\n}\nf()\nrequire(n == 1, n)",
+			"n := 0\nf := func(i) {\n\tfor j in 0..3 { if j == 1 { return }; n += 1 }\n}\nfor i in 0..3 { f(i) }\nrequire(n == 3, n)",
+		},
 		"write r.?age if the field may be absent": {
 			`r := {name: "a"}; x := r.?age`,
 			`rows := [{name: "a", age: 1}, {name: "b"}]; x := rows.map(r => r.?age)`,

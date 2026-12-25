@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T245**
+Next free ID: **T247**
 
 ## 1. Diagnostics and hints
 
@@ -317,6 +317,13 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T071** · Pattern-matching `match` with destructuring — T070 extended to shape: `[a, b]` vs `[a, ...rest]`,
   a record by field presence; builds on the existing destructuring; arms spelled with `then`. An enum's element
   list is closed and known when the script compiles: what an exhaustiveness check over its elements needs.
+- **T245** · Loop labels — `outer: for … { … break outer }` / `continue outer` leave or continue a named outer loop
+  (Go, Java, JavaScript, Rust). Both spellings are parse errors today, so the syntax is free; the hint puts the loops
+  in a function and returns from it. Wait for a use case that a function or a search member (`any`, `first_if`) serves
+  badly.
+- **T246** · Multi-level `break` / `continue` by count — `break 2` leaves two loops (PHP, the shell); an alternative to
+  T245, decide the two together. No names to declare, but the count goes silently wrong when a loop is added or
+  removed around it.
 - **T072** · Key-list forms left out on purpose — a keyed right-hand side for the multi-write
   (`d["a", "b"] = other` by name); the conditional multi-write `x[i, j] ?= v`; a slice as an item of a key list
   (`a[0, 2:4]`).
@@ -464,9 +471,6 @@ agent / query use case nor the engines named as alternatives there (Expr, CEL).
   by construction. No dispatcher / bytecode change. Open: the docs merge rule. Pairs with T073.
 - **T106** · `Hash` for `Value` and every type — cached in `.Data` for pointer-backed values; used by equality,
   `unique` / `dedup`, dict keys.
-- **T237** · DEFECT: the parser accepts a label after `continue` / `break` — `for { continue x }` compiles (and
-  `kavun check` passes it) though the language has no labels; the label is parsed into `statement.Branch.Label` and
-  ignored. Refuse it as a parse error, or design labels.
 - **T165** · DEFECT: `go run ./cmd/bench` panics with `invalid_value: int overflow` in its "iter" script.
 - **T170** · Abort during a long `sort_with` with a native comparator — the comparator is not polled for abort
   (a script comparator is, at its calls), so a long sort with a builtin or host comparator ignores `VM.Abort` /

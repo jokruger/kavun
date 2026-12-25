@@ -883,6 +883,11 @@ const (
 	// nameItemMsg refuses an item of the name form that is not a name
 	nameItemMsg  = "the name form x.(a, ?b) takes selector names only, as a parameter list does"
 	nameItemHint = "to read keys, write the key list x[k1, k2]"
+	// breakLabelMsg, continueLabelMsg and loopLabelMsg refuse the label of `break x`, `continue x` and `x: for`
+	breakLabelMsg    = "break takes no label: it leaves the innermost loop"
+	continueLabelMsg = "continue takes no label: it goes on with the innermost loop"
+	loopLabelMsg     = "a loop takes no label"
+	loopLabelHint    = "to leave or continue an outer loop, put the loops to stop in a function and return from it"
 	// dotBrackMsg refuses '[' after '.': the name form takes parentheses, a key list takes no '.'
 	dotBrackMsg  = "'.' takes a selector name or the name form in parentheses x.(a, b)"
 	dotBrackHint = "write a key list without '.': x[k1, k2]"
@@ -1522,7 +1527,9 @@ func (p *Parser) parseStmtBody() (stmt ast.Statement) {
 		tokens.LBrack, tokens.Add, tokens.Sub, tokens.Mul, tokens.And, tokens.Xor,
 		tokens.Not, tokens.Question, tokens.Ellipsis: // '?' and '...' start a destructuring target
 		s := p.parseSimpleStmt(false)
-		p.expectSemi()
+		if !p.refuseLoopLabel(s) {
+			p.expectSemi()
+		}
 		return s
 	case tokens.Return:
 		return p.parseReturnStmt()
@@ -1635,16 +1642,42 @@ func (p *Parser) parseBranchStmt(tok token.Token) ast.Statement {
 
 	at := p.expect(tok)
 
-	var label *expression.Identifier
 	if p.token == tokens.Ident {
-		label = p.parseIdent()
+		// a label only when the statement ends after it: `break unless x` is another mistake
+		switch p.peekToken() {
+		case tokens.Semicolon, tokens.RBrace, tokens.EOF:
+			msg := breakLabelMsg
+			if tok == tokens.Continue {
+				msg = continueLabelMsg
+			}
+			p.errorHint(p.pos, msg, loopLabelHint)
+			p.next()
+		}
 	}
 	p.expectSemi()
-	b := &statement.Branch{Token: tok, TokenPos: at}
-	if label != nil {
-		b.Label = label // never a nil *Identifier in the interface: Branch.End reads the label when it is not nil
+	return &statement.Branch{Token: tok, TokenPos: at}
+}
+
+// refuseLoopLabel refuses the label of a loop, `outer: for …`, after its name was read as the statement s; the loop
+// is then parsed as the next statement. A word of table C (`try: for …`) is another mistake.
+func (p *Parser) refuseLoopLabel(s ast.Statement) bool {
+	if p.token != tokens.Colon {
+		return false
 	}
-	return b
+	x, ok := s.(*statement.Expression)
+	if !ok {
+		return false
+	}
+	name, ok := x.Expr.(*expression.Identifier)
+	if !ok || p.peekToken() != tokens.For {
+		return false
+	}
+	if _, h := hint.Word(name.Name); h != "" {
+		return false
+	}
+	p.errorHint(name.Pos(), loopLabelMsg, loopLabelHint)
+	p.next()
+	return true
 }
 
 // parseIfStmt parses an `if` statement, or — at a statement's start, not after `else` (elseIf) — the conditional

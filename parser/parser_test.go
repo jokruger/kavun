@@ -443,7 +443,6 @@ func equalStmt(t *testing.T, expected, actual ast.Statement) {
 		require.Equal(t, expected.Ellipsis, actual.(*statement.Return).Ellipsis)
 		require.Equal(t, expected.ReturnPos, actual.(*statement.Return).ReturnPos)
 	case *statement.Branch:
-		equalExpr(t, expected.Label, actual.(*statement.Branch).Label)
 		require.Equal(t, expected.Token, actual.(*statement.Branch).Token)
 		require.Equal(t, expected.TokenPos, actual.(*statement.Branch).TokenPos)
 	default:
@@ -4467,6 +4466,26 @@ func TestParseKeyList(t *testing.T) {
 		require.Error(t, err, src)
 		require.Equal(t, hint, parseErrorHint(err), src)
 	}
+}
+
+// A loop has no label: the word after `break` / `continue` and the label of a loop are refused, at the label.
+func TestParseLoopLabel(t *testing.T) {
+	for src, msg := range map[string]string{
+		"for { break a }":      "break takes no label: it leaves the innermost loop",
+		"for { break a; b }":   "break takes no label: it leaves the innermost loop",
+		"for { continue a\n }": "continue takes no label: it goes on with the innermost loop",
+		"a: for { }":           "a loop takes no label",
+		"for { a:\n for { } }": "a loop takes no label",
+		"for { break a b }":    "expected ';', found a",
+		"for { break 1 }":      "expected ';', found 1",
+		"a: b":                 "expected ';', found ':'",
+		"a.b: for { }":         "expected ';', found ':'",
+	} {
+		_, err := parseSource("test", []byte(src), nil)
+		require.Error(t, err, src)
+		require.True(t, strings.Contains(err.Error(), msg), "%s: %s", src, err.Error())
+	}
+	expectParseString(t, "for { break; a }", "for {break; a}")
 }
 
 // '...' scans as its own token: a number before it is an int, never a float ('.' followed by '.' is no fraction),

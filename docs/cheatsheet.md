@@ -382,7 +382,7 @@ for i := 0; i < 10; i++ { }       // C-style
 for v in collection { }           // iterator: array/string/runes/bytes -> value; record/dict -> value
 for k, v in collection { }        // iterator with index (seq) or key (dict/record; keys in lexical order)
 
-break; continue                   // innermost loop only
+break; continue                   // innermost loop only, no labels: return from a function to leave several
 ```
 
 ## Functions & lambdas
