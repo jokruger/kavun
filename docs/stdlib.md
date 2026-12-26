@@ -43,8 +43,8 @@ Notes:
 - **A lookup that finds nothing raises a miss**, never `undefined`: a key the world does not hold — an unset variable
   (`os.get_env`), a pid that names no process (`exec.get_process`) — is `key_not_found`; a selection with no answer —
   a dated table's `at` before its first band, a solver with no root in its bracket (`fin.rate`, `irr`, `xirr`,
-  `root`) — is `not_found`. Where the function takes a trailing default (`os.get_env(k, default)`) or fallback
-  (`dr.at(on, fallback)`), it answers that instead, and the hint names that spelling. `fin.root` has no default: a
+  `root`), a line past the end of input (`io.read_line`) — is `not_found`. Where the function takes a
+  trailing default (`os.get_env(k, default)`) or fallback (`dr.at(on, fallback)`), it answers that instead, and the hint names that spelling. `fin.root` has no default: a
   test asks first, `fin.brackets(f)`, and its hint names it. `fin.rate`, `irr` and `xirr` have no test that answers
   the same question, so their miss carries no hint. `os.has_env` asks before `os.get_env`.
 - **The parameter decides the role** — see [below](#the-parameter-decides-the-role).

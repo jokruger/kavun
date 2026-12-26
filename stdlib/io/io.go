@@ -11,6 +11,7 @@ import (
 	"github.com/jokruger/kavun/core"
 	"github.com/jokruger/kavun/core/value"
 	"github.com/jokruger/kavun/errs"
+	"github.com/jokruger/kavun/internal/hint"
 	"github.com/jokruger/kavun/stdlib/internal/modkit"
 )
 
@@ -38,8 +39,8 @@ import (
 // Both readers share one input buffer, so `read_line` followed by `read` loses nothing. Octets that are not valid
 // UTF-8 come through unchanged; each counts as one symbol, as in every text conversion.
 //
-// Failures: `io` (an output or input stream the world refused, or end of input for `read_line` without a default);
-// `invalid_value` (a negative count); `invalid_argument_type`; `wrong_num_arguments`.
+// Failures: `io` (an output or input stream the world refused); `not_found` (end of input for `read_line` without a
+// default); `invalid_value` (a negative count); `invalid_argument_type`; `wrong_num_arguments`.
 //
 //kavun:module io id=value.ModuleIo impure
 
@@ -76,10 +77,10 @@ func writeOut(vm core.VM, s string) error {
 
 // Read one line of input without its terminator (`\n` or `\r\n`).
 //
-// A last line with no terminator is still a line. At end of input it raises `io` (`(io.read_line) end of input`),
-// unless a default is given — then the default is answered: a `string` (text, a rune or a byte, as its text), or
-// `undefined` to tell end of input; another type raises `invalid_argument_type` before anything is read. (`""` is a
-// valid line, so end of input cannot answer it.)
+// A last line with no terminator is still a line. At end of input it raises `not_found`
+// (`(io.read_line) end of input`), unless a default is given — then the default is answered: a `string` (text, a rune
+// or a byte, as its text), or `undefined` to tell end of input; another type raises `invalid_argument_type` before
+// anything is read. (`""` is a valid line, so end of input cannot answer it.)
 //
 //kavun:fn read_line slot=2 impure func([string ?default]) string ?line
 func ioReadLine(vm core.VM, args []core.Value) (core.Value, error) {
@@ -95,7 +96,10 @@ func ioReadLine(vm core.VM, args []core.Value) (core.Value, error) {
 		if len(args) == 1 {
 			return args[0], nil
 		}
-		return modkit.RaiseIO("io.read_line", errors.New("end of input"))
+		// a miss, not io: the stream did not fail, it holds no more lines
+		e := errs.NewNotFoundError("io.read_line", "end of input")
+		e.Hint = func() string { return hint.Fit("pass a default: io.read_line(undefined)") }
+		return core.Undefined, e
 	}
 	line = strings.TrimSuffix(line, "\n")
 	line = strings.TrimSuffix(line, "\r")

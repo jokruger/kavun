@@ -957,6 +957,11 @@ out = [e is error, e.kind()]`, ARR{true, "invalid_value"})
 	}
 }
 
+// failingReader is an input stream that fails.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("broken stream") }
+
 // io prints to the VM's stdout and reads from its stdin, never the process streams.
 func TestIO(t *testing.T) {
 	run := func(src string, stdin string) (string, *kavun.Compiled, error) {
@@ -990,8 +995,22 @@ func TestIO(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, `["one", "two", "three", "eof"]`, get(c))
 	_, _, err = run(`io := import("io"); out = io.read_line()`, "")
-	requireKind(err, "io")
+	requireKind(err, "not_found") // a miss: the stream did not fail
 	require.True(t, strings.Contains(err.Error(), "(io.read_line) end of input"), err.Error())
+	var miss *kavun.RuntimeError
+	require.True(t, errors.As(err, &miss))
+	require.Equal(t, "pass a default: io.read_line(undefined)", miss.Hint())
+	_, c, err = run(`io := import("io"); out = []
+for s := io.read_line(undefined); s != undefined; s = io.read_line(undefined) { out.push_in_place(s) }`, "a\n\nb\n") // the hint followed: an empty line does not end the loop
+	require.NoError(t, err)
+	require.Equal(t, `["a", "", "b"]`, get(c))
+	broken, err := compileGranted(`io := import("io"); out = io.read_line("x")`, "out")
+	require.NoError(t, err)
+	machine := newGrantedVM()
+	machine.SetStdin(failingReader{})
+	err = broken.Run(machine)
+	// a stream that fails is io, and no default excuses it
+	requireKind(err, "io")
 	_, c, err = run(`io := import("io"); out = [io.read_line(undefined), io.read_line('x')]`, "") // a string, or undefined
 	require.NoError(t, err)
 	require.Equal(t, `[undefined, "x"]`, get(c))

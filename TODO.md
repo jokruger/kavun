@@ -7,7 +7,7 @@ one is never reused. Markers: **DECIDED** / **RULED** = a ruling already made (d
 *(agent)* = from the 2026-12-03 LLM / AI-agent author probes, *(derived)* = proposed while reorganising,
 not yet reviewed.
 
-Next free ID: **T249**
+Next free ID: **T250**
 
 ## 1. Diagnostics and hints
 
@@ -57,9 +57,6 @@ Places where a mistaken script silently lands in another valid reading instead o
   `f(a, b)` calls `f(index, element)`, so a function meant for two values gets the position as its first one and
   answers something plausible (JavaScript's `[3, 1].map(Math.min)` → `[NaN, NaN]` is the classic case). Decide
   whether the pair alone may choose that reading, or whether it needs a spelling of its own.
-- **T182** · `io.read_line([default])` at end of input raises `io` with no hint — by P-1 the end of input is a
-  miss of a selection that takes a default, not a refusal of the world. Decide its kind (`not_found`?) and give it
-  the default hint (`pass a default: io.read_line(default)`).
 - **T184** · A `byte` next to a `rune` has two readings — `'a' - byte(1)` answers `96` (the byte read as text,
   the code-point distance), while `'a' + byte(1)` raises (`rune + rune`); read as an offset, as an int is
   (`'a' + 1` → `'b'`), both would answer a rune. A byte has both links (one to int, one to text), so `rune ± byte`
@@ -448,6 +445,10 @@ The claim is made (`docs/cheatsheet.md`) and a probe held; missing are the scope
 - **T094** · Cron support — expressions, next event.
 - **T095** · `io` input, the remainder — `io.read_bytes(n)` → `bytes`; `io.read_key()` (raw terminal mode =
   a new dependency `golang.org/x/term`, a key-name table, must read through `VM.Stdin()`).
+- **T249** · `fs.file` reports the end as `io` — `read(buffer)` at end of file and `read_dir_names(n)` with no names
+  left raise `io` with no default, so a read loop can end only by catching an error, and the end looks like a failed
+  read (`io.read_line` answers its end as a `not_found` miss with a default). Decide each one's answer: `[]` for the
+  names (P-1: a plural answer is total); for `read`, `0` (which an empty buffer also answers) or a miss.
 - **T238** · `os.args()` needs the whole `os` grant — the arguments are set by the runner (`VM.SetArgs`), never
   read from the process, so reading them touches no world; yet a script reads them only where `os` (exit, env,
   chdir) is granted. Open: move `args` to a pure place, or a grant finer than a module.

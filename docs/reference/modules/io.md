@@ -27,8 +27,8 @@ rest := io.read()                    // everything after them ("" when nothing i
 Both readers share one input buffer, so `read_line` followed by `read` loses nothing. Octets that are not valid
 UTF-8 come through unchanged; each counts as one symbol, as in every text conversion.
 
-Failures: `io` (an output or input stream the world refused, or end of input for `read_line` without a default);
-`invalid_value` (a negative count); `invalid_argument_type`; `wrong_num_arguments`.
+Failures: `io` (an output or input stream the world refused); `not_found` (end of input for `read_line` without a
+default); `invalid_value` (a negative count); `invalid_argument_type`; `wrong_num_arguments`.
 
 ## Functions
 
@@ -59,10 +59,10 @@ waiting for them unless the input ends first, so it answers fewer only at end of
 
 Read one line of input without its terminator (`\n` or `\r\n`).
 
-A last line with no terminator is still a line. At end of input it raises `io` (`(io.read_line) end of input`),
-unless a default is given — then the default is answered: a `string` (text, a rune or a byte, as its text), or
-`undefined` to tell end of input; another type raises `invalid_argument_type` before anything is read. (`""` is a
-valid line, so end of input cannot answer it.)
+A last line with no terminator is still a line. At end of input it raises `not_found`
+(`(io.read_line) end of input`), unless a default is given — then the default is answered: a `string` (text, a rune
+or a byte, as its text), or `undefined` to tell end of input; another type raises `invalid_argument_type` before
+anything is read. (`""` is a valid line, so end of input cannot answer it.)
 
 <a id="write"></a>
 ### `write(any ...values) undefined`
